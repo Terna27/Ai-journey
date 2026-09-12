@@ -68,6 +68,15 @@ func (f *fakeRepo) GetByID(
 	return f.getByIDResult, f.getByIDErr
 }
 
+// GetPublicByID mirrors GetByID: the service tests do not model
+// moderation state.
+func (f *fakeRepo) GetPublicByID(
+	ctx context.Context,
+	id int,
+) (models.Music, error) {
+	return f.getByIDResult, f.getByIDErr
+}
+
 func (f *fakeRepo) GetByArtistID(
 	ctx context.Context,
 	artistID int,

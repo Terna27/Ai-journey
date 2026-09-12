@@ -70,6 +70,7 @@ func (r *PlaybackRepository) CreateSession(
 			)
 		FROM music AS m
 		WHERE m.id = $3::bigint
+		  AND NOT m.is_moderated
 		  AND NULLIF(
 			BTRIM(m.audio_url),
 			''
@@ -466,6 +467,7 @@ func (r *PlaybackRepository) GetListeningHistory(
 
 		INNER JOIN music AS m
 			ON m.id = h.music_id
+			AND NOT m.is_moderated
 
 		WHERE h.user_id = $1
 

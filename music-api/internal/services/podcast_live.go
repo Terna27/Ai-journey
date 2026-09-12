@@ -81,6 +81,11 @@ type PodcastLiveRepo interface {
 		session models.PodcastLiveSession,
 	) (models.PodcastLiveSession, error)
 
+	GoLiveNowSession(
+		ctx context.Context,
+		session models.PodcastLiveSession,
+	) (models.PodcastLiveSession, error)
+
 	GetLiveSessionByID(
 		ctx context.Context,
 		sessionID string,
@@ -339,6 +344,138 @@ func (s *PodcastLiveService) ScheduleLiveEpisode(
 		) {
 			// The episode stopped being a draft between the
 			// check above and the transaction.
+			return models.PodcastLiveDetails{},
+				ErrPodcastLiveEpisodeNotSchedulable
+		}
+
+		return models.PodcastLiveDetails{}, err
+	}
+
+	return s.getOwnedDetails(
+		ctx,
+		session.ID,
+		hostUserID,
+	)
+}
+
+// GoLiveNowEpisode starts a DRAFT episode immediately.
+//
+// Unlike StartLiveEpisode, this does not require a previously
+// scheduled live session.
+//
+// State machine:
+//
+//	episode: DRAFT -> LIVE
+//	session: (none) -> LIVE
+//
+// Ownership, podcast eligibility, duplicate-session protection,
+// room generation, and all timestamps remain server-controlled.
+func (s *PodcastLiveService) GoLiveNowEpisode(
+	ctx context.Context,
+	hostUserID int,
+	episodeID int64,
+) (models.PodcastLiveDetails, error) {
+	if hostUserID <= 0 {
+		return models.PodcastLiveDetails{},
+			ErrUnauthorized
+	}
+
+	if episodeID <= 0 {
+		return models.PodcastLiveDetails{},
+			repository.ErrPodcastLiveSessionNotFound
+	}
+
+	episode, err :=
+		s.episodeRepo.GetOwnedEpisodeByID(
+			ctx,
+			episodeID,
+			hostUserID,
+		)
+	if err != nil {
+		return models.PodcastLiveDetails{},
+			mapPodcastLiveNotFound(err)
+	}
+
+	existingSession, existingErr :=
+		s.repo.GetLiveSessionByEpisodeID(
+			ctx,
+			episodeID,
+		)
+
+	switch {
+	case existingErr == nil:
+		if existingSession.Status !=
+			models.PodcastLiveStatusCancelled {
+			return models.PodcastLiveDetails{},
+				ErrPodcastLiveAlreadyScheduled
+		}
+
+	case errors.Is(
+		existingErr,
+		repository.ErrPodcastLiveSessionNotFound,
+	):
+		// No active/history session that blocks immediate live.
+
+	default:
+		return models.PodcastLiveDetails{},
+			existingErr
+	}
+
+	if episode.Status != models.PodcastEpisodeStatusDraft {
+		return models.PodcastLiveDetails{},
+			ErrPodcastLiveEpisodeNotSchedulable
+	}
+
+	podcast, err :=
+		s.episodeRepo.GetOwnedPodcastByID(
+			ctx,
+			episode.PodcastID,
+			hostUserID,
+		)
+	if err != nil {
+		return models.PodcastLiveDetails{},
+			mapPodcastLiveNotFound(err)
+	}
+
+	if podcast.Status == models.PodcastStatusArchived {
+		return models.PodcastLiveDetails{},
+			ErrPodcastLivePodcastNotAllowed
+	}
+
+	now := time.Now().UTC()
+
+	session, err :=
+		s.repo.GoLiveNowSession(
+			ctx,
+			models.PodcastLiveSession{
+				ID: uuid.NewString(),
+
+				EpisodeID:  episodeID,
+				HostUserID: hostUserID,
+
+				Provider:         "LIVEKIT",
+				ProviderRoomName: newPodcastLiveRoomName(),
+
+				Status: models.PodcastLiveStatusLive,
+
+				// Required by the schema. For an immediate
+				// broadcast the scheduled time is "now".
+				ScheduledStartAt: now,
+			},
+		)
+	if err != nil {
+		if errors.Is(
+			err,
+			repository.ErrPodcastLiveEpisodeTaken,
+		) {
+			return models.PodcastLiveDetails{},
+				ErrPodcastLiveAlreadyScheduled
+		}
+
+		if errors.Is(
+			err,
+			repository.ErrPodcastLiveEpisodeInconsistent,
+		) {
 			return models.PodcastLiveDetails{},
 				ErrPodcastLiveEpisodeNotSchedulable
 		}

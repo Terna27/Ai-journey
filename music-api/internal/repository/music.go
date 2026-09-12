@@ -143,7 +143,8 @@ func (r *MusicRepository) GetAll(
 			date_posted
 		FROM music
 		WHERE
-			(
+			NOT is_moderated
+			AND (
 				$1 = ''
 				OR artist_name ILIKE '%' || $1 || '%'
 				OR song_title ILIKE '%' || $1 || '%'
@@ -209,6 +210,77 @@ func (r *MusicRepository) GetAll(
 	}
 
 	return musicList, nil
+}
+
+// GetPublicByID returns one track for PUBLIC playback. Moderated
+// (hidden) tracks are treated as not found. Owner-scoped code paths
+// use GetByID instead, so creators keep full control of their
+// hidden content.
+func (r *MusicRepository) GetPublicByID(
+	ctx context.Context,
+	id int,
+) (models.Music, error) {
+	query := `
+		SELECT
+			id,
+			artist_id,
+			release_id,
+			track_number,
+			artist_name,
+			song_title,
+			genre,
+			COALESCE(image_url, ''),
+			COALESCE(image_public_id, ''),
+			COALESCE(audio_url, ''),
+			COALESCE(audio_public_id, ''),
+			COALESCE(audio_key, ''),
+			likes,
+			loves,
+			rating,
+			date_posted
+		FROM music
+		WHERE id = $1
+			AND NOT is_moderated
+	`
+
+	var music models.Music
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		id,
+	).Scan(
+		&music.ID,
+		&music.ArtistID,
+		&music.ReleaseID,
+		&music.TrackNumber,
+		&music.ArtistName,
+		&music.SongTitle,
+		&music.Genre,
+		&music.ImageURL,
+		&music.ImagePublicID,
+		&music.AudioURL,
+		&music.AudioPublicID,
+		&music.AudioKey,
+		&music.Likes,
+		&music.Loves,
+		&music.Rating,
+		&music.DatePosted,
+	)
+
+	if err != nil {
+		if errors.Is(
+			err,
+			pgx.ErrNoRows,
+		) {
+			return models.Music{},
+				pgx.ErrNoRows
+		}
+
+		return models.Music{}, err
+	}
+
+	return music, nil
 }
 
 func (r *MusicRepository) GetByID(
@@ -409,7 +481,7 @@ func (r *MusicRepository) RecordLike(
 
 	err = tx.QueryRow(
 		ctx,
-		`SELECT id FROM music WHERE id = $1`,
+		`SELECT id FROM music WHERE id = $1 AND NOT is_moderated`,
 		musicID,
 	).Scan(&exists)
 
@@ -531,6 +603,7 @@ func (r *MusicRepository) GetByArtistID(
 			date_posted
 		FROM music
 		WHERE artist_id = $1
+			AND NOT is_moderated
 		ORDER BY date_posted DESC
 	`
 

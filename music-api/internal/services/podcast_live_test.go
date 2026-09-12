@@ -88,6 +88,48 @@ func (f *fakePodcastLiveRepo) ScheduleLiveSession(
 	return session, nil
 }
 
+func (f *fakePodcastLiveRepo) GoLiveNowSession(
+	ctx context.Context,
+	session models.PodcastLiveSession,
+) (models.PodcastLiveSession, error) {
+	if sessionID, exists :=
+		f.byEpisode[session.EpisodeID]; exists {
+		current := f.sessions[sessionID]
+
+		if current.Status != models.PodcastLiveStatusCancelled {
+			return models.PodcastLiveSession{},
+				repository.ErrPodcastLiveEpisodeTaken
+		}
+	}
+
+	if episode, ok :=
+		f.episodeRepo.episodes[session.EpisodeID]; ok {
+		if episode.Status != models.PodcastEpisodeStatusDraft {
+			return models.PodcastLiveSession{},
+				repository.ErrPodcastLiveEpisodeInconsistent
+		}
+
+		episode.Status = models.PodcastEpisodeStatusLive
+		episode.ScheduledAt = nil
+
+		f.episodeRepo.episodes[episode.ID] = episode
+	}
+
+	now := time.Now().UTC()
+
+	session.Status = models.PodcastLiveStatusLive
+	session.StartedAt = &now
+
+	f.started = append(
+		f.started,
+		session.ID,
+	)
+
+	f.put(session, true)
+
+	return session, nil
+}
+
 func (f *fakePodcastLiveRepo) GetLiveSessionByID(
 	ctx context.Context,
 	sessionID string,
@@ -736,6 +778,92 @@ func TestScheduleLiveEpisodeRejectsDuplicate(t *testing.T) {
 		ScheduleLiveEpisodeInput{
 			ScheduledStartAt: futureTime(),
 		},
+	)
+
+	if !errors.Is(
+		err,
+		ErrPodcastLiveAlreadyScheduled,
+	) {
+		t.Fatalf(
+			"expected ErrPodcastLiveAlreadyScheduled, got %v",
+			err,
+		)
+	}
+}
+
+func TestGoLiveNowEpisodeCreatesLiveSession(t *testing.T) {
+	service, repo, episodeRepo, _ :=
+		newPodcastLiveServiceTestKit()
+
+	details, err := service.GoLiveNowEpisode(
+		context.Background(),
+		7,
+		10,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if details.LiveSession.Status !=
+		models.PodcastLiveStatusLive {
+		t.Fatalf(
+			"expected LIVE session, got %s",
+			details.LiveSession.Status,
+		)
+	}
+
+	if details.LiveSession.StartedAt == nil {
+		t.Fatal(
+			"expected started_at to be stamped",
+		)
+	}
+
+	episode := episodeRepo.episodes[10]
+
+	if episode.Status != models.PodcastEpisodeStatusLive {
+		t.Fatalf(
+			"expected LIVE episode, got %s",
+			episode.Status,
+		)
+	}
+
+	if episode.ScheduledAt != nil {
+		t.Fatal(
+			"immediate live should not leave episode scheduled_at set",
+		)
+	}
+
+	if len(repo.started) != 1 {
+		t.Fatalf(
+			"expected one immediate live start, got %d",
+			len(repo.started),
+		)
+	}
+}
+
+func TestGoLiveNowEpisodeRejectsDuplicate(t *testing.T) {
+	service, _, _, _ :=
+		newPodcastLiveServiceTestKit()
+
+	_, err := service.GoLiveNowEpisode(
+		context.Background(),
+		7,
+		10,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected first go-live error: %v",
+			err,
+		)
+	}
+
+	_, err = service.GoLiveNowEpisode(
+		context.Background(),
+		7,
+		10,
 	)
 
 	if !errors.Is(

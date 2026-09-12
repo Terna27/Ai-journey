@@ -225,6 +225,135 @@ func (r *ReleaseRepository) GetByArtistID(
 	return releases, nil
 }
 
+// GetPublicByID returns one release for public pages. A moderated
+// (hidden) release is treated as not found. Owner-scoped code paths
+// use GetByID so creators keep full control of hidden releases.
+func (r *ReleaseRepository) GetPublicByID(
+	ctx context.Context,
+	id int,
+) (models.Release, error) {
+	var release models.Release
+
+	query := `
+		SELECT
+			id,
+			artist_id,
+			title,
+			release_type,
+			cover_image_url,
+			cover_image_public_id,
+			description,
+			release_date,
+			is_published,
+			created_at,
+			updated_at
+		FROM releases
+		WHERE id = $1
+			AND NOT is_moderated
+	`
+
+	err := r.db.QueryRow(
+		ctx,
+		query,
+		id,
+	).Scan(
+		&release.ID,
+		&release.ArtistID,
+		&release.Title,
+		&release.ReleaseType,
+		&release.CoverImageURL,
+		&release.CoverImagePublicID,
+		&release.Description,
+		&release.ReleaseDate,
+		&release.IsPublished,
+		&release.CreatedAt,
+		&release.UpdatedAt,
+	)
+
+	if err != nil {
+		return models.Release{}, err
+	}
+
+	return release, nil
+}
+
+// GetPublicByArtistID lists an artist's releases for public pages,
+// excluding moderated releases.
+func (r *ReleaseRepository) GetPublicByArtistID(
+	ctx context.Context,
+	artistID int,
+) ([]models.Release, error) {
+	query := `
+		SELECT
+			id,
+			artist_id,
+			title,
+			release_type,
+			cover_image_url,
+			cover_image_public_id,
+			description,
+			release_date,
+			is_published,
+			created_at,
+			updated_at
+		FROM releases
+		WHERE artist_id = $1
+			AND NOT is_moderated
+		ORDER BY
+			release_date DESC NULLS LAST,
+			created_at DESC
+	`
+
+	rows, err := r.db.Query(
+		ctx,
+		query,
+		artistID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	releases := make(
+		[]models.Release,
+		0,
+	)
+
+	for rows.Next() {
+		var release models.Release
+
+		err := rows.Scan(
+			&release.ID,
+			&release.ArtistID,
+			&release.Title,
+			&release.ReleaseType,
+			&release.CoverImageURL,
+			&release.CoverImagePublicID,
+			&release.Description,
+			&release.ReleaseDate,
+			&release.IsPublished,
+			&release.CreatedAt,
+			&release.UpdatedAt,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		releases = append(
+			releases,
+			release,
+		)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return releases, nil
+}
+
 func (r *ReleaseRepository) GetTracks(
 	ctx context.Context,
 	releaseID int,
@@ -249,6 +378,93 @@ func (r *ReleaseRepository) GetTracks(
 			date_posted
 		FROM music
 		WHERE release_id = $1
+		ORDER BY
+			track_number ASC NULLS LAST,
+			id ASC
+	`
+
+	rows, err := r.db.Query(
+		ctx,
+		query,
+		releaseID,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	tracks := make(
+		[]models.Music,
+		0,
+	)
+
+	for rows.Next() {
+		var music models.Music
+
+		err := rows.Scan(
+			&music.ID,
+			&music.ArtistID,
+			&music.ReleaseID,
+			&music.TrackNumber,
+			&music.ArtistName,
+			&music.SongTitle,
+			&music.Genre,
+			&music.ImageURL,
+			&music.ImagePublicID,
+			&music.AudioURL,
+			&music.AudioPublicID,
+			&music.AudioKey,
+			&music.Likes,
+			&music.Loves,
+			&music.Rating,
+			&music.DatePosted,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		tracks = append(
+			tracks,
+			music,
+		)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return tracks, nil
+}
+
+// GetPublicTracks returns a release's tracks for public pages,
+// excluding moderated tracks.
+func (r *ReleaseRepository) GetPublicTracks(
+	ctx context.Context,
+	releaseID int,
+) ([]models.Music, error) {
+	query := `
+		SELECT
+			id,
+			artist_id,
+			release_id,
+			track_number,
+			artist_name,
+			song_title,
+			genre,
+			COALESCE(image_url, ''),
+			COALESCE(image_public_id, ''),
+			COALESCE(audio_url, ''),
+			COALESCE(audio_public_id, ''),
+			COALESCE(audio_key, ''),
+			likes,
+			loves,
+			rating,
+			date_posted
+		FROM music
+		WHERE release_id = $1
+			AND NOT is_moderated
 		ORDER BY
 			track_number ASC NULLS LAST,
 			id ASC

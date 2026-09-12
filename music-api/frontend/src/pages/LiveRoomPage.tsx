@@ -10,6 +10,8 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { usePlayer } from '../context/PlayerContext'
 
+import ReportButton from '../components/report/ReportButton'
+
 import {
   getPodcastLive,
   getPodcastLiveListenerToken,
@@ -484,6 +486,15 @@ function LiveRoomPage() {
                   ended.
                 </p>
               ) : null}
+
+              {liveSession && (
+                <ReportButton
+                  targetType="LIVE_BROADCAST"
+                  targetID={
+                    liveSession.id
+                  }
+                />
+              )}
 
               {episode.description ? (
                 <p className="live-room-description">

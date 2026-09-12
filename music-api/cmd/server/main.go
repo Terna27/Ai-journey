@@ -128,6 +128,16 @@ func main() {
 			db.Pool,
 		)
 
+	adminRepo :=
+		repository.NewAdminRepository(
+			db.Pool,
+		)
+
+	creatorAnalyticsRepo :=
+		repository.NewCreatorAnalyticsRepository(
+			db.Pool,
+		)
+
 	// =========================
 	// SERVICES
 	// =========================
@@ -210,6 +220,49 @@ func main() {
 			podcastLiveRepo,
 			podcastRepo,
 			liveKitService,
+		)
+
+	adminUserService :=
+		services.NewAdminUserService(
+			adminRepo,
+			userRepo,
+			artistRepo,
+		)
+
+	adminModerationService :=
+		services.NewAdminModerationService(
+			adminRepo,
+		)
+
+	adminLiveService :=
+		services.NewAdminLiveService(
+			adminRepo,
+		)
+
+	reportService :=
+		services.NewReportService(
+			adminRepo,
+			userRepo,
+			artistRepo,
+			musicRepo,
+			releaseRepo,
+			podcastRepo,
+			podcastLiveRepo,
+		)
+
+	adminReportService :=
+		services.NewAdminReportService(
+			adminRepo,
+		)
+
+	adminAuditService :=
+		services.NewAdminAuditService(
+			adminRepo,
+		)
+
+	creatorAnalyticsService :=
+		services.NewCreatorAnalyticsService(
+			creatorAnalyticsRepo,
 		)
 
 	jwtService :=
@@ -322,6 +375,41 @@ func main() {
 			jwtService,
 		)
 
+	adminHandler :=
+		handler.NewAdminHandler(
+			adminUserService,
+		)
+
+	adminModerationHandler :=
+		handler.NewAdminModerationHandler(
+			adminModerationService,
+		)
+
+	adminLiveHandler :=
+		handler.NewAdminLiveHandler(
+			adminLiveService,
+		)
+
+	reportHandler :=
+		handler.NewReportHandler(
+			reportService,
+		)
+
+	adminReportHandler :=
+		handler.NewAdminReportHandler(
+			adminReportService,
+		)
+
+	adminAuditHandler :=
+		handler.NewAdminAuditHandler(
+			adminAuditService,
+		)
+
+	creatorAnalyticsHandler :=
+		handler.NewCreatorAnalyticsHandler(
+			creatorAnalyticsService,
+		)
+
 	healthHandler :=
 		handler.NewHealthHandler(
 			db.Pool,
@@ -379,8 +467,11 @@ func main() {
 		"GET /api/v1/me",
 		middleware.JWTAuth(
 			jwtService,
-			http.HandlerFunc(
-				musicHandler.GetMe,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					musicHandler.GetMe,
+				),
 			),
 		),
 	)
@@ -1305,6 +1396,19 @@ func main() {
 	)
 
 	mux.Handle(
+		"POST /api/v1/me/podcast-episodes/{id}/live/go-live-now",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.GoLiveNowEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
 		"POST /api/v1/me/podcast-episodes/{id}/live/start",
 		middleware.JWTAuth(
 			jwtService,
@@ -1400,6 +1504,533 @@ func main() {
 	mux.HandleFunc(
 		"GET /api/v1/podcast-live/{id}",
 		podcastLiveHandler.GetPublicLive,
+	)
+
+	// =========================
+	// ADMIN (Phase 4.3)
+	// =========================
+	//
+	// Every admin route re-reads the caller's account row in
+	// RequireAdmin / RequireSuperAdmin: the platform role lives
+	// only in the database (never in the JWT), so role changes and
+	// suspensions take effect immediately. A normal user calling
+	// these endpoints receives 403; a missing or invalid token
+	// receives 401 from JWTAuth before the role check runs.
+
+	mux.Handle(
+		"GET /api/v1/admin/overview",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.GetOverview,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/users",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.ListUsers,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/users/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.GetUserDetail,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/users/{id}/suspend",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.SuspendUser,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/users/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.RestoreUser,
+				),
+			),
+		),
+	)
+
+	// Role changes are the highest-privilege operation: SUPER_ADMIN
+	// only, and never on the caller's own account.
+	mux.Handle(
+		"POST /api/v1/admin/users/{id}/role",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.SetUserRole,
+				),
+			),
+		),
+	)
+
+	// Content moderation (Phase 4.3C): every listing shows hidden
+	// content too; hide/restore is reversible and never deletes the
+	// row or its media.
+	mux.Handle(
+		"GET /api/v1/admin/music",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.ListAdminTracks,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/music/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminTrack,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/music/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminTrack,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/releases",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.ListAdminReleases,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/releases/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/releases/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/artists",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.ListAdminArtists,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/artists/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminArtist,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/artists/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminArtist,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/podcasts",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.ListAdminPodcasts,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/podcasts/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.GetAdminPodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/podcasts/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminPodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/podcasts/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminPodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/podcast-episodes/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/podcast-episodes/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminEpisode,
+				),
+			),
+		),
+	)
+
+	// Live moderation (Phase 4.3D): visibility over every
+	// scheduled, live, and recently-ended broadcast, plus a secure
+	// force-end. The provider abstraction cannot terminate the
+	// LiveKit room itself; force-end keeps the database — the
+	// source of truth — consistent and token minting stops.
+	mux.Handle(
+		"GET /api/v1/admin/live",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminLiveHandler.ListAdminLiveSessions,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/live/{id}/force-end",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminLiveHandler.ForceEndAdminLiveSession,
+				),
+			),
+		),
+	)
+
+	// Reports (Phase 4.3E): users file reports against real
+	// targets; the moderation queue walks each report through
+	// OPEN -> UNDER_REVIEW -> RESOLVED | DISMISSED.
+	mux.Handle(
+		"POST /api/v1/me/reports",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reportHandler.CreateReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/reports",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.ListAdminReports,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/reports/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.GetAdminReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reports/{id}/review",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.ReviewAdminReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reports/{id}/resolve",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.ResolveAdminReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reports/{id}/dismiss",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.DismissAdminReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/audit-log",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminAuditHandler.ListAdminAuditEntries,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// CREATOR ANALYTICS
+	//
+	// Every route scopes its queries to the authenticated
+	// user's own content: ownership is enforced inside the
+	// repository SQL (artists.user_id, podcasts.owner_user_id,
+	// or host_user_id), never by the caller.
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/overview",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetOverview,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/music",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetMusicAnalytics,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/tracks/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetTrackDetail,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/releases/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetReleaseDetail,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/podcasts",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetPodcastAnalytics,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/podcast-episodes/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetEpisodeDetail,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/live",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetLiveAnalytics,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/audience",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetAudienceAnalytics,
+				),
+			),
+		),
 	)
 
 	// =========================

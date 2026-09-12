@@ -57,8 +57,10 @@ func (r *DiscoveryRepository) HeroArtists(
 		FROM artists a
 		LEFT JOIN music m
 			ON m.artist_id = a.id
+			AND NOT m.is_moderated
 		WHERE
-			a.hero_video_url IS NOT NULL
+			NOT a.is_moderated
+			AND a.hero_video_url IS NOT NULL
 			AND BTRIM(a.hero_video_url) <> ''
 		GROUP BY
 			a.id,
@@ -147,6 +149,7 @@ func (r *DiscoveryRepository) TrendingTracks(
 			rating,
 			date_posted
 		FROM music
+		WHERE NOT is_moderated
 		ORDER BY
 			(
 				likes * 3
@@ -189,6 +192,7 @@ func (r *DiscoveryRepository) NewTracks(
 			rating,
 			date_posted
 		FROM music
+		WHERE NOT is_moderated
 		ORDER BY
 			date_posted DESC,
 			id DESC
@@ -223,6 +227,8 @@ func (r *DiscoveryRepository) NewReleases(
 		JOIN artists a
 			ON a.id = r.artist_id
 		WHERE r.is_published = TRUE
+			AND NOT r.is_moderated
+			AND NOT a.is_moderated
 		ORDER BY
 			COALESCE(
 				r.release_date,
@@ -293,6 +299,8 @@ func (r *DiscoveryRepository) PopularArtists(
 		FROM artists a
 		JOIN music m
 			ON m.artist_id = a.id
+			AND NOT m.is_moderated
+		WHERE NOT a.is_moderated
 		GROUP BY
 			a.id,
 			a.name
@@ -357,6 +365,7 @@ func (r *DiscoveryRepository) Genres(
 			COUNT(*)::int AS track_count
 		FROM music
 		WHERE TRIM(genre) <> ''
+			AND NOT is_moderated
 		GROUP BY LOWER(TRIM(genre))
 		ORDER BY
 			COUNT(*) DESC,

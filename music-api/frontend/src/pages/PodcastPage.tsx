@@ -4,6 +4,8 @@ import { Link, useParams } from "react-router-dom";
 
 import { usePlayer } from "../context/PlayerContext";
 
+import ReportButton from "../components/report/ReportButton";
+
 import { APIError, getPublicPodcastBySlug } from "../lib/api";
 
 import type { PodcastDetails, PodcastEpisode } from "../types/podcast";
@@ -166,6 +168,8 @@ function PodcastPage() {
           {podcast.description && (
             <p className="podcast-description">{podcast.description}</p>
           )}
+
+          <ReportButton targetType="PODCAST" targetID={podcast.id} />
         </div>
       </header>
 

@@ -4,6 +4,10 @@ export type User = {
   email: string
   email_verified: boolean
   email_verified_at: string | null
+  platform_role: string
+  is_suspended: boolean
+  suspended_at: string | null
+  suspended_reason?: string | null
   created_at?: string
   updated_at?: string
 }

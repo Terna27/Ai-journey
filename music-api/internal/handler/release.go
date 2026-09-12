@@ -177,7 +177,7 @@ func (h *ReleaseHandler) GetRelease(
 	}
 
 	details, err :=
-		h.Service.GetRelease(
+		h.Service.GetPublicRelease(
 			r.Context(),
 			releaseID,
 		)
@@ -230,7 +230,7 @@ func (h *ReleaseHandler) GetArtistReleases(
 	}
 
 	releases, err :=
-		h.Service.GetArtistReleases(
+		h.Service.GetPublicArtistReleases(
 			r.Context(),
 			artistID,
 		)

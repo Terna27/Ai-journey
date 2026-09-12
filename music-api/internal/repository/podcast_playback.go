@@ -77,6 +77,8 @@ func (r *PodcastPlaybackRepository) CreateSession(
 		WHERE e.id = $3::bigint
 		  AND e.status = 'PUBLISHED'
 		  AND p.status = 'PUBLISHED'
+		  AND NOT e.is_moderated
+		  AND NOT p.is_moderated
 		  AND NULLIF(
 			BTRIM(e.audio_url),
 			''
@@ -799,9 +801,12 @@ func podcastHistoryQuery(
 		-- Only publicly playable episodes are returned: the
 		-- listener can no longer resume archived or
 		-- unpublished content, and episodes without audio
-		-- cannot be played at all.
+		-- cannot be played at all. Moderated content is
+		-- excluded the same way.
 		WHERE e.status = 'PUBLISHED'
 		  AND p.status = 'PUBLISHED'
+		  AND NOT e.is_moderated
+		  AND NOT p.is_moderated
 		  AND NULLIF(
 			BTRIM(e.audio_url),
 			''

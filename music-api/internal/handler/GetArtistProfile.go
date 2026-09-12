@@ -28,7 +28,7 @@ func (h *MusicHandler) GetArtistProfile(
 		return
 	}
 
-	artist, err := h.ArtistService.GetByID(
+	artist, err := h.ArtistService.GetPublicByID(
 		r.Context(),
 		artistID,
 	)

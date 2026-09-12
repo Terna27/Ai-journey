@@ -45,6 +45,26 @@ type Artist struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// Platform roles for the admin authorization system.
+//
+// ARTIST is deliberately NOT a platform role: artist profiles are an
+// optional per-user capability stored in the artists table.
+const (
+	PlatformRoleUser       = "USER"
+	PlatformRoleAdmin      = "ADMIN"
+	PlatformRoleSuperAdmin = "SUPER_ADMIN"
+)
+
+// IsValidPlatformRole reports whether the value is one of the
+// recognized platform roles.
+func IsValidPlatformRole(
+	role string,
+) bool {
+	return role == PlatformRoleUser ||
+		role == PlatformRoleAdmin ||
+		role == PlatformRoleSuperAdmin
+}
+
 type User struct {
 	ID              int        `json:"id"`
 	Name            string     `json:"name"`
@@ -52,6 +72,10 @@ type User struct {
 	PasswordHash    string     `json:"-"`
 	EmailVerified   bool       `json:"email_verified"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
+	PlatformRole    string     `json:"platform_role"`
+	IsSuspended     bool       `json:"is_suspended"`
+	SuspendedAt     *time.Time `json:"suspended_at"`
+	SuspendedReason *string    `json:"suspended_reason,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }

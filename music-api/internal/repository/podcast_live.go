@@ -219,6 +219,98 @@ func (r *PodcastLiveRepository) ScheduleLiveSession(
 	return created, nil
 }
 
+// GoLiveNowSession atomically creates an immediately-live
+// broadcast.
+//
+// State machine:
+//
+//	episode: DRAFT -> LIVE
+//	session: (none) -> LIVE
+//
+// scheduled_start_at is still required by the live-session
+// schema. For an immediate broadcast it represents "now",
+// while started_at is independently stamped by PostgreSQL.
+//
+// The episode transition and live-session insert happen in one
+// transaction, so a partially-created broadcast cannot exist.
+func (r *PodcastLiveRepository) GoLiveNowSession(
+	ctx context.Context,
+	session models.PodcastLiveSession,
+) (models.PodcastLiveSession, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return models.PodcastLiveSession{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(
+		ctx,
+		`
+			UPDATE podcast_episodes
+			SET
+				status = 'LIVE',
+				scheduled_at = NULL,
+				updated_at = NOW()
+			WHERE id = $1
+			  AND status = 'DRAFT'
+		`,
+		session.EpisodeID,
+	)
+	if err != nil {
+		return models.PodcastLiveSession{}, err
+	}
+
+	if tag.RowsAffected() == 0 {
+		return models.PodcastLiveSession{},
+			ErrPodcastLiveEpisodeInconsistent
+	}
+
+	created, err := scanPodcastLiveSession(
+		tx.QueryRow(
+			ctx,
+			`
+				INSERT INTO podcast_live_sessions (
+					id,
+					episode_id,
+					host_user_id,
+					provider,
+					provider_room_name,
+					status,
+					scheduled_start_at,
+					started_at
+				)
+				VALUES (
+					$1::uuid,
+					$2,
+					$3,
+					$4,
+					$5,
+					'LIVE',
+					$6,
+					NOW()
+				)
+				RETURNING
+			`+podcastLiveSessionColumns,
+			session.ID,
+			session.EpisodeID,
+			session.HostUserID,
+			session.Provider,
+			session.ProviderRoomName,
+			session.ScheduledStartAt,
+		),
+	)
+	if err != nil {
+		return models.PodcastLiveSession{},
+			mapPodcastLiveDatabaseError(err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return models.PodcastLiveSession{}, err
+	}
+
+	return created, nil
+}
+
 // GetLiveSessionByID returns one live session regardless of
 // ownership. Callers must apply their own authorization.
 func (r *PodcastLiveRepository) GetLiveSessionByID(
@@ -949,6 +1041,8 @@ func podcastLiveBroadcastQuery(
 			'LIVE',
 			'ENDED'
 		  )
+		  AND NOT e.is_moderated
+		  AND NOT p.is_moderated
 
 		` + extraPredicate
 }

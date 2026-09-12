@@ -45,6 +45,10 @@ func (r *UserRepository) Create(
 			password_hash,
 			email_verified,
 			email_verified_at,
+			platform_role,
+			is_suspended,
+			suspended_at,
+			suspended_reason,
 			created_at,
 			updated_at
 	`
@@ -62,6 +66,10 @@ func (r *UserRepository) Create(
 		&user.PasswordHash,
 		&user.EmailVerified,
 		&user.EmailVerifiedAt,
+		&user.PlatformRole,
+		&user.IsSuspended,
+		&user.SuspendedAt,
+		&user.SuspendedReason,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -93,6 +101,10 @@ func (r *UserRepository) GetByEmail(
 			password_hash,
 			email_verified,
 			email_verified_at,
+			platform_role,
+			is_suspended,
+			suspended_at,
+			suspended_reason,
 			created_at,
 			updated_at
 		FROM users
@@ -112,6 +124,10 @@ func (r *UserRepository) GetByEmail(
 		&user.PasswordHash,
 		&user.EmailVerified,
 		&user.EmailVerifiedAt,
+		&user.PlatformRole,
+		&user.IsSuspended,
+		&user.SuspendedAt,
+		&user.SuspendedReason,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -140,6 +156,10 @@ func (r *UserRepository) GetByID(
 			password_hash,
 			email_verified,
 			email_verified_at,
+			platform_role,
+			is_suspended,
+			suspended_at,
+			suspended_reason,
 			created_at,
 			updated_at
 		FROM users
@@ -159,6 +179,10 @@ func (r *UserRepository) GetByID(
 		&user.PasswordHash,
 		&user.EmailVerified,
 		&user.EmailVerifiedAt,
+		&user.PlatformRole,
+		&user.IsSuspended,
+		&user.SuspendedAt,
+		&user.SuspendedReason,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)

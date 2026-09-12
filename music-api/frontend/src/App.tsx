@@ -5,7 +5,17 @@ import {
 } from 'react-router-dom'
 
 import ProtectedRoute from './components/auth/ProtectedRoute'
+import AdminRoute from './components/auth/AdminRoute'
 import AppLayout from './components/layout/AppLayout'
+
+import AdminArtistsPage from './pages/admin/AdminArtistsPage'
+import AdminAuditLogPage from './pages/admin/AdminAuditLogPage'
+import AdminLivePage from './pages/admin/AdminLivePage'
+import AdminMusicPage from './pages/admin/AdminMusicPage'
+import AdminOverviewPage from './pages/admin/AdminOverviewPage'
+import AdminPodcastsPage from './pages/admin/AdminPodcastsPage'
+import AdminReportsPage from './pages/admin/AdminReportsPage'
+import AdminUsersPage from './pages/admin/AdminUsersPage'
 
 import ArtistPage from './pages/ArtistPage'
 import DiscoverPage from './pages/DiscoverPage'
@@ -160,6 +170,67 @@ function App() {
           <Route
             path="/my-releases/:id"
             element={<ReleaseManagerPage />}
+          />
+        </Route>
+
+        {/* Admin surface: gated on the platform role here for UX,
+            but every /api/v1/admin request re-checks it
+            server-side. */}
+        <Route element={<AdminRoute />}>
+          <Route
+            path="/admin"
+            element={
+              <AdminOverviewPage />
+            }
+          />
+
+          <Route
+            path="/admin/users"
+            element={
+              <AdminUsersPage />
+            }
+          />
+
+          <Route
+            path="/admin/artists"
+            element={
+              <AdminArtistsPage />
+            }
+          />
+
+          <Route
+            path="/admin/music"
+            element={
+              <AdminMusicPage />
+            }
+          />
+
+          <Route
+            path="/admin/podcasts"
+            element={
+              <AdminPodcastsPage />
+            }
+          />
+
+          <Route
+            path="/admin/live"
+            element={
+              <AdminLivePage />
+            }
+          />
+
+          <Route
+            path="/admin/reports"
+            element={
+              <AdminReportsPage />
+            }
+          />
+
+          <Route
+            path="/admin/audit-log"
+            element={
+              <AdminAuditLogPage />
+            }
           />
         </Route>
 

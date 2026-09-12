@@ -105,6 +105,19 @@ func (s *ArtistService) GetByID(
 	)
 }
 
+// GetPublicByID returns an artist for public pages. A moderated
+// (hidden) artist is treated as not found; internal callers (follow
+// flows, admin) keep using GetByID.
+func (s *ArtistService) GetPublicByID(
+	ctx context.Context,
+	id int,
+) (models.Artist, error) {
+	return s.Repository.GetPublicByID(
+		ctx,
+		id,
+	)
+}
+
 func (s *ArtistService) CreateForUser(
 	ctx context.Context,
 	user models.User,

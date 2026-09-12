@@ -491,6 +491,7 @@ func (r *PlaylistRepository) GetTracks(
 		FROM playlist_tracks pt
 		INNER JOIN music m
 			ON m.id = pt.music_id
+			AND NOT m.is_moderated
 		WHERE pt.playlist_id = $1
 		ORDER BY
 			pt.position ASC,

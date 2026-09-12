@@ -12,6 +12,7 @@ import {
   endPodcastLive,
   getOwnedPodcastLive,
   getPodcastLiveHostToken,
+  goLiveNowPodcastEpisode,
   publishPodcastLiveRecording,
   schedulePodcastLiveEpisode,
   startPodcastLive,
@@ -268,7 +269,7 @@ function PodcastLiveControlPanel({
       successMessage: string,
     ) => {
       if (busy) {
-        return
+        return null
       }
 
       setBusy(true)
@@ -284,12 +285,16 @@ function PodcastLiveControlPanel({
         await onRefresh()
 
         setMessage(successMessage)
+
+        return response
       } catch (err) {
         setError(
           err instanceof Error
             ? err.message
             : 'Live action failed.',
         )
+
+        return null
       } finally {
         setBusy(false)
       }
@@ -420,6 +425,34 @@ function PodcastLiveControlPanel({
       runLiveAction,
       episode.id,
       token,
+    ],
+  )
+
+  const handleGoLiveNow = useCallback(
+    async () => {
+      const response =
+        await runLiveAction(
+          () =>
+            goLiveNowPodcastEpisode(
+              episode.id,
+              token,
+            ),
+          'Broadcast is live.',
+        )
+
+      if (
+        response?.live_session?.id
+      ) {
+        await connectHost(
+          response.live_session.id,
+        )
+      }
+    },
+    [
+      runLiveAction,
+      episode.id,
+      token,
+      connectHost,
     ],
   )
 
@@ -668,18 +701,33 @@ function PodcastLiveControlPanel({
             />
           </label>
 
-          <button
-            type="button"
-            className="release-secondary-button"
-            disabled={busy}
-            onClick={() => {
-              void handleSchedule()
-            }}
-          >
-            {busy
-              ? 'Scheduling...'
-              : 'Schedule Live Broadcast'}
-          </button>
+          <div className="podcast-live-control-actions">
+            <button
+              type="button"
+              className="release-publish-button"
+              disabled={busy}
+              onClick={() => {
+                void handleGoLiveNow()
+              }}
+            >
+              {busy
+                ? 'Starting...'
+                : 'Go Live Now'}
+            </button>
+
+            <button
+              type="button"
+              className="release-secondary-button"
+              disabled={busy}
+              onClick={() => {
+                void handleSchedule()
+              }}
+            >
+              {busy
+                ? 'Scheduling...'
+                : 'Schedule Live Broadcast'}
+            </button>
+          </div>
         </div>
       ) : null}
 

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"music-api/internal/models"
 	"music-api/internal/repository"
 	"music-api/internal/services"
 
@@ -17,8 +18,9 @@ import (
 type authContextKey string
 
 const (
-	userIDKey   authContextKey = "user_id"
-	artistIDKey authContextKey = "artist_id"
+	userIDKey       authContextKey = "user_id"
+	artistIDKey     authContextKey = "artist_id"
+	platformRoleKey authContextKey = "platform_role"
 )
 
 type authErrorResponse struct {
@@ -136,7 +138,7 @@ func JWTAuth(
 //
 // This middleware must run after JWTAuth.
 func RequireVerifiedUser(
-	userRepo *repository.UserRepository,
+	userRepo UserLookup,
 	next http.Handler,
 ) http.Handler {
 	return http.HandlerFunc(
@@ -193,6 +195,21 @@ func RequireVerifiedUser(
 				return
 			}
 
+			// Suspension is enforced here, on every authenticated
+			// request, rather than at token issue time. The JWT is
+			// long-lived (24h); re-checking the account row means a
+			// suspension takes effect immediately even for tokens
+			// issued before the suspension.
+			if user.IsSuspended {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ACCOUNT_SUSPENDED",
+					"this account has been suspended",
+				)
+				return
+			}
+
 			if !user.EmailVerified {
 				writeAuthError(
 					w,
@@ -206,6 +223,153 @@ func RequireVerifiedUser(
 			next.ServeHTTP(
 				w,
 				r,
+			)
+		},
+	)
+}
+
+// UserLookup is the minimal user-repository surface the admin
+// authorization middleware needs. *repository.UserRepository
+// satisfies it, so the wiring in cmd/server stays unchanged while
+// the middleware remains unit-testable without a database.
+type UserLookup interface {
+	GetByID(
+		ctx context.Context,
+		id int,
+	) (models.User, error)
+}
+
+// RequireAdmin restricts a route to ADMIN and SUPER_ADMIN users.
+//
+// Like RequireVerifiedUser, it re-reads the user row on every
+// request. The platform role lives only in the database — never in
+// the JWT — so role changes take effect immediately, and suspended
+// admins are rejected even with a still-valid token.
+//
+// On success the caller's platform role is stored in the request
+// context so admin services can apply privilege rules (for example,
+// ADMIN may not suspend SUPER_ADMIN) without a second lookup.
+//
+// This middleware must run after JWTAuth.
+func RequireAdmin(
+	userRepo UserLookup,
+	next http.Handler,
+) http.Handler {
+	return requirePlatformRole(
+		userRepo,
+		next,
+		false,
+	)
+}
+
+// RequireSuperAdmin restricts a route to SUPER_ADMIN users only.
+// It must run after JWTAuth.
+func RequireSuperAdmin(
+	userRepo UserLookup,
+	next http.Handler,
+) http.Handler {
+	return requirePlatformRole(
+		userRepo,
+		next,
+		true,
+	)
+}
+
+func requirePlatformRole(
+	userRepo UserLookup,
+	next http.Handler,
+	superAdminOnly bool,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			userID, ok :=
+				UserIDFromContext(
+					r.Context(),
+				)
+
+			if !ok {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"USER_AUTHENTICATION_REQUIRED",
+					"a user authentication token is required for this action",
+				)
+				return
+			}
+
+			user, err :=
+				userRepo.GetByID(
+					r.Context(),
+					userID,
+				)
+
+			if err != nil {
+				if errors.Is(
+					err,
+					pgx.ErrNoRows,
+				) {
+					writeAuthError(
+						w,
+						http.StatusUnauthorized,
+						"USER_NOT_FOUND",
+						"authenticated user could not be found",
+					)
+					return
+				}
+
+				writeAuthError(
+					w,
+					http.StatusInternalServerError,
+					"INTERNAL_ERROR",
+					"failed to verify user account",
+				)
+				return
+			}
+
+			if user.IsSuspended {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ACCOUNT_SUSPENDED",
+					"this account has been suspended",
+				)
+				return
+			}
+
+			if user.PlatformRole != models.PlatformRoleAdmin &&
+				user.PlatformRole != models.PlatformRoleSuperAdmin {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ADMIN_REQUIRED",
+					"administrator privileges are required for this action",
+				)
+				return
+			}
+
+			if superAdminOnly &&
+				user.PlatformRole != models.PlatformRoleSuperAdmin {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"SUPER_ADMIN_REQUIRED",
+					"super administrator privileges are required for this action",
+				)
+				return
+			}
+
+			ctx := context.WithValue(
+				r.Context(),
+				platformRoleKey,
+				user.PlatformRole,
+			)
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
 			)
 		},
 	)
@@ -323,6 +487,24 @@ func ArtistIDFromContext(
 	}
 
 	return artistID, true
+}
+
+// PlatformRoleFromContext returns the platform role stored by
+// RequireAdmin / RequireSuperAdmin. The bool is false on routes that
+// do not run through those middlewares.
+func PlatformRoleFromContext(
+	ctx context.Context,
+) (string, bool) {
+	role, ok :=
+		ctx.Value(
+			platformRoleKey,
+		).(string)
+
+	if !ok || role == "" {
+		return "", false
+	}
+
+	return role, true
 }
 
 func writeAuthError(

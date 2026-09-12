@@ -73,6 +73,7 @@ func (r *SearchRepository) SearchTracks(
 		FROM music
 		WHERE
 			COALESCE(TRIM(audio_url), '') <> ''
+			AND NOT is_moderated
 			AND (
 				song_title ILIKE '%' || $1 || '%'
 				OR artist_name ILIKE '%' || $1 || '%'
@@ -218,6 +219,7 @@ func (r *SearchRepository) CountTracks(
 		FROM music
 		WHERE
 			COALESCE(TRIM(audio_url), '') <> ''
+			AND NOT is_moderated
 			AND (
 				song_title ILIKE '%' || $1 || '%'
 				OR artist_name ILIKE '%' || $1 || '%'
@@ -274,9 +276,13 @@ func (r *SearchRepository) SearchArtists(
 		FROM artists a
 		LEFT JOIN music m
 			ON m.artist_id = a.id
+			AND NOT m.is_moderated
 		WHERE
-			a.name ILIKE '%' || $1 || '%'
-			OR similarity(a.name, $1) >= $5
+			NOT a.is_moderated
+			AND (
+				a.name ILIKE '%' || $1 || '%'
+				OR similarity(a.name, $1) >= $5
+			)
 		GROUP BY
 			a.id,
 			a.name
@@ -371,8 +377,11 @@ func (r *SearchRepository) CountArtists(
 		SELECT COUNT(*)
 		FROM artists
 		WHERE
-			name ILIKE '%' || $1 || '%'
-			OR similarity(name, $1) >= $2
+			NOT is_moderated
+			AND (
+				name ILIKE '%' || $1 || '%'
+				OR similarity(name, $1) >= $2
+			)
 		`,
 		query,
 		searchTextSimilarityThreshold,
@@ -422,8 +431,11 @@ func (r *SearchRepository) SearchReleases(
 			ON a.id = r.artist_id
 		LEFT JOIN music m
 			ON m.release_id = r.id
+			AND NOT m.is_moderated
 		WHERE
 			r.is_published = TRUE
+			AND NOT r.is_moderated
+			AND NOT a.is_moderated
 			AND (
 				r.title ILIKE '%' || $1 || '%'
 				OR a.name ILIKE '%' || $1 || '%'
@@ -552,6 +564,8 @@ func (r *SearchRepository) CountReleases(
 			ON a.id = r.artist_id
 		WHERE
 			r.is_published = TRUE
+			AND NOT r.is_moderated
+			AND NOT a.is_moderated
 			AND (
 				r.title ILIKE '%' || $1 || '%'
 				OR a.name ILIKE '%' || $1 || '%'

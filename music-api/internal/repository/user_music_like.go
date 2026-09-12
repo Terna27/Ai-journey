@@ -52,6 +52,7 @@ func (r *UserMusicLikeRepository) LikeMusic(
 		SELECT id
 		FROM music
 		WHERE id = $1
+		  AND NOT is_moderated
 		`,
 		musicID,
 	).Scan(
@@ -159,6 +160,7 @@ func (r *UserMusicLikeRepository) UnlikeMusic(
 		SELECT id
 		FROM music
 		WHERE id = $1
+		  AND NOT is_moderated
 		`,
 		musicID,
 	).Scan(
@@ -269,6 +271,7 @@ func (r *UserMusicLikeRepository) GetLikedMusic(
 		FROM user_music_likes uml
 		INNER JOIN music m
 			ON m.id = uml.music_id
+			AND NOT m.is_moderated
 		WHERE uml.user_id = $1
 		ORDER BY uml.created_at DESC
 		`,

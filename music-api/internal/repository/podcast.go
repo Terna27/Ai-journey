@@ -252,6 +252,7 @@ func (r *PodcastRepository) GetPublishedPodcastByID(
 		FROM podcasts
 		WHERE id = $1
 		  AND status = 'PUBLISHED'
+		  AND NOT is_moderated
 	`
 
 	return scanPodcast(
@@ -273,6 +274,7 @@ func (r *PodcastRepository) GetPublishedPodcastBySlug(
 		FROM podcasts
 		WHERE lower(slug) = lower($1)
 		  AND status = 'PUBLISHED'
+		  AND NOT is_moderated
 	`
 
 	return scanPodcast(
@@ -341,6 +343,7 @@ func (r *PodcastRepository) GetPublishedPodcasts(
 	` + podcastColumns() + `
 		FROM podcasts
 		WHERE status = 'PUBLISHED'
+		  AND NOT is_moderated
 		ORDER BY
 			published_at DESC NULLS LAST,
 			id DESC
@@ -604,6 +607,13 @@ func (r *PodcastRepository) GetPublishedEpisodeByID(
 		FROM podcast_episodes
 		WHERE id = $1
 		  AND status = 'PUBLISHED'
+		  AND NOT is_moderated
+		  AND NOT EXISTS (
+			SELECT 1
+			FROM podcasts p
+			WHERE p.id = podcast_episodes.podcast_id
+			  AND p.is_moderated
+		  )
 	`
 
 	return scanPodcastEpisode(
@@ -627,6 +637,7 @@ func (r *PodcastRepository) GetPublishedEpisodeBySlug(
 		WHERE podcast_id = $1
 		  AND lower(slug) = lower($2)
 		  AND status = 'PUBLISHED'
+		  AND NOT is_moderated
 	`
 
 	return scanPodcastEpisode(
@@ -702,6 +713,7 @@ func (r *PodcastRepository) GetPublishedEpisodesByPodcastID(
 		FROM podcast_episodes
 		WHERE podcast_id = $1
 		  AND status = 'PUBLISHED'
+		  AND NOT is_moderated
 		ORDER BY
 			published_at DESC NULLS LAST,
 			id DESC

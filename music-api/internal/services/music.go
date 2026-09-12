@@ -33,6 +33,13 @@ type MusicRepo interface {
 		id int,
 	) (models.Music, error)
 
+	// GetPublicByID returns one track for public playback.
+	// Moderated tracks are treated as not found.
+	GetPublicByID(
+		ctx context.Context,
+		id int,
+	) (models.Music, error)
+
 	GetByArtistID(
 		ctx context.Context,
 		artistID int,
@@ -220,12 +227,15 @@ func (s *MusicService) ListMusic(
 	)
 }
 
-// GetMusic returns one music post.
+// GetMusic returns one music post for public playback. A moderated
+// (hidden) track is reported as not found so it disappears from
+// public playback while remaining intact for its owner and for
+// admin moderation.
 func (s *MusicService) GetMusic(
 	ctx context.Context,
 	id int,
 ) (models.Music, error) {
-	music, err := s.repo.GetByID(
+	music, err := s.repo.GetPublicByID(
 		ctx,
 		id,
 	)

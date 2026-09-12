@@ -194,6 +194,45 @@ func (h *PodcastLiveHandler) GetLiveByEpisode(
 	)
 }
 
+// GoLiveNowEpisode creates and starts a live broadcast
+// immediately from a DRAFT episode.
+//
+// POST /api/v1/me/podcast-episodes/{id}/live/go-live-now
+func (h *PodcastLiveHandler) GoLiveNowEpisode(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, episodeID, ok :=
+		parsePodcastLiveEpisodeRequest(
+			w,
+			r,
+		)
+	if !ok {
+		return
+	}
+
+	details, err :=
+		h.Service.GoLiveNowEpisode(
+			r.Context(),
+			userID,
+			episodeID,
+		)
+	if err != nil {
+		writePodcastLiveError(
+			w,
+			"GoLiveNowEpisode",
+			err,
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		details,
+	)
+}
+
 // StartLiveEpisode starts a scheduled broadcast.
 //
 // POST /api/v1/me/podcast-episodes/{id}/live/start

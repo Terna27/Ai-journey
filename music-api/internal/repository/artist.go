@@ -223,6 +223,51 @@ func (r *ArtistRepository) GetByUserID(
 	return artist, nil
 }
 
+// GetPublicByID returns an artist profile for public pages. A
+// moderated (hidden) artist is treated as not found.
+func (r *ArtistRepository) GetPublicByID(
+	ctx context.Context,
+	id int,
+) (models.Artist, error) {
+	query := `
+		SELECT
+			id,
+			user_id,
+			name,
+			email,
+			password_hash,
+			bio,
+			profile_image_url,
+			profile_image_public_id,
+			hero_video_url,
+			hero_video_public_id,
+			hero_video_poster_url,
+			hero_video_poster_public_id,
+			created_at,
+			updated_at
+		FROM artists
+		WHERE id = $1
+			AND NOT is_moderated
+	`
+
+	artist, err := scanArtist(
+		r.DB.QueryRow(
+			ctx,
+			query,
+			id,
+		),
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.Artist{}, pgx.ErrNoRows
+		}
+
+		return models.Artist{}, err
+	}
+
+	return artist, nil
+}
+
 func (r *ArtistRepository) CreateForUser(
 	ctx context.Context,
 	user models.User,

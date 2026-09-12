@@ -12,6 +12,7 @@ import {
 
 import AddToPlaylistButton from '../components/music/AddToPlaylistButton'
 import AddToQueueButton from '../components/music/AddToQueueButton'
+import ReportButton from '../components/report/ReportButton'
 
 import { useAuth } from '../context/AuthContext'
 import { useLibrary } from '../context/LibraryContext'
@@ -761,6 +762,11 @@ function ArtistPage() {
                 >
                   Share
                 </button>
+
+                <ReportButton
+                  targetType="ARTIST"
+                  targetID={artist.id}
+                />
               </div>
 
               {shareMessage && (

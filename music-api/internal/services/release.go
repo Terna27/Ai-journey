@@ -56,6 +56,27 @@ type ReleaseRepository interface {
 		artistID int,
 	) ([]models.Release, error)
 
+	// GetPublicByID returns one release for public pages. Moderated
+	// releases are treated as not found.
+	GetPublicByID(
+		ctx context.Context,
+		id int,
+	) (models.Release, error)
+
+	// GetPublicByArtistID lists an artist's releases for public
+	// pages, excluding moderated releases.
+	GetPublicByArtistID(
+		ctx context.Context,
+		artistID int,
+	) ([]models.Release, error)
+
+	// GetPublicTracks returns a release's tracks for public pages,
+	// excluding moderated tracks.
+	GetPublicTracks(
+		ctx context.Context,
+		releaseID int,
+	) ([]models.Music, error)
+
 	GetTracks(
 		ctx context.Context,
 		releaseID int,
@@ -239,6 +260,54 @@ func (s *ReleaseService) GetRelease(
 	}, nil
 }
 
+// GetPublicRelease returns a release and its ordered tracks for
+// public pages. Moderated releases and moderated tracks are treated
+// as not found; owners keep full visibility through GetRelease.
+func (s *ReleaseService) GetPublicRelease(
+	ctx context.Context,
+	id int,
+) (models.ReleaseDetails, error) {
+	if id <= 0 {
+		return models.ReleaseDetails{},
+			ErrReleaseNotFound
+	}
+
+	release, err :=
+		s.repo.GetPublicByID(
+			ctx,
+			id,
+		)
+
+	if err != nil {
+		if errors.Is(
+			err,
+			pgx.ErrNoRows,
+		) {
+			return models.ReleaseDetails{},
+				ErrReleaseNotFound
+		}
+
+		return models.ReleaseDetails{},
+			err
+	}
+
+	tracks, err :=
+		s.repo.GetPublicTracks(
+			ctx,
+			id,
+		)
+
+	if err != nil {
+		return models.ReleaseDetails{},
+			err
+	}
+
+	return models.ReleaseDetails{
+		Release: release,
+		Tracks:  tracks,
+	}, nil
+}
+
 // GetArtistReleases returns releases belonging to an artist.
 func (s *ReleaseService) GetArtistReleases(
 	ctx context.Context,
@@ -250,6 +319,23 @@ func (s *ReleaseService) GetArtistReleases(
 	}
 
 	return s.repo.GetByArtistID(
+		ctx,
+		artistID,
+	)
+}
+
+// GetPublicArtistReleases lists an artist's releases for public
+// pages, excluding moderated releases.
+func (s *ReleaseService) GetPublicArtistReleases(
+	ctx context.Context,
+	artistID int,
+) ([]models.Release, error) {
+	if artistID <= 0 {
+		return []models.Release{},
+			nil
+	}
+
+	return s.repo.GetPublicByArtistID(
 		ctx,
 		artistID,
 	)

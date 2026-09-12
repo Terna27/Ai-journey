@@ -10,6 +10,7 @@ function AppLayout() {
   const {
     isAuthenticated,
     isArtist,
+    isAdmin,
   } = useAuth()
 
   const navClass = ({
@@ -123,6 +124,15 @@ function AppLayout() {
               </NavLink>
             </>
           )}
+
+          {isAdmin && (
+            <NavLink
+              to="/admin"
+              className={navClass}
+            >
+              Admin
+            </NavLink>
+          )}
         </nav>
 
         {isAuthenticated && (
@@ -219,6 +229,15 @@ function AppLayout() {
                   Upload
                 </NavLink>
               </>
+            )}
+
+            {isAdmin && (
+              <NavLink
+                to="/admin"
+                className={navClass}
+              >
+                Admin
+              </NavLink>
             )}
 
             <NavLink

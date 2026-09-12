@@ -24,6 +24,8 @@ type AuthContextValue = {
 
   isAuthenticated: boolean
   isArtist: boolean
+  isAdmin: boolean
+  isSuperAdmin: boolean
   isLoadingIdentity: boolean
 
   login: (token: string) => Promise<void>
@@ -185,6 +187,28 @@ export function AuthProvider({
 
         isArtist:
           Boolean(token && user && artist),
+
+        // The platform role lives on the account row behind /me —
+        // never in the JWT — so it reflects the database at login
+        // and identity refresh. The backend enforces it on every
+        // /admin request regardless of what the UI shows.
+        isAdmin:
+          Boolean(
+            token &&
+              user &&
+              (user.platform_role ===
+                'ADMIN' ||
+                user.platform_role ===
+                  'SUPER_ADMIN'),
+          ),
+
+        isSuperAdmin:
+          Boolean(
+            token &&
+              user &&
+              user.platform_role ===
+                'SUPER_ADMIN',
+          ),
 
         isLoadingIdentity,
 

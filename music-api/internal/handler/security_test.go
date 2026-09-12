@@ -290,6 +290,15 @@ func (r *ownershipTestRepo) GetByID(
 	return r.music, nil
 }
 
+// GetPublicByID mirrors GetByID: the ownership test repo does not
+// model moderation, so public reads behave like owner reads.
+func (r *ownershipTestRepo) GetPublicByID(
+	ctx context.Context,
+	id int,
+) (models.Music, error) {
+	return r.GetByID(ctx, id)
+}
+
 func (r *ownershipTestRepo) Update(
 	ctx context.Context,
 	id int,

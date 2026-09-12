@@ -8,6 +8,7 @@ import type {
   RegisterResponse,
   ResendVerificationRequest,
   ResendVerificationResponse,
+  User,
   VerifyEmailRequest,
   VerifyEmailResponse,
 } from '../types/auth'
@@ -78,6 +79,22 @@ import type {
   PodcastLiveBroadcast,
   PodcastLiveDetails,
 } from '../types/podcastLive'
+
+import type {
+  AdminArtistList,
+  AdminAuditList,
+  AdminLiveList,
+  AdminOverview,
+  AdminPodcastDetail,
+  AdminPodcastList,
+  AdminReleaseList,
+  AdminReportList,
+  AdminReportSummary,
+  AdminTrackList,
+  AdminUserDetail,
+  AdminUserList,
+  Report,
+} from '../types/admin'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ??
@@ -1343,6 +1360,22 @@ export async function getOwnedPodcastLive(
   )
 }
 
+export async function goLiveNowPodcastEpisode(
+  episodeID: number,
+  token: string,
+): Promise<PodcastLiveDetails> {
+  return request<PodcastLiveDetails>(
+    `/me/podcast-episodes/${episodeID}/live/go-live-now`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization:
+          `Bearer ${token}`,
+      },
+    },
+  )
+}
+
 export async function startPodcastLive(
   episodeID: number,
   token: string,
@@ -1473,6 +1506,676 @@ export async function getPodcastLive(
 ): Promise<PodcastLiveBroadcast> {
   return request<PodcastLiveBroadcast>(
     `/podcast-live/${sessionID}`,
+  )
+}
+
+// =========================
+// ADMIN
+// =========================
+
+export type AdminContentQuery = {
+  search?: string
+  visibility?: string
+  page?: number
+  limit?: number
+}
+
+function buildAdminContentParams(
+  query: AdminContentQuery,
+): URLSearchParams {
+  const params = new URLSearchParams()
+
+  if (query.search?.trim()) {
+    params.set(
+      'search',
+      query.search.trim(),
+    )
+  }
+
+  if (query.visibility) {
+    params.set(
+      'visibility',
+      query.visibility,
+    )
+  }
+
+  if (query.page) {
+    params.set(
+      'page',
+      String(query.page),
+    )
+  }
+
+  if (query.limit) {
+    params.set(
+      'limit',
+      String(query.limit),
+    )
+  }
+
+  return params
+}
+
+function authHeaders(
+  token: string,
+): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+  }
+}
+
+export async function getAdminOverview(
+  token: string,
+): Promise<AdminOverview> {
+  return request<AdminOverview>(
+    '/admin/overview',
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export type AdminUserQuery = {
+  search?: string
+  role?: string
+  status?: string
+  page?: number
+  limit?: number
+}
+
+export async function getAdminUsers(
+  token: string,
+  query: AdminUserQuery,
+): Promise<AdminUserList> {
+  const params = new URLSearchParams()
+
+  if (query.search?.trim()) {
+    params.set(
+      'search',
+      query.search.trim(),
+    )
+  }
+
+  if (query.role) {
+    params.set(
+      'role',
+      query.role,
+    )
+  }
+
+  if (query.status) {
+    params.set(
+      'status',
+      query.status,
+    )
+  }
+
+  if (query.page) {
+    params.set(
+      'page',
+      String(query.page),
+    )
+  }
+
+  if (query.limit) {
+    params.set(
+      'limit',
+      String(query.limit),
+    )
+  }
+
+  return request<AdminUserList>(
+    `/admin/users?${params.toString()}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getAdminUser(
+  token: string,
+  userID: number,
+): Promise<AdminUserDetail> {
+  return request<AdminUserDetail>(
+    `/admin/users/${userID}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function suspendAdminUser(
+  token: string,
+  userID: number,
+  reason: string,
+): Promise<User> {
+  return request<User>(
+    `/admin/users/${userID}/suspend`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify({
+        reason,
+      }),
+    },
+  )
+}
+
+export async function restoreAdminUser(
+  token: string,
+  userID: number,
+): Promise<User> {
+  return request<User>(
+    `/admin/users/${userID}/restore`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function setAdminUserRole(
+  token: string,
+  userID: number,
+  platformRole: string,
+): Promise<User> {
+  return request<User>(
+    `/admin/users/${userID}/role`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify({
+        platform_role: platformRole,
+      }),
+    },
+  )
+}
+
+export async function getAdminTracks(
+  token: string,
+  query: AdminContentQuery,
+): Promise<AdminTrackList> {
+  return request<AdminTrackList>(
+    `/admin/music?${buildAdminContentParams(query).toString()}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function hideAdminTrack(
+  token: string,
+  trackID: number,
+  reason: string,
+): Promise<void> {
+  return request<void>(
+    `/admin/music/${trackID}/hide`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify({
+        reason,
+      }),
+    },
+  )
+}
+
+export async function restoreAdminTrack(
+  token: string,
+  trackID: number,
+): Promise<void> {
+  return request<void>(
+    `/admin/music/${trackID}/restore`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getAdminReleases(
+  token: string,
+  query: AdminContentQuery,
+): Promise<AdminReleaseList> {
+  return request<AdminReleaseList>(
+    `/admin/releases?${buildAdminContentParams(query).toString()}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function hideAdminRelease(
+  token: string,
+  releaseID: number,
+  reason: string,
+): Promise<void> {
+  return request<void>(
+    `/admin/releases/${releaseID}/hide`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify({
+        reason,
+      }),
+    },
+  )
+}
+
+export async function restoreAdminRelease(
+  token: string,
+  releaseID: number,
+): Promise<void> {
+  return request<void>(
+    `/admin/releases/${releaseID}/restore`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getAdminArtists(
+  token: string,
+  query: AdminContentQuery,
+): Promise<AdminArtistList> {
+  return request<AdminArtistList>(
+    `/admin/artists?${buildAdminContentParams(query).toString()}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function hideAdminArtist(
+  token: string,
+  artistID: number,
+  reason: string,
+): Promise<void> {
+  return request<void>(
+    `/admin/artists/${artistID}/hide`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify({
+        reason,
+      }),
+    },
+  )
+}
+
+export async function restoreAdminArtist(
+  token: string,
+  artistID: number,
+): Promise<void> {
+  return request<void>(
+    `/admin/artists/${artistID}/restore`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getAdminPodcasts(
+  token: string,
+  query: AdminContentQuery,
+): Promise<AdminPodcastList> {
+  return request<AdminPodcastList>(
+    `/admin/podcasts?${buildAdminContentParams(query).toString()}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getAdminPodcast(
+  token: string,
+  podcastID: number,
+): Promise<AdminPodcastDetail> {
+  return request<AdminPodcastDetail>(
+    `/admin/podcasts/${podcastID}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function hideAdminPodcast(
+  token: string,
+  podcastID: number,
+  reason: string,
+): Promise<void> {
+  return request<void>(
+    `/admin/podcasts/${podcastID}/hide`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify({
+        reason,
+      }),
+    },
+  )
+}
+
+export async function restoreAdminPodcast(
+  token: string,
+  podcastID: number,
+): Promise<void> {
+  return request<void>(
+    `/admin/podcasts/${podcastID}/restore`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function hideAdminEpisode(
+  token: string,
+  episodeID: number,
+  reason: string,
+): Promise<void> {
+  return request<void>(
+    `/admin/podcast-episodes/${episodeID}/hide`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify({
+        reason,
+      }),
+    },
+  )
+}
+
+export async function restoreAdminEpisode(
+  token: string,
+  episodeID: number,
+): Promise<void> {
+  return request<void>(
+    `/admin/podcast-episodes/${episodeID}/restore`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export type AdminLiveQuery = {
+  search?: string
+  status?: string
+  page?: number
+  limit?: number
+}
+
+export async function getAdminLiveSessions(
+  token: string,
+  query: AdminLiveQuery,
+): Promise<AdminLiveList> {
+  const params = new URLSearchParams()
+
+  if (query.search?.trim()) {
+    params.set(
+      'search',
+      query.search.trim(),
+    )
+  }
+
+  if (query.status) {
+    params.set(
+      'status',
+      query.status,
+    )
+  }
+
+  if (query.page) {
+    params.set(
+      'page',
+      String(query.page),
+    )
+  }
+
+  if (query.limit) {
+    params.set(
+      'limit',
+      String(query.limit),
+    )
+  }
+
+  return request<AdminLiveList>(
+    `/admin/live?${params.toString()}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function forceEndAdminLiveSession(
+  token: string,
+  sessionID: string,
+): Promise<void> {
+  return request<void>(
+    `/admin/live/${sessionID}/force-end`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export type AdminReportQuery = {
+  status?: string
+  targetType?: string
+  page?: number
+  limit?: number
+}
+
+export async function getAdminReports(
+  token: string,
+  query: AdminReportQuery,
+): Promise<AdminReportList> {
+  const params = new URLSearchParams()
+
+  if (query.status) {
+    params.set(
+      'status',
+      query.status,
+    )
+  }
+
+  if (query.targetType) {
+    params.set(
+      'target_type',
+      query.targetType,
+    )
+  }
+
+  if (query.page) {
+    params.set(
+      'page',
+      String(query.page),
+    )
+  }
+
+  if (query.limit) {
+    params.set(
+      'limit',
+      String(query.limit),
+    )
+  }
+
+  return request<AdminReportList>(
+    `/admin/reports?${params.toString()}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getAdminReport(
+  token: string,
+  reportID: number,
+): Promise<AdminReportSummary> {
+  return request<AdminReportSummary>(
+    `/admin/reports/${reportID}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function reviewAdminReport(
+  token: string,
+  reportID: number,
+): Promise<Report> {
+  return request<Report>(
+    `/admin/reports/${reportID}/review`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function resolveAdminReport(
+  token: string,
+  reportID: number,
+  resolutionNote: string,
+): Promise<Report> {
+  return request<Report>(
+    `/admin/reports/${reportID}/resolve`,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify({
+        resolution_note: resolutionNote,
+      }),
+    },
+  )
+}
+
+export async function dismissAdminReport(
+  token: string,
+  reportID: number,
+): Promise<Report> {
+  return request<Report>(
+    `/admin/reports/${reportID}/dismiss`,
+    {
+      method: 'POST',
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export type AdminAuditQuery = {
+  action?: string
+  targetType?: string
+  page?: number
+  limit?: number
+}
+
+export async function getAdminAuditLog(
+  token: string,
+  query: AdminAuditQuery,
+): Promise<AdminAuditList> {
+  const params = new URLSearchParams()
+
+  if (query.action?.trim()) {
+    params.set(
+      'action',
+      query.action.trim(),
+    )
+  }
+
+  if (query.targetType?.trim()) {
+    params.set(
+      'target_type',
+      query.targetType.trim(),
+    )
+  }
+
+  if (query.page) {
+    params.set(
+      'page',
+      String(query.page),
+    )
+  }
+
+  if (query.limit) {
+    params.set(
+      'limit',
+      String(query.limit),
+    )
+  }
+
+  return request<AdminAuditList>(
+    `/admin/audit-log?${params.toString()}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+// =========================
+// REPORTS
+// =========================
+
+export type CreateReportInput = {
+  target_type: string
+  target_id: string
+  category: string
+  description: string
+}
+
+export async function createReport(
+  token: string,
+  payload: CreateReportInput,
+): Promise<Report> {
+  return request<Report>(
+    '/me/reports',
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(token),
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify(
+        payload,
+      ),
+    },
   )
 }
 
