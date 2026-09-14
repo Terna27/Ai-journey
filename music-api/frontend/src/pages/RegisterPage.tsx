@@ -10,6 +10,8 @@ import {
 
 import { registerUser } from '../lib/api'
 
+import PasswordField from '../components/auth/PasswordField'
+
 function RegisterPage() {
   const navigate = useNavigate()
 
@@ -128,23 +130,20 @@ function RegisterPage() {
             />
           </label>
 
-          <label>
-            Password
-
-            <input
-              type="password"
-              name="password"
-              placeholder="Create a password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(event) =>
-                setPassword(
-                  event.target.value,
-                )
-              }
-              required
-            />
-          </label>
+          <PasswordField
+            label="Password"
+            name="password"
+            placeholder="Create a password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) =>
+              setPassword(
+                event.target.value,
+              )
+            }
+            required
+            minLength={8}
+          />
 
           <button
             type="submit"

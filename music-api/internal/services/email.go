@@ -20,15 +20,18 @@ var (
 type EmailService struct {
 	APIKey     string
 	From       string
+	FromName   string
 	HTTPClient *http.Client
 }
 
 func NewEmailService(
 	apiKey string,
 	from string,
+	fromName string,
 ) (*EmailService, error) {
 	apiKey = strings.TrimSpace(apiKey)
 	from = strings.TrimSpace(from)
+	fromName = strings.TrimSpace(fromName)
 
 	if apiKey == "" {
 		return nil, ErrEmailAPIKeyRequired
@@ -38,20 +41,30 @@ func NewEmailService(
 		return nil, ErrEmailFromRequired
 	}
 
+	if fromName == "" {
+		fromName = "SalemX"
+	}
+
 	return &EmailService{
-		APIKey: apiKey,
-		From:   from,
+		APIKey:   apiKey,
+		From:     from,
+		FromName: fromName,
 		HTTPClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
 	}, nil
 }
 
-type resendEmailRequest struct {
-	From    string   `json:"from"`
-	To      []string `json:"to"`
-	Subject string   `json:"subject"`
-	HTML    string   `json:"html"`
+type brevoEmailAddress struct {
+	Email string `json:"email"`
+	Name  string `json:"name,omitempty"`
+}
+
+type brevoEmailRequest struct {
+	Sender      brevoEmailAddress   `json:"sender"`
+	To          []brevoEmailAddress `json:"to"`
+	Subject     string              `json:"subject"`
+	HTMLContent string              `json:"htmlContent"`
 }
 
 func (s *EmailService) SendVerificationEmail(
@@ -60,13 +73,19 @@ func (s *EmailService) SendVerificationEmail(
 	name string,
 	verificationURL string,
 ) error {
-	body := resendEmailRequest{
-		From: s.From,
-		To: []string{
-			to,
+	body := brevoEmailRequest{
+		Sender: brevoEmailAddress{
+			Name:  s.FromName,
+			Email: s.From,
 		},
-		Subject: "Verify your email address",
-		HTML: fmt.Sprintf(`
+		To: []brevoEmailAddress{
+			{
+				Email: to,
+				Name:  name,
+			},
+		},
+		Subject: "Verify your SalemX email",
+		HTMLContent: fmt.Sprintf(`
 <!doctype html>
 <html>
 <body>
@@ -75,8 +94,8 @@ func (s *EmailService) SendVerificationEmail(
 	<p>Hello %s,</p>
 
 	<p>
-		Please verify your email address to finish
-		setting up your Music account.
+		Welcome to SalemX! Please verify your email
+		address to finish setting up your account.
 	</p>
 
 	<p>
@@ -101,6 +120,71 @@ func (s *EmailService) SendVerificationEmail(
 		),
 	}
 
+	return s.send(ctx, body)
+}
+
+func (s *EmailService) SendPasswordResetEmail(
+	ctx context.Context,
+	to string,
+	name string,
+	resetURL string,
+) error {
+	body := brevoEmailRequest{
+		Sender: brevoEmailAddress{
+			Name:  s.FromName,
+			Email: s.From,
+		},
+		To: []brevoEmailAddress{
+			{
+				Email: to,
+				Name:  name,
+			},
+		},
+		Subject: "Reset your SalemX password",
+		HTMLContent: fmt.Sprintf(`
+<!doctype html>
+<html>
+<body>
+	<h2>Reset your password</h2>
+
+	<p>Hello %s,</p>
+
+	<p>
+		We received a request to reset the password
+		for your SalemX account.
+	</p>
+
+	<p>
+		<a href="%s">
+			Reset password
+		</a>
+	</p>
+
+	<p>
+		This reset link expires in 1 hour and can
+		only be used once.
+	</p>
+
+	<p>
+		If you did not request a password reset, you
+		can ignore this email — your password remains
+		unchanged.
+	</p>
+</body>
+</html>
+`,
+			htmlEscape(name),
+			htmlEscape(resetURL),
+		),
+	}
+
+	return s.send(ctx, body)
+}
+
+func (s *EmailService) send(
+	ctx context.Context,
+	body brevoEmailRequest,
+) error {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -109,7 +193,7 @@ func (s *EmailService) SendVerificationEmail(
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		"https://api.resend.com/emails",
+		"https://api.brevo.com/v3/smtp/email",
 		bytes.NewReader(payload),
 	)
 	if err != nil {
@@ -117,12 +201,17 @@ func (s *EmailService) SendVerificationEmail(
 	}
 
 	req.Header.Set(
-		"Authorization",
-		"Bearer "+s.APIKey,
+		"api-key",
+		s.APIKey,
 	)
 
 	req.Header.Set(
 		"Content-Type",
+		"application/json",
+	)
+
+	req.Header.Set(
+		"Accept",
 		"application/json",
 	)
 
@@ -145,13 +234,13 @@ func (s *EmailService) SendVerificationEmail(
 
 		if readErr != nil {
 			return fmt.Errorf(
-				"resend returned status %d",
+				"brevo returned status %d",
 				resp.StatusCode,
 			)
 		}
 
 		return fmt.Errorf(
-			"resend returned status %d: %s",
+			"brevo returned status %d: %s",
 			resp.StatusCode,
 			strings.TrimSpace(
 				string(responseBody),

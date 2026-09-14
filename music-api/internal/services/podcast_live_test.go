@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,15 @@ type fakePodcastLiveRepo struct {
 	published []string
 
 	publicVisible map[string]bool
+
+	// listenerEntries mirrors podcast_live_listeners: every
+	// successful token issuance that the service chose to
+	// record, in order.
+	listenerEntries []models.PodcastLiveListenerEntry
+
+	// recordEntryErr, when set, makes entry recording fail
+	// (best-effort path).
+	recordEntryErr error
 
 	// episodeRepo mirrors the real transaction: publishing a
 	// recording also transitions the episode. Wired by the
@@ -391,6 +401,22 @@ func (f *fakePodcastLiveRepo) PublishLiveRecording(
 	f.published = append(f.published, sessionID)
 
 	return session, nil
+}
+
+func (f *fakePodcastLiveRepo) RecordLiveListenerEntry(
+	ctx context.Context,
+	entry models.PodcastLiveListenerEntry,
+) error {
+	if f.recordEntryErr != nil {
+		return f.recordEntryErr
+	}
+
+	f.listenerEntries = append(
+		f.listenerEntries,
+		entry,
+	)
+
+	return nil
 }
 
 type fakePodcastLiveEpisodeRepo struct {
@@ -1401,6 +1427,340 @@ func TestGetListenerTokenRejectsEnded(t *testing.T) {
 			"expected ErrPodcastLiveNotJoinable, got %v",
 			err,
 		)
+	}
+}
+
+// -----------------------------------------------------------------
+// Listener entry persistence (Phase 4.4C)
+// -----------------------------------------------------------------
+
+// liveSessionForTest drives one session through schedule ->
+// start so it is LIVE and joinable.
+func liveSessionForTest(
+	t *testing.T,
+	service *PodcastLiveService,
+) models.PodcastLiveDetails {
+	t.Helper()
+
+	details := scheduleForTest(
+		t,
+		service,
+		time.Now().UTC().Add(5*time.Minute),
+	)
+
+	if _, err := service.StartLiveEpisode(
+		context.Background(),
+		7,
+		details.LiveSession.EpisodeID,
+	); err != nil {
+		t.Fatalf(
+			"start failed: %v",
+			err,
+		)
+	}
+
+	return details
+}
+
+// TestGetListenerTokenRecordsAuthenticatedEntry verifies that a
+// successful authenticated token request persists exactly one
+// entry with the user ID set and no anonymous identity.
+func TestGetListenerTokenRecordsAuthenticatedEntry(t *testing.T) {
+	service, repo, _, _ :=
+		newPodcastLiveServiceTestKit()
+
+	details := liveSessionForTest(
+		t,
+		service,
+	)
+
+	if _, err := service.GetListenerToken(
+		context.Background(),
+		details.LiveSession.ID,
+		42,
+	); err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if len(repo.listenerEntries) != 1 {
+		t.Fatalf(
+			"listener entries = %d, want 1",
+			len(repo.listenerEntries),
+		)
+	}
+
+	entry := repo.listenerEntries[0]
+
+	if entry.LiveSessionID != details.LiveSession.ID {
+		t.Fatalf(
+			"entry session = %s, want %s",
+			entry.LiveSessionID,
+			details.LiveSession.ID,
+		)
+	}
+
+	if entry.UserID == nil || *entry.UserID != 42 {
+		t.Fatalf(
+			"entry user ID = %v, want 42",
+			entry.UserID,
+		)
+	}
+
+	if entry.AnonymousIdentity != nil {
+		t.Fatalf(
+			"authenticated entry must have no anonymous identity, got %q",
+			*entry.AnonymousIdentity,
+		)
+	}
+}
+
+// TestGetListenerTokenRecordsAnonymousEntry verifies that an
+// anonymous token request persists an entry with the ephemeral
+// identity and no user ID.
+func TestGetListenerTokenRecordsAnonymousEntry(t *testing.T) {
+	service, repo, _, _ :=
+		newPodcastLiveServiceTestKit()
+
+	details := liveSessionForTest(
+		t,
+		service,
+	)
+
+	if _, err := service.GetListenerToken(
+		context.Background(),
+		details.LiveSession.ID,
+		0,
+	); err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if len(repo.listenerEntries) != 1 {
+		t.Fatalf(
+			"listener entries = %d, want 1",
+			len(repo.listenerEntries),
+		)
+	}
+
+	entry := repo.listenerEntries[0]
+
+	if entry.UserID != nil {
+		t.Fatalf(
+			"anonymous entry must have no user ID, got %d",
+			*entry.UserID,
+		)
+	}
+
+	if entry.AnonymousIdentity == nil ||
+		!strings.HasPrefix(
+			*entry.AnonymousIdentity,
+			"listener-",
+		) {
+		t.Fatalf(
+			"anonymous entry identity = %v, want listener-<uuid8>",
+			entry.AnonymousIdentity,
+		)
+	}
+}
+
+// TestGetListenerTokenHostEntryNotRecorded verifies that the
+// session host's own listener requests never persist entries,
+// so creator self-listening cannot inflate audience analytics.
+func TestGetListenerTokenHostEntryNotRecorded(t *testing.T) {
+	service, repo, _, _ :=
+		newPodcastLiveServiceTestKit()
+
+	details := liveSessionForTest(
+		t,
+		service,
+	)
+
+	// User 7 is the host in the test kit.
+	token, err := service.GetListenerToken(
+		context.Background(),
+		details.LiveSession.ID,
+		7,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if token.Token == "" {
+		t.Fatal("host listener token must still be issued")
+	}
+
+	if len(repo.listenerEntries) != 0 {
+		t.Fatalf(
+			"host listener entries = %d, want 0",
+			len(repo.listenerEntries),
+		)
+	}
+}
+
+// TestGetListenerTokenRepeatedUserAppendsEntries verifies the
+// deduplication semantics: repeated authenticated token requests
+// append entry events (activity), while unique-listener counts
+// deduplicate by user ID at aggregation time — never here.
+func TestGetListenerTokenRepeatedUserAppendsEntries(t *testing.T) {
+	service, repo, _, _ :=
+		newPodcastLiveServiceTestKit()
+
+	details := liveSessionForTest(
+		t,
+		service,
+	)
+
+	for i := 0; i < 3; i++ {
+		if _, err := service.GetListenerToken(
+			context.Background(),
+			details.LiveSession.ID,
+			42,
+		); err != nil {
+			t.Fatalf(
+				"request %d: unexpected error: %v",
+				i,
+				err,
+			)
+		}
+	}
+
+	if len(repo.listenerEntries) != 3 {
+		t.Fatalf(
+			"listener entries = %d, want 3",
+			len(repo.listenerEntries),
+		)
+	}
+
+	for i, entry := range repo.listenerEntries {
+		if entry.UserID == nil || *entry.UserID != 42 {
+			t.Fatalf(
+				"entry %d user ID = %v, want 42",
+				i,
+				entry.UserID,
+			)
+		}
+	}
+}
+
+// TestGetListenerTokenEndedRecordsNoEntry verifies that a
+// request against a non-joinable (ENDED) session is rejected
+// and persists nothing.
+func TestGetListenerTokenEndedRecordsNoEntry(t *testing.T) {
+	service, repo, _, _ :=
+		newPodcastLiveServiceTestKit()
+
+	details := liveSessionForTest(
+		t,
+		service,
+	)
+
+	if _, err := service.EndLiveEpisode(
+		context.Background(),
+		7,
+		details.LiveSession.EpisodeID,
+	); err != nil {
+		t.Fatalf(
+			"end failed: %v",
+			err,
+		)
+	}
+
+	if _, err := service.GetListenerToken(
+		context.Background(),
+		details.LiveSession.ID,
+		42,
+	); !errors.Is(
+		err,
+		ErrPodcastLiveNotJoinable,
+	) {
+		t.Fatalf(
+			"expected ErrPodcastLiveNotJoinable, got %v",
+			err,
+		)
+	}
+
+	if len(repo.listenerEntries) != 0 {
+		t.Fatalf(
+			"ended session listener entries = %d, want 0",
+			len(repo.listenerEntries),
+		)
+	}
+}
+
+// TestGetListenerTokenProviderFailureRecordsNoEntry verifies
+// that a failed token mint never leaves a listener entry
+// behind: the entry is only persisted after a successful mint.
+func TestGetListenerTokenProviderFailureRecordsNoEntry(t *testing.T) {
+	service, repo, _, provider :=
+		newPodcastLiveServiceTestKit()
+
+	provider.configured = false
+
+	details := liveSessionForTest(
+		t,
+		service,
+	)
+
+	if _, err := service.GetListenerToken(
+		context.Background(),
+		details.LiveSession.ID,
+		42,
+	); !errors.Is(
+		err,
+		ErrLiveProviderNotConfigured,
+	) {
+		t.Fatalf(
+			"expected ErrLiveProviderNotConfigured, got %v",
+			err,
+		)
+	}
+
+	if len(repo.listenerEntries) != 0 {
+		t.Fatalf(
+			"failed-mint listener entries = %d, want 0",
+			len(repo.listenerEntries),
+		)
+	}
+}
+
+// TestGetListenerTokenEntryFailureStillReturnsToken verifies
+// the best-effort analytics contract: an entry-recording
+// failure is logged, not surfaced — the token still works.
+func TestGetListenerTokenEntryFailureStillReturnsToken(t *testing.T) {
+	service, repo, _, _ :=
+		newPodcastLiveServiceTestKit()
+
+	repo.recordEntryErr = errors.New(
+		"listener entry insert failed",
+	)
+
+	details := liveSessionForTest(
+		t,
+		service,
+	)
+
+	token, err := service.GetListenerToken(
+		context.Background(),
+		details.LiveSession.ID,
+		42,
+	)
+	if err != nil {
+		t.Fatalf(
+			"entry-recording failure must not fail the token: %v",
+			err,
+		)
+	}
+
+	if token.Token == "" {
+		t.Fatal("expected a listener token despite entry failure")
 	}
 }
 

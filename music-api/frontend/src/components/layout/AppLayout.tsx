@@ -104,6 +104,13 @@ function AppLayout() {
               >
                 My Podcasts
               </NavLink>
+
+              <NavLink
+                to="/creator"
+                className={navClass}
+              >
+                Creator Dashboard
+              </NavLink>
             </>
           )}
 
@@ -211,6 +218,13 @@ function AppLayout() {
               className={navClass}
             >
               My Podcasts
+            </NavLink>
+
+            <NavLink
+              to="/creator"
+              className={navClass}
+            >
+              Creator
             </NavLink>
 
             {isArtist && (

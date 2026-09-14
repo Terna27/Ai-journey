@@ -2,6 +2,7 @@ import {
     useEffect,
     useRef,
     useState,
+    type FormEvent,
 } from 'react'
 
 import {
@@ -9,7 +10,10 @@ import {
     useSearchParams,
 } from 'react-router-dom'
 
-import { verifyEmail } from '../lib/api'
+import {
+    resendVerification,
+    verifyEmail,
+} from '../lib/api'
 
 type VerificationState =
     | 'verifying'
@@ -29,6 +33,16 @@ function VerifyEmailPage() {
         useState(
             'Verifying your email address...',
         )
+
+    const [resendEmail, setResendEmail] =
+        useState('')
+
+    const [
+        resendStatus,
+        setResendStatus,
+    ] = useState<
+        'idle' | 'sending' | 'sent' | 'failed'
+    >('idle')
 
     const hasStarted =
         useRef(false)
@@ -81,6 +95,25 @@ function VerifyEmailPage() {
 
         void runVerification()
     }, [searchParams])
+
+    async function handleResend(
+        event: FormEvent<HTMLFormElement>,
+    ) {
+        event.preventDefault()
+
+        setResendStatus('sending')
+
+        try {
+            await resendVerification({
+                email:
+                    resendEmail.trim(),
+            })
+
+            setResendStatus('sent')
+        } catch {
+            setResendStatus('failed')
+        }
+    }
 
     return (
         <section className="form-page">
@@ -144,10 +177,69 @@ function VerifyEmailPage() {
 
                         <p className="form-description">
                             The verification link may be
-                            invalid or expired. Sign in
-                            to your account to request
-                            another verification email.
+                            invalid or expired. Enter your
+                            email below to send a fresh
+                            verification link.
                         </p>
+
+                        {resendStatus === 'sent' ? (
+                            <div
+                                className="status-message"
+                                role="status"
+                            >
+                                If that address belongs to
+                                an unverified account, a
+                                new verification link has
+                                been sent.
+                            </div>
+                        ) : (
+                            <form
+                                className="auth-form"
+                                onSubmit={handleResend}
+                            >
+                                <label>
+                                    Email
+
+                                    <input
+                                        type="email"
+                                        name="email"
+                                        placeholder="you@example.com"
+                                        autoComplete="email"
+                                        value={resendEmail}
+                                        onChange={(event) =>
+                                            setResendEmail(
+                                                event.target.value,
+                                            )
+                                        }
+                                        required
+                                    />
+                                </label>
+
+                                <button
+                                    type="submit"
+                                    className="primary-button form-submit"
+                                    disabled={
+                                        resendStatus === 'sending'
+                                    }
+                                >
+                                    {resendStatus === 'sending'
+                                        ? 'Sending...'
+                                        : 'Send new link'}
+                                </button>
+
+                                {resendStatus === 'failed' && (
+                                    <div
+                                        className="form-error"
+                                        role="alert"
+                                    >
+                                        Unable to send the
+                                        verification email.
+                                        Please try again
+                                        later.
+                                    </div>
+                                )}
+                            </form>
+                        )}
 
                         <Link
                             to="/login"

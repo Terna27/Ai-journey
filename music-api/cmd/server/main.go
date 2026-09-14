@@ -290,8 +290,9 @@ func main() {
 
 	emailService, err :=
 		services.NewEmailService(
-			cfg.ResendAPIKey,
+			cfg.BrevoAPIKey,
 			cfg.EmailFrom,
+			cfg.EmailFromName,
 		)
 
 	if err != nil {
@@ -309,6 +310,19 @@ func main() {
 			cfg.FrontendURL,
 		)
 
+	passwordResetRepo :=
+		repository.NewPasswordResetRepository(
+			db.Pool,
+		)
+
+	passwordResetService :=
+		services.NewPasswordResetService(
+			passwordResetRepo,
+			userRepo,
+			emailService,
+			cfg.FrontendURL,
+		)
+
 	// =========================
 	// HANDLERS
 	// =========================
@@ -321,6 +335,7 @@ func main() {
 			jwtService,
 			cloudinaryService,
 			emailVerificationService,
+			passwordResetService,
 		)
 
 	playlistHandler :=
@@ -438,10 +453,34 @@ func main() {
 	// =========================
 	// AUTH
 	// =========================
+	//
+	// The email-sending auth endpoints (register, resend,
+	// forgot-password) share a per-IP rate limit: they can all
+	// trigger outbound email and are classic email-bombing
+	// vectors. Verify-email and reset-password are state-changing
+	// token consumers, not email senders, so they get a wider
+	// token-validation budget instead.
 
-	mux.HandleFunc(
+	authEmailLimiter :=
+		middleware.NewRateLimiter(
+			10,
+			time.Hour,
+		)
+
+	authTokenLimiter :=
+		middleware.NewRateLimiter(
+			30,
+			time.Hour,
+		)
+
+	mux.Handle(
 		"POST /api/v1/auth/register",
-		musicHandler.RegisterUser,
+		middleware.RateLimit(
+			authEmailLimiter,
+			http.HandlerFunc(
+				musicHandler.RegisterUser,
+			),
+		),
 	)
 
 	mux.HandleFunc(
@@ -449,14 +488,44 @@ func main() {
 		musicHandler.LoginUser,
 	)
 
-	mux.HandleFunc(
+	mux.Handle(
 		"POST /api/v1/auth/verify-email",
-		musicHandler.VerifyEmail,
+		middleware.RateLimit(
+			authTokenLimiter,
+			http.HandlerFunc(
+				musicHandler.VerifyEmail,
+			),
+		),
 	)
 
-	mux.HandleFunc(
+	mux.Handle(
 		"POST /api/v1/auth/resend-verification",
-		musicHandler.ResendVerification,
+		middleware.RateLimit(
+			authEmailLimiter,
+			http.HandlerFunc(
+				musicHandler.ResendVerification,
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/auth/forgot-password",
+		middleware.RateLimit(
+			authEmailLimiter,
+			http.HandlerFunc(
+				musicHandler.ForgotPassword,
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/auth/reset-password",
+		middleware.RateLimit(
+			authTokenLimiter,
+			http.HandlerFunc(
+				musicHandler.ResetPassword,
+			),
+		),
 	)
 
 	// =========================

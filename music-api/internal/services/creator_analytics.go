@@ -84,6 +84,12 @@ type CreatorAnalyticsRepo interface {
 		window models.CreatorAnalyticsWindow,
 	) (models.CreatorLiveSummary, error)
 
+	GetCreatorLiveListenerSummary(
+		ctx context.Context,
+		userID int,
+		window models.CreatorAnalyticsWindow,
+	) (models.CreatorLiveSummary, error)
+
 	ListRecentCreatorLiveSessions(
 		ctx context.Context,
 		userID int,
@@ -187,17 +193,20 @@ func normalizeAnalyticsRange(
 			-days,
 		)
 
-		window.Since = &since
-		window.CompareSince = &since
-		window.CompareUntil = &since
-
-		// The comparison window is [now-2d, now-d).
-		*window.CompareSince = now.AddDate(
+		// The comparison window is [now-2d, now-d): each
+		// bound must be its own variable — sharing one
+		// would alias Since and CompareUntil together.
+		compareSince := now.AddDate(
 			0,
 			0,
 			-2*days,
 		)
-		*window.CompareUntil = since
+
+		compareUntil := since
+
+		window.Since = &since
+		window.CompareSince = &compareSince
+		window.CompareUntil = &compareUntil
 	}
 
 	return rawRange, window, nil
@@ -239,7 +248,12 @@ func finalizePodcastTotals(
 	return totals
 }
 
-// finalizeLiveTotals derives the average broadcast duration.
+// finalizeLiveTotals derives the average broadcast duration and
+// the estimated combined unique-listener count. The estimate is
+// the sum of unique authenticated listeners and unique anonymous
+// identities — an estimate because anonymous identities are
+// minted per token issuance, so the same anonymous person
+// returning twice counts twice.
 func finalizeLiveTotals(
 	totals models.CreatorLiveTotals,
 ) models.CreatorLiveTotals {
@@ -247,6 +261,10 @@ func finalizeLiveTotals(
 		totals.AverageBroadcastMS =
 			totals.TotalBroadcastMS / totals.EndedSessions
 	}
+
+	totals.EstimatedUniqueListeners =
+		totals.UniqueAuthenticatedListeners +
+			totals.UniqueAnonymousListeners
 
 	return totals
 }
@@ -321,6 +339,26 @@ func (s *CreatorAnalyticsService) GetOverview(
 		return models.CreatorOverview{}, err
 	}
 
+	// Token-authorized listener entries join the session totals
+	// in the same CreatorLiveTotals projection.
+	liveListenerSummary, err :=
+		s.repo.GetCreatorLiveListenerSummary(
+			ctx,
+			userID,
+			window,
+		)
+
+	if err != nil {
+		return models.CreatorOverview{}, err
+	}
+
+	liveSummary.Current.ListenerEntries =
+		liveListenerSummary.Current.ListenerEntries
+	liveSummary.Current.UniqueAuthenticatedListeners =
+		liveListenerSummary.Current.UniqueAuthenticatedListeners
+	liveSummary.Current.UniqueAnonymousListeners =
+		liveListenerSummary.Current.UniqueAnonymousListeners
+
 	// The single best-performing track and episode headline the
 	// overview; a creator with no qualified plays gets none.
 	topTracks, err :=
@@ -356,7 +394,7 @@ func (s *CreatorAnalyticsService) GetOverview(
 		Podcasts: finalizePodcastTotals(
 			podcastSummary.Current,
 		),
-		Followers:   followerSummary,
+		Followers: followerSummary,
 		Live: finalizeLiveTotals(
 			liveSummary.Current,
 		),
@@ -713,6 +751,33 @@ func (s *CreatorAnalyticsService) GetLiveAnalytics(
 		return models.CreatorLiveAnalytics{}, err
 	}
 
+	// Token-authorized listener entries join the session totals
+	// in the same CreatorLiveTotals projection.
+	listenerSummary, err :=
+		s.repo.GetCreatorLiveListenerSummary(
+			ctx,
+			userID,
+			window,
+		)
+
+	if err != nil {
+		return models.CreatorLiveAnalytics{}, err
+	}
+
+	summary.Current.ListenerEntries =
+		listenerSummary.Current.ListenerEntries
+	summary.Current.UniqueAuthenticatedListeners =
+		listenerSummary.Current.UniqueAuthenticatedListeners
+	summary.Current.UniqueAnonymousListeners =
+		listenerSummary.Current.UniqueAnonymousListeners
+
+	summary.Previous.ListenerEntries =
+		listenerSummary.Previous.ListenerEntries
+	summary.Previous.UniqueAuthenticatedListeners =
+		listenerSummary.Previous.UniqueAuthenticatedListeners
+	summary.Previous.UniqueAnonymousListeners =
+		listenerSummary.Previous.UniqueAnonymousListeners
+
 	recentSessions, err :=
 		s.repo.ListRecentCreatorLiveSessions(
 			ctx,
@@ -725,8 +790,8 @@ func (s *CreatorAnalyticsService) GetLiveAnalytics(
 	}
 
 	analytics := models.CreatorLiveAnalytics{
-		Range:          rangeValue,
-		GeneratedAt:    now,
+		Range:       rangeValue,
+		GeneratedAt: now,
 		Totals: finalizeLiveTotals(
 			summary.Current,
 		),

@@ -17,8 +17,15 @@ import AdminPodcastsPage from './pages/admin/AdminPodcastsPage'
 import AdminReportsPage from './pages/admin/AdminReportsPage'
 import AdminUsersPage from './pages/admin/AdminUsersPage'
 
+import CreatorAudiencePage from './pages/creator/CreatorAudiencePage'
+import CreatorLivePage from './pages/creator/CreatorLivePage'
+import CreatorMusicPage from './pages/creator/CreatorMusicPage'
+import CreatorOverviewPage from './pages/creator/CreatorOverviewPage'
+import CreatorPodcastsPage from './pages/creator/CreatorPodcastsPage'
+
 import ArtistPage from './pages/ArtistPage'
 import DiscoverPage from './pages/DiscoverPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import HomePage from './pages/HomePage'
 import LikedMusicPage from './pages/LikedMusicPage'
 import LiveRoomPage from './pages/LiveRoomPage'
@@ -37,6 +44,7 @@ import RegisterPage from './pages/RegisterPage'
 import RecentlyPlayedPage from './pages/RecentlyPlayedPage'
 import ReleaseManagerPage from './pages/ReleaseManagerPage'
 import ReleasePage from './pages/ReleasePage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import SearchPage from './pages/SearchPage'
 import UploadPage from './pages/UploadPage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
@@ -103,6 +111,20 @@ function App() {
           element={<VerifyEmailPage />}
         />
 
+        <Route
+          path="/forgot-password"
+          element={
+            <ForgotPasswordPage />
+          }
+        />
+
+        <Route
+          path="/reset-password"
+          element={
+            <ResetPasswordPage />
+          }
+        />
+
         <Route element={<ProtectedRoute />}>
           <Route
             path="/profile"
@@ -142,6 +164,31 @@ function App() {
           <Route
             path="/my-podcasts/:id"
             element={<PodcastManagerPage />}
+          />
+
+          <Route
+            path="/creator"
+            element={<CreatorOverviewPage />}
+          />
+
+          <Route
+            path="/creator/music"
+            element={<CreatorMusicPage />}
+          />
+
+          <Route
+            path="/creator/podcasts"
+            element={<CreatorPodcastsPage />}
+          />
+
+          <Route
+            path="/creator/live"
+            element={<CreatorLivePage />}
+          />
+
+          <Route
+            path="/creator/audience"
+            element={<CreatorAudiencePage />}
           />
         </Route>
 

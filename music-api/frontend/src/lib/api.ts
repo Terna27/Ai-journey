@@ -1,6 +1,8 @@
 import type {
   APIErrorResponse,
   Artist,
+  ForgotPasswordRequest,
+  ForgotPasswordResponse,
   LoginRequest,
   LoginResponse,
   MeResponse,
@@ -8,6 +10,8 @@ import type {
   RegisterResponse,
   ResendVerificationRequest,
   ResendVerificationResponse,
+  ResetPasswordRequest,
+  ResetPasswordResponse,
   User,
   VerifyEmailRequest,
   VerifyEmailResponse,
@@ -79,6 +83,16 @@ import type {
   PodcastLiveBroadcast,
   PodcastLiveDetails,
 } from '../types/podcastLive'
+
+import type {
+  AnalyticsRange,
+  CreatorAnalyticsOverview,
+  CreatorAudienceAnalytics,
+  CreatorLiveAnalytics,
+  CreatorMusicAnalytics,
+  CreatorPodcastAnalytics,
+  CreatorTrackAnalytics,
+} from '../types/creatorAnalytics'
 
 import type {
   AdminArtistList,
@@ -217,6 +231,38 @@ export async function resendVerification(
 ): Promise<ResendVerificationResponse> {
   return request<ResendVerificationResponse>(
     '/auth/resend-verification',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export async function forgotPassword(
+  payload: ForgotPasswordRequest,
+): Promise<ForgotPasswordResponse> {
+  return request<ForgotPasswordResponse>(
+    '/auth/forgot-password',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type':
+          'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export async function resetPassword(
+  payload: ResetPasswordRequest,
+): Promise<ResetPasswordResponse> {
+  return request<ResetPasswordResponse>(
+    '/auth/reset-password',
     {
       method: 'POST',
       headers: {
@@ -2180,3 +2226,80 @@ export async function createReport(
 }
 
 
+
+// =========================
+// CREATOR ANALYTICS
+// =========================
+
+export async function getCreatorAnalyticsOverview(
+  token: string,
+  range: AnalyticsRange = '30d',
+): Promise<CreatorAnalyticsOverview> {
+  return request<CreatorAnalyticsOverview>(
+    `/me/analytics/overview?range=${encodeURIComponent(range)}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getCreatorMusicAnalytics(
+  token: string,
+  range: AnalyticsRange = '30d',
+): Promise<CreatorMusicAnalytics> {
+  return request<CreatorMusicAnalytics>(
+    `/me/analytics/music?range=${encodeURIComponent(range)}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getCreatorPodcastAnalytics(
+  token: string,
+  range: AnalyticsRange = '30d',
+): Promise<CreatorPodcastAnalytics> {
+  return request<CreatorPodcastAnalytics>(
+    `/me/analytics/podcasts?range=${encodeURIComponent(range)}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getCreatorLiveAnalytics(
+  token: string,
+  range: AnalyticsRange = '30d',
+): Promise<CreatorLiveAnalytics> {
+  return request<CreatorLiveAnalytics>(
+    `/me/analytics/live?range=${encodeURIComponent(range)}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getCreatorAudienceAnalytics(
+  token: string,
+  range: AnalyticsRange = '30d',
+): Promise<CreatorAudienceAnalytics> {
+  return request<CreatorAudienceAnalytics>(
+    `/me/analytics/audience?range=${encodeURIComponent(range)}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}
+
+export async function getCreatorTrackAnalytics(
+  token: string,
+  trackID: number,
+  range: AnalyticsRange = '30d',
+): Promise<CreatorTrackAnalytics> {
+  return request<CreatorTrackAnalytics>(
+    `/me/analytics/tracks/${trackID}?range=${encodeURIComponent(range)}`,
+    {
+      headers: authHeaders(token),
+    },
+  )
+}

@@ -12,6 +12,8 @@ import {
 import { useAuth } from '../context/AuthContext'
 import { loginUser } from '../lib/api'
 
+import PasswordField from '../components/auth/PasswordField'
+
 type LoginLocationState = {
   from?: string
   message?: string
@@ -128,23 +130,25 @@ function LoginPage() {
             />
           </label>
 
-          <label>
-            Password
+          <PasswordField
+            label="Password"
+            name="password"
+            placeholder="Enter your password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) =>
+              setPassword(
+                event.target.value,
+              )
+            }
+            required
+          />
 
-            <input
-              type="password"
-              name="password"
-              placeholder="Enter your password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) =>
-                setPassword(
-                  event.target.value,
-                )
-              }
-              required
-            />
-          </label>
+          <div className="form-links">
+            <Link to="/forgot-password">
+              Forgot password?
+            </Link>
+          </div>
 
           <button
             type="submit"

@@ -70,6 +70,23 @@ export type ResendVerificationResponse = {
   message: string
 }
 
+export type ForgotPasswordRequest = {
+  email: string
+}
+
+export type ForgotPasswordResponse = {
+  message: string
+}
+
+export type ResetPasswordRequest = {
+  token: string
+  new_password: string
+}
+
+export type ResetPasswordResponse = {
+  message: string
+}
+
 export type APIErrorResponse = {
   error?: {
     code?: string

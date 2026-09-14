@@ -108,6 +108,35 @@ type PodcastLiveBroadcast struct {
 	Podcast Podcast        `json:"podcast"`
 }
 
+// PodcastLiveListenerEntry is one persisted live listener
+// entry: the fact that the backend successfully issued a
+// listener token for one joinable live session to one listener
+// identity.
+//
+// This is a token-authorized entry, NOT a verified provider
+// participant join — LiveKit participant lifecycle events are
+// not available to the backend, so nothing derived from these
+// rows may be presented as an exact room join, leave time, or
+// concurrency measure.
+//
+// Exactly one identity kind is set: UserID for authenticated
+// listeners, AnonymousIdentity (the server-generated ephemeral
+// "listener-<uuid8>" pseudonym) for anonymous ones. No tokens,
+// emails, IPs, or other PII are ever stored.
+type PodcastLiveListenerEntry struct {
+	ID int64 `json:"-"`
+
+	LiveSessionID string `json:"-"`
+
+	// UserID is nil for anonymous listeners.
+	UserID *int `json:"-"`
+
+	// AnonymousIdentity is nil for authenticated listeners.
+	AnonymousIdentity *string `json:"-"`
+
+	RecordedAt time.Time `json:"-"`
+}
+
 // PodcastLiveDetails is the owner-facing view of a live
 // session: the full runtime record together with its episode
 // and podcast.

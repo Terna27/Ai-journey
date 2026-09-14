@@ -13,9 +13,10 @@ type Config struct {
 	JWTSecret   string
 	Port        string
 
-	ResendAPIKey string
-	EmailFrom    string
-	FrontendURL  string
+	BrevoAPIKey   string
+	EmailFrom     string
+	EmailFromName string
+	FrontendURL   string
 
 	// Live audio provider (LiveKit). Optional: when unset,
 	// the live token endpoints return a controlled 503
@@ -51,12 +52,17 @@ func Load() (*Config, error) {
 			"7000",
 		),
 
-		ResendAPIKey: strings.TrimSpace(
-			os.Getenv("RESEND_API_KEY"),
+		BrevoAPIKey: strings.TrimSpace(
+			os.Getenv("BREVO_API_KEY"),
 		),
 
 		EmailFrom: strings.TrimSpace(
 			os.Getenv("EMAIL_FROM"),
+		),
+
+		EmailFromName: getEnv(
+			"EMAIL_FROM_NAME",
+			"SalemX",
 		),
 
 		FrontendURL: strings.TrimSpace(

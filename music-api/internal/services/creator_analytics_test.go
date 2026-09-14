@@ -26,6 +26,8 @@ type fakeCreatorAnalyticsRepo struct {
 
 	liveSummary models.CreatorLiveSummary
 
+	listenerSummary models.CreatorLiveSummary
+
 	segments models.CreatorAudienceSegments
 
 	musicTimeseries []models.CreatorMusicDailyPoint
@@ -215,6 +217,14 @@ func (r *fakeCreatorAnalyticsRepo) GetCreatorLiveSummary(
 	return r.liveSummary, nil
 }
 
+func (r *fakeCreatorAnalyticsRepo) GetCreatorLiveListenerSummary(
+	ctx context.Context,
+	userID int,
+	window models.CreatorAnalyticsWindow,
+) (models.CreatorLiveSummary, error) {
+	return r.listenerSummary, nil
+}
+
 func (r *fakeCreatorAnalyticsRepo) ListRecentCreatorLiveSessions(
 	ctx context.Context,
 	userID int,
@@ -285,13 +295,14 @@ func TestCreatorAnalyticsRangeDefaultsTo30D(t *testing.T) {
 	}
 
 	since := *repo.lastWindow.Since
-	expectedMaxAge := 30 * 24 * time.Hour
+	expectedAge := 30 * 24 * time.Hour
+	tolerance := time.Second
 
-	if age := time.Since(
-		since,
-	); age > expectedMaxAge {
+	if age := time.Since(since); age < expectedAge-tolerance ||
+		age > expectedAge+tolerance {
 		t.Fatalf(
-			"blank range: Since is older than 30 days: %v",
+			"blank range: expected Since to be approximately 30 days old, got age %v (Since %v)",
+			age,
 			since,
 		)
 	}
@@ -315,11 +326,11 @@ func TestCreatorAnalyticsRangeDefaultsTo30D(t *testing.T) {
 
 	expectedCompareAge := 60 * 24 * time.Hour
 
-	if age := time.Since(
-		*repo.lastWindow.CompareSince,
-	); age > expectedCompareAge {
+	if age := time.Since(*repo.lastWindow.CompareSince); age < expectedCompareAge-tolerance ||
+		age > expectedCompareAge+tolerance {
 		t.Fatalf(
-			"blank range: comparison start is older than 60 days: %v",
+			"blank range: expected comparison start to be approximately 60 days old, got age %v (CompareSince %v)",
+			age,
 			*repo.lastWindow.CompareSince,
 		)
 	}
@@ -588,18 +599,18 @@ func TestCreatorAnalyticsComparisonWindowBehavior(t *testing.T) {
 
 	repo.musicSummary = models.CreatorMusicSummary{
 		Current: models.CreatorMusicTotals{
-			QualifiedPlays:  10,
-			SessionStarts:   20,
-			UniqueListeners: 7,
+			QualifiedPlays:    10,
+			SessionStarts:     20,
+			UniqueListeners:   7,
 			CompletedSessions: 5,
-			TotalListenedMS: 60000,
+			TotalListenedMS:   60000,
 		},
 		Previous: models.CreatorMusicTotals{
-			QualifiedPlays:  4,
-			SessionStarts:   5,
-			UniqueListeners: 2,
+			QualifiedPlays:    4,
+			SessionStarts:     5,
+			UniqueListeners:   2,
 			CompletedSessions: 1,
-			TotalListenedMS: 10000,
+			TotalListenedMS:   10000,
 		},
 	}
 
@@ -684,6 +695,196 @@ func TestCreatorAnalyticsPodcastCompletionRate(t *testing.T) {
 		t.Fatalf(
 			"average listened ms = %d, want 9000",
 			analytics.Totals.AverageListenedMS,
+		)
+	}
+}
+
+// TestCreatorAnalyticsLiveListenerMetrics verifies that the
+// token-authorized listener entries and the unique-listener
+// splits from the repository surface in the live analytics
+// response, in both the selected and comparison windows, and
+// that the combined figure is the explicitly-named estimate.
+func TestCreatorAnalyticsLiveListenerMetrics(t *testing.T) {
+	service, repo := newCreatorAnalyticsServiceForTest()
+
+	repo.listenerSummary = models.CreatorLiveSummary{
+		Current: models.CreatorLiveTotals{
+			ListenerEntries:              12,
+			UniqueAuthenticatedListeners: 3,
+			UniqueAnonymousListeners:     5,
+		},
+		Previous: models.CreatorLiveTotals{
+			ListenerEntries:              4,
+			UniqueAuthenticatedListeners: 1,
+			UniqueAnonymousListeners:     2,
+		},
+	}
+
+	analytics, err := service.GetLiveAnalytics(
+		context.Background(),
+		31,
+		"30d",
+	)
+
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if analytics.Totals.ListenerEntries != 12 {
+		t.Fatalf(
+			"listener entries = %d, want 12",
+			analytics.Totals.ListenerEntries,
+		)
+	}
+
+	if analytics.Totals.UniqueAuthenticatedListeners != 3 {
+		t.Fatalf(
+			"unique authenticated listeners = %d, want 3",
+			analytics.Totals.UniqueAuthenticatedListeners,
+		)
+	}
+
+	if analytics.Totals.UniqueAnonymousListeners != 5 {
+		t.Fatalf(
+			"unique anonymous listeners = %d, want 5",
+			analytics.Totals.UniqueAnonymousListeners,
+		)
+	}
+
+	if analytics.Totals.EstimatedUniqueListeners != 8 {
+		t.Fatalf(
+			"estimated unique listeners = %d, want 8",
+			analytics.Totals.EstimatedUniqueListeners,
+		)
+	}
+
+	if analytics.Comparison == nil {
+		t.Fatal(
+			"30d range: listener comparison must be present",
+		)
+	}
+
+	if analytics.Comparison.ListenerEntries != 4 ||
+		analytics.Comparison.UniqueAuthenticatedListeners != 1 ||
+		analytics.Comparison.UniqueAnonymousListeners != 2 {
+		t.Fatalf(
+			"comparison listener metrics = %+v",
+			analytics.Comparison,
+		)
+	}
+
+	if analytics.Comparison.EstimatedUniqueListeners != 3 {
+		t.Fatalf(
+			"comparison estimated unique listeners = %d, want 3",
+			analytics.Comparison.EstimatedUniqueListeners,
+		)
+	}
+
+	// The overview carries the same listener headline numbers.
+	overview, err := service.GetOverview(
+		context.Background(),
+		31,
+		"30d",
+	)
+
+	if err != nil {
+		t.Fatalf(
+			"overview: unexpected error: %v",
+			err,
+		)
+	}
+
+	if overview.Live.ListenerEntries != 12 ||
+		overview.Live.UniqueAuthenticatedListeners != 3 ||
+		overview.Live.UniqueAnonymousListeners != 5 ||
+		overview.Live.EstimatedUniqueListeners != 8 {
+		t.Fatalf(
+			"overview live listener metrics = %+v",
+			overview.Live,
+		)
+	}
+}
+
+// TestCreatorAnalyticsLiveRecentSessionMetrics verifies that
+// recent live sessions carry their per-broadcast listener
+// metrics, including the estimated combined count.
+func TestCreatorAnalyticsLiveRecentSessionMetrics(t *testing.T) {
+	service, repo := newCreatorAnalyticsServiceForTest()
+
+	repo.recentLiveSessions = []models.CreatorLiveSessionSummary{
+		{
+			ID:                           "a1b2c3d4-0000-0000-0000-000000000001",
+			EpisodeID:                    10,
+			Status:                       models.PodcastLiveStatusEnded,
+			ListenerEntries:              7,
+			UniqueAuthenticatedListeners: 2,
+			UniqueAnonymousListeners:     4,
+			EstimatedUniqueListeners:     6,
+		},
+	}
+
+	analytics, err := service.GetLiveAnalytics(
+		context.Background(),
+		31,
+		"30d",
+	)
+
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if len(analytics.RecentSessions) != 1 {
+		t.Fatalf(
+			"recent sessions = %d, want 1",
+			len(analytics.RecentSessions),
+		)
+	}
+
+	session := analytics.RecentSessions[0]
+
+	if session.ListenerEntries != 7 ||
+		session.UniqueAuthenticatedListeners != 2 ||
+		session.UniqueAnonymousListeners != 4 ||
+		session.EstimatedUniqueListeners != 6 {
+		t.Fatalf(
+			"recent session listener metrics = %+v",
+			session,
+		)
+	}
+}
+
+// TestCreatorAnalyticsLiveListenerEmpty verifies that a creator
+// with no listener entries gets zeros — including a zero
+// estimate — rather than an error.
+func TestCreatorAnalyticsLiveListenerEmpty(t *testing.T) {
+	service, _ := newCreatorAnalyticsServiceForTest()
+
+	analytics, err := service.GetLiveAnalytics(
+		context.Background(),
+		123,
+		"7d",
+	)
+
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if analytics.Totals.ListenerEntries != 0 ||
+		analytics.Totals.UniqueAuthenticatedListeners != 0 ||
+		analytics.Totals.UniqueAnonymousListeners != 0 ||
+		analytics.Totals.EstimatedUniqueListeners != 0 {
+		t.Fatalf(
+			"empty listener analytics = %+v",
+			analytics.Totals,
 		)
 	}
 }

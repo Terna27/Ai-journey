@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -148,6 +149,11 @@ type PodcastLiveRepo interface {
 		sessionID string,
 		hostUserID int,
 	) (models.PodcastLiveSession, error)
+
+	RecordLiveListenerEntry(
+		ctx context.Context,
+		entry models.PodcastLiveListenerEntry,
+	) error
 }
 
 // PodcastLiveEpisodeRepo is the ownership surface over
@@ -772,6 +778,12 @@ func (s *PodcastLiveService) GetHostToken(
 // receive a token with a server-generated ephemeral identity.
 // Authenticated users get a stable derived identity. The
 // caller never supplies an identity or permissions.
+//
+// After a token is successfully minted, one listener entry is
+// persisted for analytics — except for the session's own host,
+// whose self-listening must not inflate their audience
+// numbers. Entry recording is best-effort: an analytics write
+// failure is logged and never fails the token response.
 func (s *PodcastLiveService) GetListenerToken(
 	ctx context.Context,
 	sessionID string,
@@ -818,17 +830,59 @@ func (s *PodcastLiveService) GetListenerToken(
 		uuid.NewString()[:8],
 	)
 
+	var anonymousIdentity *string
+
 	if userID > 0 {
 		identity = fmt.Sprintf(
 			"listener-%d",
 			userID,
 		)
+	} else {
+		// The ephemeral identity is the only handle an
+		// anonymous entry ever stores — no tokens, IPs, or
+		// other PII.
+		anonymousIdentity = &identity
 	}
 
-	return s.provider.ListenerToken(
-		session.ProviderRoomName,
-		identity,
-	)
+	// Mint FIRST, record SECOND: a token-generation failure
+	// must never leave behind a listener entry.
+	token, err :=
+		s.provider.ListenerToken(
+			session.ProviderRoomName,
+			identity,
+		)
+	if err != nil {
+		return LiveAccessToken{}, err
+	}
+
+	// The host's own listener requests are excluded so creator
+	// self-listening does not inflate audience analytics.
+	if userID <= 0 || userID != session.HostUserID {
+		entry := models.PodcastLiveListenerEntry{
+			LiveSessionID:     session.ID,
+			AnonymousIdentity: anonymousIdentity,
+			RecordedAt:        time.Now().UTC(),
+		}
+
+		if userID > 0 {
+			listenerUserID := userID
+			entry.UserID = &listenerUserID
+		}
+
+		// Best-effort analytics: log failures, never break
+		// the token response.
+		if recordErr := s.repo.RecordLiveListenerEntry(
+			ctx,
+			entry,
+		); recordErr != nil {
+			log.Printf(
+				"RecordLiveListenerEntry: %v",
+				recordErr,
+			)
+		}
+	}
+
+	return token, nil
 }
 
 // -----------------------------------------------------------------

@@ -1365,14 +1365,103 @@ func (r *CreatorAnalyticsRepository) GetCreatorLiveSummary(
 	return summary, nil
 }
 
+// GetCreatorLiveListenerSummary aggregates the creator's live
+// listener entries for the selected and comparison windows in
+// one query.
+//
+// These are token-authorized entries from podcast_live_listeners
+// — NOT verified provider participant joins. Unique
+// authenticated listeners deduplicate by user_id (NULLs are
+// ignored by COUNT(DISTINCT)); unique anonymous identities count
+// distinct ephemeral token identities and are estimates.
+//
+// The host's own user_id is excluded in SQL as defense in depth
+// on top of the write path never recording host entries. The
+// listener row joins exactly one session row, so no row
+// multiplication can distort the counts.
+func (r *CreatorAnalyticsRepository) GetCreatorLiveListenerSummary(
+	ctx context.Context,
+	userID int,
+	window models.CreatorAnalyticsWindow,
+) (models.CreatorLiveSummary, error) {
+	// Entry timestamps are the window key: an entry belongs to
+	// the moment its token was issued.
+	const entryAt = "pl.recorded_at"
+
+	query := `
+		SELECT
+			COUNT(*) FILTER (
+				WHERE ` + entryAt + ` >= COALESCE($2::timestamptz, '-infinity'::timestamptz)
+			) AS listener_entries,
+			COUNT(*) FILTER (
+				WHERE ` + entryAt + ` >= $3::timestamptz AND ` + entryAt + ` < $4::timestamptz
+			) AS prev_listener_entries,
+			COUNT(DISTINCT pl.user_id) FILTER (
+				WHERE ` + entryAt + ` >= COALESCE($2::timestamptz, '-infinity'::timestamptz)
+			) AS unique_authenticated_listeners,
+			COUNT(DISTINCT pl.user_id) FILTER (
+				WHERE ` + entryAt + ` >= $3::timestamptz AND ` + entryAt + ` < $4::timestamptz
+			) AS prev_unique_authenticated_listeners,
+			COUNT(DISTINCT pl.anonymous_identity) FILTER (
+				WHERE ` + entryAt + ` >= COALESCE($2::timestamptz, '-infinity'::timestamptz)
+			) AS unique_anonymous_listeners,
+			COUNT(DISTINCT pl.anonymous_identity) FILTER (
+				WHERE ` + entryAt + ` >= $3::timestamptz AND ` + entryAt + ` < $4::timestamptz
+			) AS prev_unique_anonymous_listeners
+		FROM podcast_live_listeners pl
+		JOIN podcast_live_sessions pls ON pls.id = pl.live_session_id
+		WHERE pls.host_user_id = $1
+		  AND (pl.user_id IS NULL OR pl.user_id <> pls.host_user_id)
+		  AND ` + entryAt + ` >= COALESCE($3::timestamptz, '-infinity'::timestamptz)
+	`
+
+	var summary models.CreatorLiveSummary
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		creatorWindowArgs(
+			userID,
+			window,
+		)...,
+	).Scan(
+		&summary.Current.ListenerEntries,
+		&summary.Previous.ListenerEntries,
+		&summary.Current.UniqueAuthenticatedListeners,
+		&summary.Previous.UniqueAuthenticatedListeners,
+		&summary.Current.UniqueAnonymousListeners,
+		&summary.Previous.UniqueAnonymousListeners,
+	)
+
+	if err != nil {
+		return models.CreatorLiveSummary{}, err
+	}
+
+	return summary, nil
+}
+
 // ListRecentCreatorLiveSessions returns the creator's most
 // recent non-cancelled live sessions with their episode and
 // podcast titles. Provider room identifiers stay server-side.
+//
+// Per-session listener metrics are all-time for that one
+// broadcast (not windowed) and are computed with correlated
+// scalar subqueries inside the same query, so a LIMIT of 10
+// costs no extra round trips. The host's own user_id is
+// excluded, and only aggregate counts are returned — never
+// listener identities.
 func (r *CreatorAnalyticsRepository) ListRecentCreatorLiveSessions(
 	ctx context.Context,
 	userID int,
 	limit int,
 ) ([]models.CreatorLiveSessionSummary, error) {
+	// Shared shape of the per-session listener subqueries: the
+	// session's own host never counts as a listener.
+	const listenerRows = `
+		FROM podcast_live_listeners pl
+		WHERE pl.live_session_id = pls.id
+		  AND (pl.user_id IS NULL OR pl.user_id <> pls.host_user_id)`
+
 	query := `
 		SELECT
 			pls.id,
@@ -1389,7 +1478,11 @@ func (r *CreatorAnalyticsRepository) ListRecentCreatorLiveSessions(
 					AND pls.ended_at IS NOT NULL
 				THEN (EXTRACT(EPOCH FROM (pls.ended_at - pls.started_at)) * 1000)::BIGINT
 				ELSE 0
-			END AS broadcast_ms
+			END AS broadcast_ms,
+			(SELECT COUNT(*)` + listenerRows + `) AS listener_entries,
+			(SELECT COUNT(DISTINCT pl.user_id)` + listenerRows + `) AS unique_authenticated_listeners,
+			(SELECT COUNT(DISTINCT pl.anonymous_identity)` + listenerRows + `) AS unique_anonymous_listeners,
+			(SELECT COUNT(DISTINCT pl.user_id) + COUNT(DISTINCT pl.anonymous_identity)` + listenerRows + `) AS estimated_unique_listeners
 		FROM podcast_live_sessions pls
 		JOIN podcast_episodes pe ON pe.id = pls.episode_id
 		JOIN podcasts p ON p.id = pe.podcast_id
@@ -1430,6 +1523,10 @@ func (r *CreatorAnalyticsRepository) ListRecentCreatorLiveSessions(
 			&session.StartedAt,
 			&session.EndedAt,
 			&session.BroadcastMS,
+			&session.ListenerEntries,
+			&session.UniqueAuthenticatedListeners,
+			&session.UniqueAnonymousListeners,
+			&session.EstimatedUniqueListeners,
 		)
 
 		if err != nil {

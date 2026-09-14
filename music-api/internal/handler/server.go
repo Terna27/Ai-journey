@@ -9,6 +9,7 @@ type MusicHandler struct {
 	JWTService               *services.JWTService
 	CloudinaryService        *services.CloudinaryService
 	EmailVerificationService *services.EmailVerificationService
+	PasswordResetService     *services.PasswordResetService
 }
 
 func NewMusicHandler(
@@ -18,6 +19,7 @@ func NewMusicHandler(
 	jwtService *services.JWTService,
 	cloudinaryService *services.CloudinaryService,
 	emailVerificationService *services.EmailVerificationService,
+	passwordResetService *services.PasswordResetService,
 ) *MusicHandler {
 	return &MusicHandler{
 		Service:                  svc,
@@ -26,5 +28,6 @@ func NewMusicHandler(
 		JWTService:               jwtService,
 		CloudinaryService:        cloudinaryService,
 		EmailVerificationService: emailVerificationService,
+		PasswordResetService:     passwordResetService,
 	}
 }

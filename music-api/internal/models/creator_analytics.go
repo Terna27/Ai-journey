@@ -88,15 +88,15 @@ type CreatorTrackDetail struct {
 
 // CreatorReleaseDetail is the /me/analytics/releases/{id} response.
 type CreatorReleaseDetail struct {
-	Range       string                    `json:"range"`
-	GeneratedAt time.Time                 `json:"generated_at"`
-	ReleaseID   int                       `json:"release_id"`
-	Title       string                    `json:"title"`
-	ReleaseType string                    `json:"release_type"`
-	Totals      CreatorMusicTotals        `json:"totals"`
-	Comparison  *CreatorMusicTotals       `json:"comparison,omitempty"`
-	Timeseries  []CreatorMusicDailyPoint  `json:"timeseries"`
-	Tracks      []CreatorTrackAnalytics   `json:"tracks"`
+	Range       string                   `json:"range"`
+	GeneratedAt time.Time                `json:"generated_at"`
+	ReleaseID   int                      `json:"release_id"`
+	Title       string                   `json:"title"`
+	ReleaseType string                   `json:"release_type"`
+	Totals      CreatorMusicTotals       `json:"totals"`
+	Comparison  *CreatorMusicTotals      `json:"comparison,omitempty"`
+	Timeseries  []CreatorMusicDailyPoint `json:"timeseries"`
+	Tracks      []CreatorTrackAnalytics  `json:"tracks"`
 }
 
 // CreatorPodcastTotals aggregates one podcast time window.
@@ -163,14 +163,31 @@ type CreatorEpisodeDetail struct {
 }
 
 // CreatorLiveTotals aggregates one live-broadcast time window.
-// Only metrics actually supported by podcast_live_sessions are
-// included — listener counts arrive with live listener tracking
-// in a later phase, never invented here.
+//
+// Listener metrics are token-authorized ENTRIES from
+// podcast_live_listeners: the backend knows a listener token was
+// issued for a joinable session, NOT that the participant
+// actually connected to the provider. Unique authenticated
+// listeners deduplicate by user ID; unique anonymous identities
+// count distinct ephemeral token identities and are therefore
+// estimates (each anonymous token issuance mints a fresh
+// identity). The combined figure is explicitly named an
+// estimate. Exact joins, leave times, listener minutes, and
+// peak concurrency require provider participant lifecycle
+// events and belong to a later milestone.
+//
+// The host's own entries are never recorded, so creator
+// self-listening cannot inflate these numbers.
 type CreatorLiveTotals struct {
 	Sessions           int64 `json:"sessions"`
 	EndedSessions      int64 `json:"ended_sessions"`
 	TotalBroadcastMS   int64 `json:"total_broadcast_ms"`
 	AverageBroadcastMS int64 `json:"average_broadcast_ms"`
+
+	ListenerEntries              int64 `json:"listener_entries"`
+	UniqueAuthenticatedListeners int64 `json:"unique_authenticated_listeners"`
+	UniqueAnonymousListeners     int64 `json:"unique_anonymous_listeners"`
+	EstimatedUniqueListeners     int64 `json:"estimated_unique_listeners"`
 }
 
 // CreatorLiveSummary carries the selected window, its comparison
@@ -185,28 +202,36 @@ type CreatorLiveSummary struct {
 
 // CreatorLiveSessionSummary is one row of the recent-sessions
 // list. Provider room identifiers stay server-side, exactly like
-// every other live-session projection.
+// every other live-session projection. Listener metrics are
+// token-authorized entries for that one broadcast (all-time for
+// the session, not windowed), with the same estimate semantics
+// as CreatorLiveTotals; no listener identities are ever exposed.
 type CreatorLiveSessionSummary struct {
-	ID               string                     `json:"id"`
-	EpisodeID        int64                      `json:"episode_id"`
-	PodcastTitle     string                     `json:"podcast_title"`
-	EpisodeTitle     string                     `json:"episode_title"`
-	Status           PodcastLiveSessionStatus   `json:"status"`
-	ScheduledStartAt time.Time                  `json:"scheduled_start_at"`
-	StartedAt        *time.Time                 `json:"started_at"`
-	EndedAt          *time.Time                 `json:"ended_at"`
-	BroadcastMS      int64                      `json:"broadcast_ms"`
+	ID               string                   `json:"id"`
+	EpisodeID        int64                    `json:"episode_id"`
+	PodcastTitle     string                   `json:"podcast_title"`
+	EpisodeTitle     string                   `json:"episode_title"`
+	Status           PodcastLiveSessionStatus `json:"status"`
+	ScheduledStartAt time.Time                `json:"scheduled_start_at"`
+	StartedAt        *time.Time               `json:"started_at"`
+	EndedAt          *time.Time               `json:"ended_at"`
+	BroadcastMS      int64                    `json:"broadcast_ms"`
+
+	ListenerEntries              int64 `json:"listener_entries"`
+	UniqueAuthenticatedListeners int64 `json:"unique_authenticated_listeners"`
+	UniqueAnonymousListeners     int64 `json:"unique_anonymous_listeners"`
+	EstimatedUniqueListeners     int64 `json:"estimated_unique_listeners"`
 }
 
 // CreatorLiveAnalytics is the /me/analytics/live response.
 type CreatorLiveAnalytics struct {
-	Range          string                       `json:"range"`
-	GeneratedAt    time.Time                    `json:"generated_at"`
-	Totals         CreatorLiveTotals            `json:"totals"`
-	Comparison     *CreatorLiveTotals           `json:"comparison,omitempty"`
-	LiveNow        int64                        `json:"live_now"`
-	ScheduledUpcoming int64                     `json:"scheduled_upcoming"`
-	RecentSessions []CreatorLiveSessionSummary  `json:"recent_sessions"`
+	Range             string                      `json:"range"`
+	GeneratedAt       time.Time                   `json:"generated_at"`
+	Totals            CreatorLiveTotals           `json:"totals"`
+	Comparison        *CreatorLiveTotals          `json:"comparison,omitempty"`
+	LiveNow           int64                       `json:"live_now"`
+	ScheduledUpcoming int64                       `json:"scheduled_upcoming"`
+	RecentSessions    []CreatorLiveSessionSummary `json:"recent_sessions"`
 }
 
 // CreatorFollowerSummary carries follower counts: the current
@@ -247,26 +272,26 @@ type CreatorAudienceSegments struct {
 
 // CreatorAudienceAnalytics is the /me/analytics/audience response.
 type CreatorAudienceAnalytics struct {
-	Range              string                       `json:"range"`
-	GeneratedAt        time.Time                    `json:"generated_at"`
-	TotalFollowers     int64                        `json:"total_followers"`
-	NewFollowers       int64                        `json:"new_followers"`
-	PreviousNewFollowers int64                      `json:"previous_new_followers"`
-	FollowerTimeseries []CreatorFollowerDailyPoint  `json:"follower_timeseries"`
-	Segments           CreatorAudienceSegments      `json:"segments"`
+	Range                string                      `json:"range"`
+	GeneratedAt          time.Time                   `json:"generated_at"`
+	TotalFollowers       int64                       `json:"total_followers"`
+	NewFollowers         int64                       `json:"new_followers"`
+	PreviousNewFollowers int64                       `json:"previous_new_followers"`
+	FollowerTimeseries   []CreatorFollowerDailyPoint `json:"follower_timeseries"`
+	Segments             CreatorAudienceSegments     `json:"segments"`
 }
 
 // CreatorOverview is the /me/analytics/overview response: the
 // headline numbers from every analytics surface plus the single
 // top-performing track and episode in the window.
 type CreatorOverview struct {
-	Range       string                    `json:"range"`
-	GeneratedAt time.Time                 `json:"generated_at"`
-	Music       CreatorMusicTotals        `json:"music"`
-	Podcasts    CreatorPodcastTotals      `json:"podcasts"`
-	Followers   CreatorFollowerSummary    `json:"followers"`
-	Live        CreatorLiveTotals         `json:"live"`
-	LiveNow     int64                     `json:"live_now"`
-	TopTrack    *CreatorTrackAnalytics    `json:"top_track,omitempty"`
-	TopEpisode  *CreatorEpisodeAnalytics  `json:"top_episode,omitempty"`
+	Range       string                   `json:"range"`
+	GeneratedAt time.Time                `json:"generated_at"`
+	Music       CreatorMusicTotals       `json:"music"`
+	Podcasts    CreatorPodcastTotals     `json:"podcasts"`
+	Followers   CreatorFollowerSummary   `json:"followers"`
+	Live        CreatorLiveTotals        `json:"live"`
+	LiveNow     int64                    `json:"live_now"`
+	TopTrack    *CreatorTrackAnalytics   `json:"top_track,omitempty"`
+	TopEpisode  *CreatorEpisodeAnalytics `json:"top_episode,omitempty"`
 }
