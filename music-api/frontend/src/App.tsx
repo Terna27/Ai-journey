@@ -166,30 +166,6 @@ function App() {
             element={<PodcastManagerPage />}
           />
 
-          <Route
-            path="/creator"
-            element={<CreatorOverviewPage />}
-          />
-
-          <Route
-            path="/creator/music"
-            element={<CreatorMusicPage />}
-          />
-
-          <Route
-            path="/creator/podcasts"
-            element={<CreatorPodcastsPage />}
-          />
-
-          <Route
-            path="/creator/live"
-            element={<CreatorLivePage />}
-          />
-
-          <Route
-            path="/creator/audience"
-            element={<CreatorAudiencePage />}
-          />
         </Route>
 
         <Route
@@ -217,6 +193,31 @@ function App() {
           <Route
             path="/my-releases/:id"
             element={<ReleaseManagerPage />}
+          />
+
+          <Route
+            path="/creator"
+            element={<CreatorOverviewPage />}
+          />
+
+          <Route
+            path="/creator/music"
+            element={<CreatorMusicPage />}
+          />
+
+          <Route
+            path="/creator/podcasts"
+            element={<CreatorPodcastsPage />}
+          />
+
+          <Route
+            path="/creator/live"
+            element={<CreatorLivePage />}
+          />
+
+          <Route
+            path="/creator/audience"
+            element={<CreatorAudiencePage />}
           />
         </Route>
 

@@ -7,6 +7,7 @@ import {
 import { Link } from 'react-router-dom'
 
 import AnalyticsRangeSelector from '../../components/creator/AnalyticsRangeSelector'
+import CreatorActivityChart from '../../components/creator/CreatorActivityChart'
 import CreatorNav from '../../components/creator/CreatorNav'
 import CreatorStatCard from '../../components/creator/CreatorStatCard'
 
@@ -54,14 +55,6 @@ function formatDuration(ms: number) {
   return `${seconds}s`
 }
 
-function formatDate(value: string) {
-  return new Date(
-    value,
-  ).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  })
-}
 
 function comparisonText(
   current: number,
@@ -121,100 +114,29 @@ function MusicTrend({
 }: {
   analytics: CreatorMusicAnalytics
 }) {
-  const maxPlays = Math.max(
-    1,
-    ...analytics.timeseries.map(
-      (point) =>
-        point.qualified_plays,
-    ),
-  )
-
-  if (
-    analytics.timeseries.length === 0
-  ) {
-    return (
-      <section className="content-panel">
-        <p className="eyebrow">
-          PLAY TREND
-        </p>
-
-        <h3>No play history yet</h3>
-
-        <p className="creator-muted">
-          Qualified music plays will
-          appear here as listeners
-          engage with your tracks.
-        </p>
-      </section>
-    )
-  }
-
   return (
-    <section className="content-panel">
-      <div className="creator-section-heading">
-        <div>
-          <p className="eyebrow">
-            PLAY TREND
-          </p>
-
-          <h3>Qualified plays</h3>
-        </div>
-
-        <span className="creator-muted">
-          {
-            analytics.timeseries
-              .length
-          }{' '}
-          active day
-          {analytics.timeseries
-            .length === 1
-            ? ''
-            : 's'}
-        </span>
-      </div>
-
-      <div className="creator-chart">
-        {analytics.timeseries.map(
-          (point) => {
-            const width = Math.max(
-              3,
-              (point.qualified_plays /
-                maxPlays) *
-                100,
-            )
-
-            return (
-              <div
-                key={point.date}
-                className="creator-chart-row"
-              >
-                <span className="creator-chart-date">
-                  {formatDate(
-                    point.date,
-                  )}
-                </span>
-
-                <div className="creator-chart-track">
-                  <div
-                    className="creator-chart-bar"
-                    style={{
-                      width: `${width}%`,
-                    }}
-                  />
-                </div>
-
-                <span className="creator-chart-value">
-                  {
-                    point
-                      .qualified_plays
-                  }
-                </span>
-              </div>
-            )
-          },
-        )}
-      </div>
-    </section>
+    <CreatorActivityChart
+      eyebrow="LISTENING ACTIVITY"
+      title="Music activity over time"
+      description="See how listeners are engaging with your music throughout the selected period."
+      data={analytics.timeseries}
+      series={[
+        {
+          key: 'qualified_plays',
+          label: 'Qualified plays',
+        },
+        {
+          key: 'unique_listeners',
+          label: 'Unique listeners',
+        },
+        {
+          key: 'session_starts',
+          label: 'Session starts',
+        },
+      ]}
+      emptyTitle="No listening activity yet"
+      emptyMessage="Qualified music activity will appear here as listeners engage with your tracks."
+    />
   )
 }
 

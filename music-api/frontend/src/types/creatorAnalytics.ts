@@ -83,6 +83,7 @@ export type CreatorAnalyticsOverview = {
   live: LiveAnalyticsTotals
   live_now: number
   top_track: TrackAnalyticsSummary | null
+  top_episode: PodcastEpisodeAnalyticsSummary | null
 }
 
 export type CreatorMusicAnalytics = {
@@ -102,6 +103,14 @@ export type CreatorPodcastAnalytics = {
   comparison: PodcastPlaybackAnalyticsTotals
   timeseries: PodcastAnalyticsPoint[]
   top_episodes: PodcastEpisodeAnalyticsSummary[]
+}
+
+export type LiveAnalyticsPoint = {
+  date: string
+  sessions: number
+  ended_sessions: number
+  listener_entries: number
+  estimated_unique_listeners: number
 }
 
 export type CreatorLiveSessionSummary = {
@@ -127,6 +136,7 @@ export type CreatorLiveAnalytics = {
   comparison: LiveAnalyticsTotals
   live_now: number
   scheduled_upcoming: number
+  timeseries: LiveAnalyticsPoint[]
   recent_sessions: CreatorLiveSessionSummary[]
 }
 

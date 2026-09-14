@@ -1,9 +1,11 @@
 import {
   useEffect,
+  useMemo,
   useState,
 } from 'react'
 
 import AnalyticsRangeSelector from '../../components/creator/AnalyticsRangeSelector'
+import CreatorActivityChart from '../../components/creator/CreatorActivityChart'
 import CreatorNav from '../../components/creator/CreatorNav'
 import CreatorStatCard from '../../components/creator/CreatorStatCard'
 
@@ -11,12 +13,25 @@ import { useAuth } from '../../context/AuthContext'
 
 import {
   getCreatorAnalyticsOverview,
+  getCreatorLiveAnalytics,
+  getCreatorMusicAnalytics,
+  getCreatorPodcastAnalytics,
 } from '../../lib/api'
 
 import type {
   AnalyticsRange,
   CreatorAnalyticsOverview,
+  CreatorLiveAnalytics,
+  CreatorMusicAnalytics,
+  CreatorPodcastAnalytics,
 } from '../../types/creatorAnalytics'
+
+type OverviewActivityPoint = {
+  date: string
+  music_plays: number
+  podcast_plays: number
+  live_listener_entries: number
+}
 
 function formatDuration(ms: number) {
   if (ms <= 0) {
@@ -42,13 +57,43 @@ function formatDuration(ms: number) {
 }
 
 function CreatorOverviewPage() {
-  const { token, artist } = useAuth()
+  const {
+    token,
+    artist,
+  } = useAuth()
 
   const [range, setRange] =
     useState<AnalyticsRange>('30d')
 
-  const [overview, setOverview] =
+  const [
+    overview,
+    setOverview,
+  ] =
     useState<CreatorAnalyticsOverview | null>(
+      null,
+    )
+
+  const [
+    musicAnalytics,
+    setMusicAnalytics,
+  ] =
+    useState<CreatorMusicAnalytics | null>(
+      null,
+    )
+
+  const [
+    podcastAnalytics,
+    setPodcastAnalytics,
+  ] =
+    useState<CreatorPodcastAnalytics | null>(
+      null,
+    )
+
+  const [
+    liveAnalytics,
+    setLiveAnalytics,
+  ] =
+    useState<CreatorLiveAnalytics | null>(
       null,
     )
 
@@ -71,17 +116,54 @@ function CreatorOverviewPage() {
         setIsLoading(true)
         setError('')
 
-        const response =
-          await getCreatorAnalyticsOverview(
+        const [
+          overviewResponse,
+          musicResponse,
+          podcastResponse,
+          liveResponse,
+        ] = await Promise.all([
+          getCreatorAnalyticsOverview(
             accessToken,
             range,
-          )
+          ),
+          getCreatorMusicAnalytics(
+            accessToken,
+            range,
+          ),
+          getCreatorPodcastAnalytics(
+            accessToken,
+            range,
+          ),
+          getCreatorLiveAnalytics(
+            accessToken,
+            range,
+          ),
+        ])
 
         if (!cancelled) {
-          setOverview(response)
+          setOverview(
+            overviewResponse,
+          )
+
+          setMusicAnalytics(
+            musicResponse,
+          )
+
+          setPodcastAnalytics(
+            podcastResponse,
+          )
+
+          setLiveAnalytics(
+            liveResponse,
+          )
         }
       } catch (err) {
         if (!cancelled) {
+          setOverview(null)
+          setMusicAnalytics(null)
+          setPodcastAnalytics(null)
+          setLiveAnalytics(null)
+
           setError(
             err instanceof Error
               ? err.message
@@ -102,6 +184,91 @@ function CreatorOverviewPage() {
     }
   }, [range, token])
 
+  const activityTimeseries =
+    useMemo<
+      OverviewActivityPoint[]
+    >(() => {
+      const points = new Map<
+        string,
+        OverviewActivityPoint
+      >()
+
+      function getPoint(
+        rawDate: string,
+      ) {
+        const date =
+          rawDate.slice(0, 10)
+
+        const existing =
+          points.get(date)
+
+        if (existing) {
+          return existing
+        }
+
+        const point: OverviewActivityPoint =
+          {
+            date,
+            music_plays: 0,
+            podcast_plays: 0,
+            live_listener_entries: 0,
+          }
+
+        points.set(
+          date,
+          point,
+        )
+
+        return point
+      }
+
+      for (
+        const point of
+        musicAnalytics?.timeseries ??
+        []
+      ) {
+        getPoint(
+          point.date,
+        ).music_plays +=
+          point.qualified_plays
+      }
+
+      for (
+        const point of
+        podcastAnalytics?.timeseries ??
+        []
+      ) {
+        getPoint(
+          point.date,
+        ).podcast_plays +=
+          point.qualified_plays
+      }
+
+      for (
+        const point of
+        liveAnalytics?.timeseries ??
+        []
+      ) {
+        getPoint(
+          point.date,
+        ).live_listener_entries +=
+          point.listener_entries
+      }
+
+      return Array.from(
+        points.values(),
+      ).sort(
+        (a, b) =>
+          a.date.localeCompare(
+            b.date,
+          ),
+      )
+    }, [
+      liveAnalytics,
+      musicAnalytics,
+      podcastAnalytics,
+    ])
+
   return (
     <>
       <header className="topbar creator-dashboard-header">
@@ -110,7 +277,9 @@ function CreatorOverviewPage() {
             SALEMX CREATOR
           </p>
 
-          <h2>Creator Dashboard</h2>
+          <h2>
+            Creator Dashboard
+          </h2>
 
           <p className="creator-dashboard-subtitle">
             Understand how your music,
@@ -157,11 +326,18 @@ function CreatorOverviewPage() {
           </section>
         )}
 
-        {!isLoading && error && (
-          <section className="content-panel">
-            <p>{error}</p>
-          </section>
-        )}
+        {!isLoading &&
+          error && (
+            <section className="content-panel">
+              <h3>
+                Creator analytics unavailable
+              </h3>
+
+              <p className="creator-muted">
+                {error}
+              </p>
+            </section>
+          )}
 
         {!isLoading &&
           !error &&
@@ -209,6 +385,7 @@ function CreatorOverviewPage() {
                   value={
                     overview.live_now
                   }
+                  detail="Broadcasts currently live"
                 />
 
                 <CreatorStatCard
@@ -222,6 +399,37 @@ function CreatorOverviewPage() {
                   detail="Qualified creator listening"
                 />
               </div>
+
+              <CreatorActivityChart
+                eyebrow="CREATOR ACTIVITY"
+                title="Activity across SalemX"
+                description="Daily qualified music plays, qualified podcast plays and live listener entries during the selected period."
+                data={
+                  activityTimeseries
+                }
+                series={[
+                  {
+                    key:
+                      'music_plays',
+                    label:
+                      'Music plays',
+                  },
+                  {
+                    key:
+                      'podcast_plays',
+                    label:
+                      'Podcast plays',
+                  },
+                  {
+                    key:
+                      'live_listener_entries',
+                    label:
+                      'Live listener entries',
+                  },
+                ]}
+                emptyTitle="No creator activity yet"
+                emptyMessage="Your music, podcast and live activity will appear here as listeners engage with your content."
+              />
 
               <div className="creator-overview-grid">
                 <article className="content-panel creator-feature-card">
@@ -271,6 +479,52 @@ function CreatorOverviewPage() {
 
                 <article className="content-panel creator-feature-card">
                   <p className="eyebrow">
+                    TOP PODCAST EPISODE
+                  </p>
+
+                  {overview.top_episode ? (
+                    <>
+                      <h3>
+                        {
+                          overview
+                            .top_episode
+                            .title
+                        }
+                      </h3>
+
+                      <p className="creator-muted">
+                        {
+                          overview
+                            .top_episode
+                            .qualified_plays
+                        }{' '}
+                        qualified plays ·{' '}
+                        {
+                          overview
+                            .top_episode
+                            .unique_listeners
+                        }{' '}
+                        unique listeners
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <h3>
+                        No episode data yet
+                      </h3>
+
+                      <p className="creator-muted">
+                        Your top performing
+                        podcast episode will
+                        appear here after
+                        qualified plays.
+                      </p>
+                    </>
+                  )}
+                </article>
+
+                <article className="content-panel creator-feature-card">
+                  <p className="eyebrow">
                     LIVE PERFORMANCE
                   </p>
 
@@ -279,7 +533,11 @@ function CreatorOverviewPage() {
                       overview.live
                         .sessions
                     }{' '}
-                    broadcasts
+                    broadcast
+                    {overview.live
+                      .sessions === 1
+                      ? ''
+                      : 's'}
                   </h3>
 
                   <p className="creator-muted">
@@ -294,6 +552,35 @@ function CreatorOverviewPage() {
                     }{' '}
                     estimated unique
                     listeners
+                  </p>
+                </article>
+
+                <article className="content-panel creator-feature-card">
+                  <p className="eyebrow">
+                    AUDIENCE
+                  </p>
+
+                  <h3>
+                    {
+                      overview.followers
+                        .total_followers
+                    }{' '}
+                    follower
+                    {overview.followers
+                      .total_followers ===
+                    1
+                      ? ''
+                      : 's'}
+                  </h3>
+
+                  <p className="creator-muted">
+                    +
+                    {
+                      overview.followers
+                        .new_followers
+                    }{' '}
+                    new during the selected
+                    period
                   </p>
                 </article>
               </div>

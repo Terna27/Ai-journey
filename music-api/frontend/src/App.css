@@ -375,6 +375,7 @@ a.secondary-button {
 
 .music-cover {
   position: relative;
+  width: 60%;
   aspect-ratio: 1;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -383,6 +384,10 @@ a.secondary-button {
 
 .cover-1 {
   background: linear-gradient(135deg, #2c145d, #c94a9a);
+}
+
+.music-cover.cover-1 {
+  width: 60%;
 }
 
 .cover-2 {
@@ -8946,5 +8951,48 @@ button.creator-ranking-row:hover,
     grid-template-columns:
       58px minmax(0, 1fr) 30px;
     gap: 0.5rem;
+  }
+}
+
+/* =========================
+   CREATOR ACTIVITY GRAPHS
+   ========================= */
+
+.creator-activity-panel {
+  margin-top: 1rem;
+  min-width: 0;
+}
+
+.creator-line-chart {
+  width: 100%;
+  height: 340px;
+  margin-top: 1.25rem;
+  color: inherit;
+}
+
+.creator-line-chart .recharts-surface {
+  overflow: visible;
+}
+
+.creator-line-chart
+  .recharts-legend-item-text {
+  color: inherit !important;
+  font-size: 0.78rem;
+}
+
+.creator-line-chart
+  .recharts-default-tooltip {
+  color: #ffffff;
+}
+
+@media (max-width: 760px) {
+  .creator-line-chart {
+    height: 280px;
+  }
+}
+
+@media (max-width: 480px) {
+  .creator-line-chart {
+    height: 240px;
   }
 }
