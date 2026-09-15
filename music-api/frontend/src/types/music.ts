@@ -24,3 +24,36 @@ export type UploadMusicInput = {
   image: File
   audio: File
 }
+
+export type BulkUploadMusicItem = {
+  clientId: string
+  payload: UploadMusicInput
+}
+
+export type BulkUploadMusicStatus =
+  | 'queued'
+  | 'uploading'
+  | 'success'
+  | 'failed'
+
+export type BulkUploadMusicResult = {
+  clientId: string
+  status: 'success' | 'failed'
+  music?: Music
+  error?: string
+}
+
+export type BulkUploadProgressEvent = {
+  clientId: string
+  status: BulkUploadMusicStatus
+  music?: Music
+  error?: string
+}
+
+export type BulkUploadMusicOptions = {
+  concurrency?: number
+  onProgress?: (
+    event: BulkUploadProgressEvent,
+  ) => void
+}
+
