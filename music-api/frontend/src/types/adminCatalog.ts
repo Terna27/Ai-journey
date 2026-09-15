@@ -1,4 +1,5 @@
 import type { CatalogStatus, Release, ReleaseType } from "./release";
+import type { Music } from "./music";
 
 export type AdminCatalogArtist = {
   id: number;
@@ -28,3 +29,13 @@ export type CreateAdminCatalogReleaseInput = {
 export type AdminCatalogRelease = Release & {
   catalog_status: CatalogStatus;
 };
+
+export type CreateAdminCatalogTrackInput = {
+  song_title: string;
+  genre: string;
+  track_number: number;
+  audio_key?: string;
+  audio: File;
+};
+
+export type AdminCatalogTrack = Music;

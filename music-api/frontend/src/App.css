@@ -15,7 +15,6 @@
     var(--background);
 }
 
-
 /* =========================================================
    SIDEBAR
    ========================================================= */
@@ -93,7 +92,6 @@
   margin-top: auto;
 }
 
-
 /* =========================================================
    MAIN CONTENT
    ========================================================= */
@@ -103,7 +101,6 @@
   margin: 0 auto;
   padding: 28px 38px 70px;
 }
-
 
 /* =========================================================
    TOP BAR
@@ -137,7 +134,6 @@
   align-items: center;
   gap: 10px;
 }
-
 
 /* =========================================================
    BUTTONS
@@ -192,7 +188,6 @@ a.secondary-button {
   background: transparent;
   cursor: pointer;
 }
-
 
 /* =========================================================
    AUTHENTICATED ARTIST
@@ -251,7 +246,6 @@ a.secondary-button {
   background: rgba(255, 80, 80, 0.1);
 }
 
-
 /* =========================================================
    HERO
    ========================================================= */
@@ -266,11 +260,7 @@ a.secondary-button {
   grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
   align-items: center;
   background:
-    linear-gradient(
-      130deg,
-      rgba(124, 92, 255, 0.24),
-      rgba(14, 16, 23, 0.4)
-    ),
+    linear-gradient(130deg, rgba(124, 92, 255, 0.24), rgba(14, 16, 23, 0.4)),
     var(--surface);
 }
 
@@ -340,7 +330,6 @@ a.secondary-button {
   border-radius: 50%;
   background: #090b10;
 }
-
 
 /* =========================================================
    MUSIC SECTION
@@ -452,7 +441,6 @@ a.secondary-button {
   font-size: 10px;
 }
 
-
 /* =========================================================
    GENERAL PAGES
    ========================================================= */
@@ -480,7 +468,6 @@ a.secondary-button {
   color: var(--muted);
   background: var(--surface);
 }
-
 
 /* =========================================================
    AUTHENTICATION FORMS
@@ -660,7 +647,6 @@ a.secondary-button {
   text-decoration: underline;
 }
 
-
 /* =========================================================
    PLAYER
    ========================================================= */
@@ -784,7 +770,6 @@ a.secondary-button {
   background: white;
 }
 
-
 /* =========================================================
    MOBILE NAVIGATION
    ========================================================= */
@@ -792,7 +777,6 @@ a.secondary-button {
 .mobile-nav {
   display: none;
 }
-
 
 /* =========================================================
    TABLET
@@ -819,7 +803,6 @@ a.secondary-button {
     display: none;
   }
 }
-
 
 /* =========================================================
    MOBILE
@@ -963,7 +946,6 @@ a.secondary-button {
     font-size: 10px;
   }
 }
-
 
 /* =========================================================
    SMALL MOBILE
@@ -1271,11 +1253,7 @@ a.secondary-button {
   border: 1px solid var(--border);
   border-radius: 22px;
   background:
-    linear-gradient(
-      145deg,
-      rgba(124, 92, 255, 0.08),
-      transparent
-    ),
+    linear-gradient(145deg, rgba(124, 92, 255, 0.08), transparent),
     var(--surface);
 }
 
@@ -1505,7 +1483,6 @@ a.secondary-button {
   transition: width 100ms linear;
 }
 
-
 /* =========================================================
    MY MUSIC PLAYBACK
    ========================================================= */
@@ -1533,9 +1510,7 @@ a.secondary-button {
 
   cursor: pointer;
 
-  box-shadow:
-    0 8px 24px
-    rgba(0, 0, 0, 0.32);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
 
   transition:
     transform 160ms ease,
@@ -1547,11 +1522,9 @@ a.secondary-button {
 }
 
 .my-music-card.playing {
-  border-color:
-    rgba(124, 92, 255, 0.55);
+  border-color: rgba(124, 92, 255, 0.55);
 
-  background:
-    rgba(124, 92, 255, 0.07);
+  background: rgba(124, 92, 255, 0.07);
 }
 
 .music-now-playing {
@@ -1738,7 +1711,6 @@ a.secondary-button {
   }
 }
 
-
 /* =========================================================
    PLAYLISTS
    ========================================================= */
@@ -1759,11 +1731,7 @@ a.secondary-button {
   border: 1px solid var(--border);
   border-radius: 22px;
   background:
-    linear-gradient(
-      145deg,
-      rgba(124, 92, 255, 0.08),
-      transparent
-    ),
+    linear-gradient(145deg, rgba(124, 92, 255, 0.08), transparent),
     var(--surface);
 }
 
@@ -1822,12 +1790,11 @@ a.secondary-button {
   display: grid;
   place-items: center;
   color: #c5baff;
-  background:
-    linear-gradient(
-      135deg,
-      rgba(124, 92, 255, 0.35),
-      rgba(20, 22, 31, 0.9)
-    );
+  background: linear-gradient(
+    135deg,
+    rgba(124, 92, 255, 0.35),
+    rgba(20, 22, 31, 0.9)
+  );
   font-size: 26px;
 }
 
@@ -1901,7 +1868,6 @@ a.secondary-button {
   padding: 8px 14px;
   font-size: 12px;
 }
-
 
 /* =========================================================
    ADD TO PLAYLIST MENU
@@ -2073,7 +2039,6 @@ a.secondary-button {
 .add-to-playlist-error {
   color: #ffabab;
 }
-
 
 /* =========================================================
    PLAYLISTS RESPONSIVE
@@ -2390,7 +2355,6 @@ a.secondary-button {
     padding: 14px;
   }
 }
-
 
 /* Music card information hierarchy */
 /* =========================================================
@@ -2818,19 +2782,13 @@ a.secondary-button {
   }
 }
 
-
-
 /* =========================================
    Albums & Releases
    ========================================= */
 
 .release-grid {
   display: grid;
-  grid-template-columns:
-    repeat(
-      auto-fill,
-      minmax(180px, 1fr)
-    );
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 1.25rem;
 }
 
@@ -2854,8 +2812,7 @@ a.secondary-button {
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 16px;
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .release-card-cover img {
@@ -2873,8 +2830,7 @@ a.secondary-button {
   align-items: center;
   justify-content: center;
   font-size: 3rem;
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .release-card-body {
@@ -2907,8 +2863,7 @@ a.secondary-button {
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 20px;
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .release-page-cover img {
@@ -2923,15 +2878,8 @@ a.secondary-button {
 }
 
 .release-page-info h2 {
-  margin:
-    0.25rem 0
-    0.65rem;
-  font-size:
-    clamp(
-      2rem,
-      5vw,
-      4.5rem
-    );
+  margin: 0.25rem 0 0.65rem;
+  font-size: clamp(2rem, 5vw, 4.5rem);
   line-height: 1;
 }
 
@@ -2978,11 +2926,7 @@ a.secondary-button {
   }
 
   .release-grid {
-    grid-template-columns:
-      repeat(
-        2,
-        minmax(0, 1fr)
-      );
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .release-track {
@@ -3057,10 +3001,7 @@ a.secondary-button {
 .release-primary-button,
 .release-publish-button,
 .release-add-track-button {
-  color: var(
-    --release-button-text,
-    #111
-  );
+  color: var(--release-button-text, #111);
 }
 
 .release-secondary-button {
@@ -3100,11 +3041,7 @@ a.secondary-button {
 
 .release-manager-form {
   display: grid;
-  grid-template-columns:
-    repeat(
-      3,
-      minmax(0, 1fr)
-    );
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1rem;
 }
 
@@ -3125,15 +3062,9 @@ a.secondary-button {
   width: 100%;
   box-sizing: border-box;
   padding: 0.8rem 0.9rem;
-  border: 1px solid
-    rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.05
-  );
+  background: rgba(255, 255, 255, 0.05);
   color: inherit;
   font: inherit;
 }
@@ -3164,12 +3095,7 @@ a.secondary-button {
   gap: 1rem;
   padding: 1rem 1.1rem;
   border-radius: 14px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.05
-  );
+  background: rgba(255, 255, 255, 0.05);
   color: inherit;
   text-decoration: none;
 }
@@ -3202,21 +3128,11 @@ a.secondary-button {
 }
 
 .release-status-draft {
-  background: rgba(
-    255,
-    190,
-    60,
-    0.14
-  );
+  background: rgba(255, 190, 60, 0.14);
 }
 
 .release-status-published {
-  background: rgba(
-    50,
-    210,
-    120,
-    0.14
-  );
+  background: rgba(50, 210, 120, 0.14);
 }
 
 .release-track-manager-list {
@@ -3235,19 +3151,10 @@ a.secondary-button {
   align-items: center;
   padding: 0.8rem;
   border-radius: 14px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.05
-  );
+  background: rgba(255, 255, 255, 0.05);
 }
 
-.release-track-manager-item:not(
-  :has(
-    .release-track-manager-number
-  )
-) {
+.release-track-manager-item:not(:has(.release-track-manager-number)) {
   grid-template-columns:
     54px
     minmax(0, 1fr)
@@ -3269,12 +3176,7 @@ a.secondary-button {
   justify-content: center;
   overflow: hidden;
   border-radius: 10px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.06
-  );
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .release-track-manager-cover img {
@@ -3324,12 +3226,7 @@ a.secondary-button {
   margin-top: 0.8rem;
   padding: 0.3rem 0.55rem;
   border-radius: 999px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.07
-  );
+  background: rgba(255, 255, 255, 0.07);
   color: inherit;
   font-size: 0.76rem;
   font-weight: 700;
@@ -3366,11 +3263,7 @@ a.secondary-button {
     overflow-x: auto;
   }
 
-  .release-track-manager-item:not(
-    :has(
-      .release-track-manager-number
-    )
-  ) {
+  .release-track-manager-item:not(:has(.release-track-manager-number)) {
     grid-template-columns:
       46px
       minmax(140px, 1fr)
@@ -3422,19 +3315,9 @@ a.secondary-button {
 .search-panel {
   padding: 1.25rem;
   margin-bottom: 2rem;
-  border: 1px solid rgba(
-    255,
-    255,
-    255,
-    0.08
-  );
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 18px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.035
-  );
+  background: rgba(255, 255, 255, 0.035);
 }
 
 .search-form {
@@ -3451,19 +3334,9 @@ a.secondary-button {
   width: 100%;
   min-height: 44px;
   padding: 0.7rem 0.85rem;
-  border: 1px solid rgba(
-    255,
-    255,
-    255,
-    0.12
-  );
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.06
-  );
+  background: rgba(255, 255, 255, 0.06);
   color: inherit;
   font: inherit;
 }
@@ -3471,12 +3344,7 @@ a.secondary-button {
 .search-form input:focus,
 .search-filters input:focus,
 .search-filters select:focus {
-  outline: 2px solid rgba(
-    255,
-    255,
-    255,
-    0.2
-  );
+  outline: 2px solid rgba(255, 255, 255, 0.2);
   outline-offset: 1px;
 }
 
@@ -3496,12 +3364,7 @@ a.secondary-button {
 
 .search-tab {
   padding: 0.55rem 0.8rem;
-  border: 1px solid rgba(
-    255,
-    255,
-    255,
-    0.1
-  );
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 999px;
   background: transparent;
   color: inherit;
@@ -3550,12 +3413,7 @@ a.secondary-button {
 
 .search-empty-state {
   padding: 3rem 1.5rem;
-  border: 1px dashed rgba(
-    255,
-    255,
-    255,
-    0.12
-  );
+  border: 1px dashed rgba(255, 255, 255, 0.12);
   border-radius: 18px;
   text-align: center;
 }
@@ -3575,11 +3433,7 @@ a.secondary-button {
 
 .search-artist-grid {
   display: grid;
-  grid-template-columns:
-    repeat(
-      auto-fill,
-      minmax(150px, 1fr)
-    );
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 1rem;
 }
 
@@ -3589,12 +3443,7 @@ a.secondary-button {
   flex-direction: column;
   gap: 0.55rem;
   padding: 1.25rem;
-  border: 1px solid rgba(
-    255,
-    255,
-    255,
-    0.08
-  );
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
   color: inherit;
   text-align: center;
@@ -3602,12 +3451,7 @@ a.secondary-button {
 }
 
 .search-artist-card:hover {
-  background: rgba(
-    255,
-    255,
-    255,
-    0.05
-  );
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .search-artist-avatar {
@@ -3616,12 +3460,7 @@ a.secondary-button {
   height: 72px;
   place-items: center;
   border-radius: 50%;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.1
-  );
+  background: rgba(255, 255, 255, 0.1);
   font-size: 1.5rem;
   font-weight: 800;
 }
@@ -3633,22 +3472,13 @@ a.secondary-button {
 
 .search-release-grid {
   display: grid;
-  grid-template-columns:
-    repeat(
-      auto-fill,
-      minmax(190px, 1fr)
-    );
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 1rem;
 }
 
 .search-release-card {
   overflow: hidden;
-  border: 1px solid rgba(
-    255,
-    255,
-    255,
-    0.08
-  );
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
 }
 
@@ -3658,12 +3488,7 @@ a.secondary-button {
   aspect-ratio: 1;
   place-items: center;
   overflow: hidden;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.06
-  );
+  background: rgba(255, 255, 255, 0.06);
   color: inherit;
   text-decoration: none;
 }
@@ -3765,19 +3590,11 @@ a.secondary-button {
   }
 
   .search-artist-grid {
-    grid-template-columns:
-      repeat(
-        2,
-        minmax(0, 1fr)
-      );
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .search-release-grid {
-    grid-template-columns:
-      repeat(
-        2,
-        minmax(0, 1fr)
-      );
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .search-track-list {
@@ -3810,22 +3627,10 @@ a.secondary-button {
   left: 0;
   overflow: hidden;
   max-height: 390px;
-  border: 1px solid rgba(
-    255,
-    255,
-    255,
-    0.12
-  );
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
   background: #181818;
-  box-shadow:
-    0 18px 50px
-    rgba(
-      0,
-      0,
-      0,
-      0.45
-    );
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
 }
 
 .search-suggestion-status {
@@ -3845,12 +3650,7 @@ a.secondary-button {
   gap: 0.8rem;
   padding: 0.65rem 0.75rem;
   border: 0;
-  border-bottom: 1px solid rgba(
-    255,
-    255,
-    255,
-    0.06
-  );
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -3864,12 +3664,7 @@ a.secondary-button {
 
 .search-suggestion-item:hover,
 .search-suggestion-item.active {
-  background: rgba(
-    255,
-    255,
-    255,
-    0.08
-  );
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .search-suggestion-cover {
@@ -3879,12 +3674,7 @@ a.secondary-button {
   place-items: center;
   overflow: hidden;
   border-radius: 8px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.08
-  );
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .search-suggestion-cover img {
@@ -3926,12 +3716,7 @@ a.secondary-button {
   overflow: hidden;
   padding: 0.3rem 0.5rem;
   border-radius: 999px;
-  background: rgba(
-    255,
-    255,
-    255,
-    0.06
-  );
+  background: rgba(255, 255, 255, 0.06);
   font-size: 0.72rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3955,7 +3740,6 @@ a.secondary-button {
   }
 }
 
-
 /* =========================
    DISCOVER PAGE
    ========================= */
@@ -3964,26 +3748,17 @@ a.secondary-button {
   margin-bottom: 2rem;
   padding: 2rem;
   border-radius: 1.5rem;
-  background:
-    linear-gradient(
-      135deg,
-      rgba(125, 84, 255, 0.16),
-      rgba(255, 255, 255, 0.03)
-    );
+  background: linear-gradient(
+    135deg,
+    rgba(125, 84, 255, 0.16),
+    rgba(255, 255, 255, 0.03)
+  );
 }
 
 .discover-intro h3 {
   max-width: 720px;
-  margin:
-    0.8rem
-    0
-    0.75rem;
-  font-size:
-    clamp(
-      1.7rem,
-      4vw,
-      2.7rem
-    );
+  margin: 0.8rem 0 0.75rem;
+  font-size: clamp(1.7rem, 4vw, 2.7rem);
 }
 
 .discover-intro p {
@@ -4001,11 +3776,7 @@ a.secondary-button {
 }
 
 .discover-release-grid {
-  grid-template-columns:
-    repeat(
-      auto-fill,
-      minmax(190px, 1fr)
-    );
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
 }
 
 .discover-release-card {
@@ -4014,28 +3785,15 @@ a.secondary-button {
   border-radius: 1.2rem;
   text-decoration: none;
   color: inherit;
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.04
-    );
+  background: rgba(255, 255, 255, 0.04);
   transition:
     transform 160ms ease,
     background 160ms ease;
 }
 
 .discover-release-card:hover {
-  transform:
-    translateY(-3px);
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.075
-    );
+  transform: translateY(-3px);
+  background: rgba(255, 255, 255, 0.075);
 }
 
 .discover-release-cover {
@@ -4046,13 +3804,7 @@ a.secondary-button {
   margin-bottom: 1rem;
   overflow: hidden;
   border-radius: 1rem;
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.07
-    );
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .discover-release-cover img {
@@ -4069,10 +3821,7 @@ a.secondary-button {
 }
 
 .discover-release-card h4 {
-  margin:
-    0.7rem
-    0
-    0.3rem;
+  margin: 0.7rem 0 0.3rem;
 }
 
 .discover-release-card p {
@@ -4081,11 +3830,7 @@ a.secondary-button {
 }
 
 .discover-artist-grid {
-  grid-template-columns:
-    repeat(
-      auto-fill,
-      minmax(150px, 1fr)
-    );
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
 }
 
 .discover-artist-card {
@@ -4098,28 +3843,15 @@ a.secondary-button {
   text-align: center;
   text-decoration: none;
   color: inherit;
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.04
-    );
+  background: rgba(255, 255, 255, 0.04);
   transition:
     transform 160ms ease,
     background 160ms ease;
 }
 
 .discover-artist-card:hover {
-  transform:
-    translateY(-3px);
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.075
-    );
+  transform: translateY(-3px);
+  background: rgba(255, 255, 255, 0.075);
 }
 
 .discover-artist-avatar {
@@ -4130,13 +3862,7 @@ a.secondary-button {
   border-radius: 50%;
   font-size: 1.6rem;
   font-weight: 800;
-  background:
-    rgba(
-      125,
-      84,
-      255,
-      0.18
-    );
+  background: rgba(125, 84, 255, 0.18);
 }
 
 .discover-artist-card small {
@@ -4144,11 +3870,7 @@ a.secondary-button {
 }
 
 .discover-genre-grid {
-  grid-template-columns:
-    repeat(
-      auto-fill,
-      minmax(170px, 1fr)
-    );
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
 }
 
 .discover-genre-card {
@@ -4167,19 +3889,16 @@ a.secondary-button {
   text-decoration: none;
   text-transform: capitalize;
   color: inherit;
-  background:
-    linear-gradient(
-      135deg,
-      rgba(125, 84, 255, 0.18),
-      rgba(255, 255, 255, 0.04)
-    );
-  transition:
-    transform 160ms ease;
+  background: linear-gradient(
+    135deg,
+    rgba(125, 84, 255, 0.18),
+    rgba(255, 255, 255, 0.04)
+  );
+  transition: transform 160ms ease;
 }
 
 .discover-genre-card:hover {
-  transform:
-    translateY(-3px);
+  transform: translateY(-3px);
 }
 
 .discover-genre-card strong {
@@ -4191,35 +3910,21 @@ a.secondary-button {
   opacity: 0.65;
 }
 
-@media (
-  max-width: 700px
-) {
+@media (max-width: 700px) {
   .discover-intro {
     padding: 1.4rem;
   }
 
   .discover-release-grid {
-    grid-template-columns:
-      repeat(
-        2,
-        minmax(0, 1fr)
-      );
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .discover-artist-grid {
-    grid-template-columns:
-      repeat(
-        2,
-        minmax(0, 1fr)
-      );
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .discover-genre-grid {
-    grid-template-columns:
-      repeat(
-        2,
-        minmax(0, 1fr)
-      );
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 /* =========================================
@@ -4240,10 +3945,7 @@ a.secondary-button {
 }
 
 .artist-settings-header h3 {
-  margin:
-    0.25rem
-    0
-    0.4rem;
+  margin: 0.25rem 0 0.4rem;
 }
 
 .artist-settings-header p {
@@ -4255,11 +3957,7 @@ a.secondary-button {
 
 .artist-settings-grid {
   display: grid;
-  grid-template-columns:
-    repeat(
-      2,
-      minmax(0, 1fr)
-    );
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.25rem;
 }
 
@@ -4310,14 +4008,7 @@ a.secondary-button {
 .artist-settings-textarea:focus {
   border-color: var(--primary);
   background: var(--surface-soft);
-  box-shadow:
-    0 0 0 3px
-    rgba(
-      124,
-      92,
-      255,
-      0.14
-    );
+  box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.14);
 }
 
 .artist-settings-textarea::placeholder {
@@ -4339,33 +4030,15 @@ a.secondary-button {
   padding: 1rem;
   border: 1px solid var(--border);
   border-radius: 18px;
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.025
-    );
+  background: rgba(255, 255, 255, 0.025);
   transition:
     border-color 160ms ease,
     background 160ms ease;
 }
 
 .artist-media-card:hover {
-  border-color:
-    rgba(
-      255,
-      255,
-      255,
-      0.13
-    );
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.038
-    );
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.038);
 }
 
 .artist-media-card-header {
@@ -4394,30 +4067,12 @@ a.secondary-button {
   align-self: center;
   border: 1px solid var(--border);
   border-radius: 50%;
-  background:
-    linear-gradient(
-      135deg,
-      rgba(
-        124,
-        92,
-        255,
-        0.24
-      ),
-      rgba(
-        255,
-        255,
-        255,
-        0.05
-      )
-    );
-  box-shadow:
-    0 12px 36px
-    rgba(
-      0,
-      0,
-      0,
-      0.2
-    );
+  background: linear-gradient(
+    135deg,
+    rgba(124, 92, 255, 0.24),
+    rgba(255, 255, 255, 0.05)
+  );
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.2);
 }
 
 .artist-profile-preview img {
@@ -4457,30 +4112,13 @@ a.secondary-button {
   width: 100%;
   min-height: 200px;
   place-items: center;
-  border: 1px dashed
-    rgba(
-      255,
-      255,
-      255,
-      0.14
-    );
+  border: 1px dashed rgba(255, 255, 255, 0.14);
   border-radius: 14px;
-  background:
-    linear-gradient(
-      135deg,
-      rgba(
-        124,
-        92,
-        255,
-        0.05
-      ),
-      rgba(
-        255,
-        255,
-        255,
-        0.02
-      )
-    );
+  background: linear-gradient(
+    135deg,
+    rgba(124, 92, 255, 0.05),
+    rgba(255, 255, 255, 0.02)
+  );
   color: var(--muted);
   text-align: center;
 }
@@ -4533,13 +4171,7 @@ a.secondary-button {
   overflow: hidden;
   padding: 0.45rem 0.6rem;
   border-radius: 8px;
-  background:
-    rgba(
-      124,
-      92,
-      255,
-      0.08
-    );
+  background: rgba(124, 92, 255, 0.08);
   color: var(--primary-light);
   font-size: 0.76rem;
   text-overflow: ellipsis;
@@ -4656,11 +4288,7 @@ a.secondary-button {
       rgba(9, 11, 16, 0.35) 72%,
       rgba(9, 11, 16, 0.28) 100%
     ),
-    linear-gradient(
-      0deg,
-      rgba(9, 11, 16, 0.92) 0%,
-      rgba(9, 11, 16, 0.08) 65%
-    );
+    linear-gradient(0deg, rgba(9, 11, 16, 0.92) 0%, rgba(9, 11, 16, 0.08) 65%);
 }
 
 .artist-hero-content {
@@ -4687,14 +4315,8 @@ a.secondary-button {
   overflow: hidden;
   border: 4px solid rgba(255, 255, 255, 0.18);
   border-radius: 50%;
-  background:
-    linear-gradient(
-      135deg,
-      var(--primary),
-      var(--primary-light)
-    );
-  box-shadow:
-    0 18px 50px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(135deg, var(--primary), var(--primary-light));
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
   color: white;
   font-size: 56px;
   font-weight: 800;
@@ -4722,11 +4344,7 @@ a.secondary-button {
   max-width: 850px;
   margin: 0;
   color: white;
-  font-size: clamp(
-    42px,
-    7vw,
-    84px
-  );
+  font-size: clamp(42px, 7vw, 84px);
   font-weight: 850;
   line-height: 0.95;
   letter-spacing: -0.045em;
@@ -4798,21 +4416,16 @@ a.secondary-button {
 }
 
 .artist-hero-secondary-button {
-  border:
-    1px solid
-    rgba(255, 255, 255, 0.28);
-  background:
-    rgba(9, 11, 16, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(9, 11, 16, 0.42);
   color: white;
   backdrop-filter: blur(14px);
 }
 
 .artist-hero-secondary-button:hover {
   transform: translateY(-2px);
-  border-color:
-    rgba(255, 255, 255, 0.5);
-  background:
-    rgba(9, 11, 16, 0.62);
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(9, 11, 16, 0.62);
 }
 
 .artist-share-message {
@@ -4845,11 +4458,7 @@ a.secondary-button {
   }
 
   .artist-hero-details h1 {
-    font-size: clamp(
-      38px,
-      9vw,
-      62px
-    );
+    font-size: clamp(38px, 9vw, 62px);
   }
 }
 
@@ -4861,13 +4470,12 @@ a.secondary-button {
   }
 
   .artist-hero-shade {
-    background:
-      linear-gradient(
-        0deg,
-        rgba(9, 11, 16, 0.97) 0%,
-        rgba(9, 11, 16, 0.78) 48%,
-        rgba(9, 11, 16, 0.22) 100%
-      );
+    background: linear-gradient(
+      0deg,
+      rgba(9, 11, 16, 0.97) 0%,
+      rgba(9, 11, 16, 0.78) 48%,
+      rgba(9, 11, 16, 0.22) 100%
+    );
   }
 
   .artist-hero-content {
@@ -4895,11 +4503,7 @@ a.secondary-button {
   }
 
   .artist-hero-details h1 {
-    font-size: clamp(
-      38px,
-      13vw,
-      56px
-    );
+    font-size: clamp(38px, 13vw, 56px);
   }
 
   .artist-hero-bio {
@@ -4976,11 +4580,7 @@ a.secondary-button {
       rgba(9, 11, 16, 0.35) 72%,
       rgba(9, 11, 16, 0.18) 100%
     ),
-    linear-gradient(
-      0deg,
-      rgba(9, 11, 16, 0.94) 0%,
-      rgba(9, 11, 16, 0.08) 68%
-    );
+    linear-gradient(0deg, rgba(9, 11, 16, 0.94) 0%, rgba(9, 11, 16, 0.08) 68%);
 }
 
 .home-video-hero-content {
@@ -5008,14 +4608,8 @@ a.secondary-button {
   overflow: hidden;
   border: 3px solid rgba(255, 255, 255, 0.22);
   border-radius: 50%;
-  background:
-    linear-gradient(
-      135deg,
-      var(--primary),
-      var(--primary-light)
-    );
-  box-shadow:
-    0 18px 50px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(135deg, var(--primary), var(--primary-light));
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
   color: white;
   font-size: 46px;
   font-weight: 800;
@@ -5040,11 +4634,7 @@ a.secondary-button {
   max-width: 760px;
   margin: 0;
   color: white;
-  font-size: clamp(
-    44px,
-    7vw,
-    82px
-  );
+  font-size: clamp(44px, 7vw, 82px);
   font-weight: 850;
   line-height: 0.96;
   letter-spacing: -0.045em;
@@ -5102,21 +4692,16 @@ a.secondary-button {
 }
 
 .home-video-hero-secondary {
-  border:
-    1px solid
-    rgba(255, 255, 255, 0.26);
-  background:
-    rgba(9, 11, 16, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: rgba(9, 11, 16, 0.42);
   color: white;
   backdrop-filter: blur(14px);
 }
 
 .home-video-hero-secondary:hover {
   transform: translateY(-2px);
-  border-color:
-    rgba(255, 255, 255, 0.48);
-  background:
-    rgba(9, 11, 16, 0.62);
+  border-color: rgba(255, 255, 255, 0.48);
+  background: rgba(9, 11, 16, 0.62);
 }
 
 .home-video-hero-navigation {
@@ -5132,12 +4717,9 @@ a.secondary-button {
   height: 42px;
   align-items: center;
   justify-content: center;
-  border:
-    1px solid
-    rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 50%;
-  background:
-    rgba(9, 11, 16, 0.45);
+  background: rgba(9, 11, 16, 0.45);
   color: white;
   font: inherit;
   font-size: 26px;
@@ -5146,10 +4728,8 @@ a.secondary-button {
 }
 
 .home-video-nav-button:hover {
-  border-color:
-    rgba(255, 255, 255, 0.5);
-  background:
-    rgba(9, 11, 16, 0.68);
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(9, 11, 16, 0.68);
 }
 
 .home-video-hero-dots {
@@ -5165,8 +4745,7 @@ a.secondary-button {
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background:
-    rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.32);
   cursor: pointer;
   transition:
     width 160ms ease,
@@ -5197,11 +4776,7 @@ a.secondary-button {
   }
 
   .home-video-hero-copy h1 {
-    font-size: clamp(
-      42px,
-      9vw,
-      64px
-    );
+    font-size: clamp(42px, 9vw, 64px);
   }
 }
 
@@ -5213,13 +4788,12 @@ a.secondary-button {
   }
 
   .home-video-hero-overlay {
-    background:
-      linear-gradient(
-        0deg,
-        rgba(9, 11, 16, 0.98) 0%,
-        rgba(9, 11, 16, 0.78) 52%,
-        rgba(9, 11, 16, 0.2) 100%
-      );
+    background: linear-gradient(
+      0deg,
+      rgba(9, 11, 16, 0.98) 0%,
+      rgba(9, 11, 16, 0.78) 52%,
+      rgba(9, 11, 16, 0.2) 100%
+    );
   }
 
   .home-video-hero-content {
@@ -5245,11 +4819,7 @@ a.secondary-button {
   }
 
   .home-video-hero-copy h1 {
-    font-size: clamp(
-      40px,
-      13vw,
-      56px
-    );
+    font-size: clamp(40px, 13vw, 56px);
   }
 
   .home-video-hero-bio {
@@ -5282,8 +4852,6 @@ a.secondary-button {
   }
 }
 
-
-
 /* =========================================================
    SYNCHRONIZED LYRICS
    ========================================================= */
@@ -5301,15 +4869,9 @@ a.secondary-button {
   left: 18px;
   bottom: 112px;
 
-  width: min(
-    460px,
-    calc(100vw - 36px)
-  );
+  width: min(460px, calc(100vw - 36px));
 
-  max-height: min(
-    620px,
-    calc(100vh - 220px)
-  );
+  max-height: min(620px, calc(100vh - 220px));
 
   display: flex;
   flex-direction: column;
@@ -5319,22 +4881,9 @@ a.secondary-button {
   border: 1px solid var(--border);
   border-radius: 22px;
 
-  background:
-    rgba(
-      13,
-      15,
-      22,
-      0.985
-    );
+  background: rgba(13, 15, 22, 0.985);
 
-  box-shadow:
-    0 24px 70px
-    rgba(
-      0,
-      0,
-      0,
-      0.55
-    );
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
 
   backdrop-filter: blur(24px);
 
@@ -5349,14 +4898,7 @@ a.secondary-button {
 
   padding: 20px 20px 16px;
 
-  border-bottom:
-    1px solid
-    rgba(
-      255,
-      255,
-      255,
-      0.07
-    );
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .lyrics-panel-header > div {
@@ -5417,13 +4959,7 @@ a.secondary-button {
   border: 0;
   border-radius: 10px;
 
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.05
-    );
+  background: rgba(255, 255, 255, 0.05);
 
   color: var(--muted);
 
@@ -5439,13 +4975,7 @@ a.secondary-button {
 }
 
 .lyrics-close-button:hover {
-  background:
-    rgba(
-      255,
-      255,
-      255,
-      0.1
-    );
+  background: rgba(255, 255, 255, 0.1);
 
   color: white;
 }
@@ -5467,29 +4997,19 @@ a.secondary-button {
   flex-direction: column;
   gap: 2px;
 
-  padding:
-    100px
-    20px;
+  padding: 100px 20px;
 }
 
 .synced-lyric-line {
   width: 100%;
 
-  padding:
-    10px
-    4px;
+  padding: 10px 4px;
 
   border: 0;
 
   background: transparent;
 
-  color:
-    rgba(
-      255,
-      255,
-      255,
-      0.34
-    );
+  color: rgba(255, 255, 255, 0.34);
 
   font: inherit;
   font-size: 15px;
@@ -5507,23 +5027,11 @@ a.secondary-button {
 }
 
 .synced-lyric-line:hover {
-  color:
-    rgba(
-      255,
-      255,
-      255,
-      0.76
-    );
+  color: rgba(255, 255, 255, 0.76);
 }
 
 .synced-lyric-line.is-past {
-  color:
-    rgba(
-      255,
-      255,
-      255,
-      0.46
-    );
+  color: rgba(255, 255, 255, 0.46);
 }
 
 .synced-lyric-line.is-active {
@@ -5531,12 +5039,11 @@ a.secondary-button {
 
   opacity: 1;
 
-  transform:
-    translateX(4px);
+  transform: translateX(4px);
 }
 
 .synced-lyric-line.is-active::before {
-  content: '';
+  content: "";
 
   display: inline-block;
 
@@ -5548,29 +5055,15 @@ a.secondary-button {
 
   border-radius: 50%;
 
-  background:
-    var(--primary-light);
+  background: var(--primary-light);
 
-  box-shadow:
-    0 0 12px
-    rgba(
-      124,
-      92,
-      255,
-      0.75
-    );
+  box-shadow: 0 0 12px rgba(124, 92, 255, 0.75);
 }
 
 .plain-lyrics {
   padding: 28px 24px 40px;
 
-  color:
-    rgba(
-      255,
-      255,
-      255,
-      0.86
-    );
+  color: rgba(255, 255, 255, 0.86);
 
   font-size: 18px;
   font-weight: 600;
@@ -5621,14 +5114,9 @@ a.secondary-button {
 
   border-radius: 50%;
 
-  background:
-    var(--primary-light);
+  background: var(--primary-light);
 
-  animation:
-    lyrics-loading-pulse
-    1s
-    ease-in-out
-    infinite;
+  animation: lyrics-loading-pulse 1s ease-in-out infinite;
 }
 
 @keyframes lyrics-loading-pulse {
@@ -5645,18 +5133,9 @@ a.secondary-button {
 }
 
 .lyrics-panel-footer {
-  padding:
-    11px
-    20px;
+  padding: 11px 20px;
 
-  border-top:
-    1px solid
-    rgba(
-      255,
-      255,
-      255,
-      0.06
-    );
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 
   color: var(--muted);
 
@@ -5668,10 +5147,7 @@ a.secondary-button {
   .lyrics-panel {
     left: 12px;
 
-    width: min(
-      420px,
-      calc(100vw - 24px)
-    );
+    width: min(420px, calc(100vw - 24px));
   }
 }
 
@@ -5683,17 +5159,11 @@ a.secondary-button {
 
     width: auto;
 
-    max-height:
-      min(
-        480px,
-        calc(100vh - 260px)
-      );
+    max-height: min(480px, calc(100vh - 260px));
   }
 
   .synced-lyrics {
-    padding:
-      70px
-      18px;
+    padding: 70px 18px;
   }
 
   .synced-lyric-line {
@@ -5721,32 +5191,22 @@ a.secondary-button {
   }
 
   .lyrics-panel-header {
-    padding:
-      16px
-      16px
-      13px;
+    padding: 16px 16px 13px;
   }
 
   .synced-lyrics {
-    padding:
-      60px
-      16px;
+    padding: 60px 16px;
   }
 
   .synced-lyric-line {
-    padding:
-      9px
-      2px;
+    padding: 9px 2px;
 
     font-size: 15px;
     line-height: 1.4;
   }
 
   .plain-lyrics {
-    padding:
-      22px
-      18px
-      32px;
+    padding: 22px 18px 32px;
 
     font-size: 16px;
   }
@@ -5755,7 +5215,6 @@ a.secondary-button {
     display: none;
   }
 }
-
 
 /* =========================================================
    ARTIST LYRICS MANAGEMENT
@@ -5824,9 +5283,7 @@ a.secondary-button {
 
   background: #0d0f16;
 
-  box-shadow:
-    0 30px 100px
-    rgba(0, 0, 0, 0.62);
+  box-shadow: 0 30px 100px rgba(0, 0, 0, 0.62);
 }
 
 .lyrics-editor-header {
@@ -5969,9 +5426,7 @@ a.secondary-button {
 .lyrics-editor-textarea:focus {
   border-color: var(--primary);
 
-  box-shadow:
-    0 0 0 3px
-    rgba(124, 92, 255, 0.12);
+  box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.12);
 }
 
 .lyrics-editor-textarea:disabled {
@@ -6331,10 +5786,7 @@ a.secondary-button {
   }
 
   .lyrics-editor-message {
-    margin:
-      14px
-      16px
-      0;
+    margin: 14px 16px 0;
   }
 }
 
@@ -6622,9 +6074,7 @@ a.secondary-button {
 }
 
 .lyrics-segment-card.is-current {
-  box-shadow:
-    inset 0 -3px 0
-    rgba(124, 92, 255, 0.9);
+  box-shadow: inset 0 -3px 0 rgba(124, 92, 255, 0.9);
 }
 
 .lyrics-selected-segment {
@@ -6825,8 +6275,7 @@ a.secondary-button {
 @media (max-width: 520px) {
   .lyrics-transport-controls {
     display: grid;
-    grid-template-columns:
-      repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .lyrics-transport-controls button {
@@ -6904,11 +6353,7 @@ a.secondary-button {
 
 .podcast-grid {
   display: grid;
-  grid-template-columns:
-    repeat(
-      auto-fill,
-      minmax(190px, 1fr)
-    );
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 1.25rem;
 }
 
@@ -6936,8 +6381,7 @@ a.secondary-button {
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 18px;
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .podcast-card-artwork img,
@@ -6956,8 +6400,7 @@ a.secondary-button {
   min-height: 160px;
   place-items: center;
   font-size: 3rem;
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .podcast-card-body {
@@ -7003,8 +6446,7 @@ a.secondary-button {
   justify-content: center;
   padding: 0 0.25rem;
   border-radius: 4px;
-  background:
-    rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.14);
   color: inherit;
   font-size: 0.7rem;
   font-weight: 800;
@@ -7025,8 +6467,7 @@ a.secondary-button {
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 22px;
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .podcast-page-info {
@@ -7034,15 +6475,8 @@ a.secondary-button {
 }
 
 .podcast-page-info h2 {
-  margin:
-    0.25rem 0
-    0.75rem;
-  font-size:
-    clamp(
-      2rem,
-      5vw,
-      4.5rem
-    );
+  margin: 0.25rem 0 0.75rem;
+  font-size: clamp(2rem, 5vw, 4.5rem);
   line-height: 1;
 }
 
@@ -7077,8 +6511,7 @@ a.secondary-button {
 
 .podcast-episode-card {
   display: grid;
-  grid-template-columns:
-    88px minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: 1rem;
   padding: 1rem;
   border: 1px solid var(--border);
@@ -7093,8 +6526,7 @@ a.secondary-button {
   display: grid;
   place-items: center;
   border-radius: 14px;
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
   font-size: 1.8rem;
 }
 
@@ -7154,11 +6586,7 @@ a.secondary-button {
   }
 
   .podcast-grid {
-    grid-template-columns:
-      repeat(
-        2,
-        minmax(0, 1fr)
-      );
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .podcast-episode-heading {
@@ -7172,8 +6600,7 @@ a.secondary-button {
   }
 
   .podcast-episode-card {
-    grid-template-columns:
-      64px minmax(0, 1fr);
+    grid-template-columns: 64px minmax(0, 1fr);
     gap: 0.8rem;
     padding: 0.8rem;
   }
@@ -7183,7 +6610,6 @@ a.secondary-button {
     height: 64px;
   }
 }
-
 
 /* =========================================================
    PODCAST HISTORY & CONTINUE LISTENING (Phase 4.1)
@@ -7211,8 +6637,7 @@ a.secondary-button {
 
 .podcast-continue-card {
   display: grid;
-  grid-template-columns:
-    110px minmax(0, 1fr);
+  grid-template-columns: 110px minmax(0, 1fr);
   gap: 1rem;
   padding: 1rem;
   border: 1px solid var(--border);
@@ -7272,23 +6697,20 @@ a.secondary-button {
   height: 8px;
   overflow: hidden;
   border-radius: 999px;
-  background:
-    rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .podcast-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background:
-    var(--primary, #7c5cff);
+  background: var(--primary, #7c5cff);
 }
 
 .podcast-progress-time {
   flex-shrink: 0;
   color: var(--muted);
   font-size: 0.85rem;
-  font-variant-numeric:
-    tabular-nums;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -7309,8 +6731,7 @@ a.secondary-button {
 
 .podcast-history-card {
   display: grid;
-  grid-template-columns:
-    64px minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
   gap: 1rem;
   align-items: center;
   padding: 0.9rem 1rem;
@@ -7326,8 +6747,7 @@ a.secondary-button {
   display: grid;
   place-items: center;
   border-radius: 12px;
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .podcast-history-body h4 {
@@ -7356,8 +6776,7 @@ a.secondary-button {
 .podcast-history-badge {
   padding: 0.3rem 0.6rem;
   border-radius: 999px;
-  background:
-    rgba(90, 190, 120, 0.14);
+  background: rgba(90, 190, 120, 0.14);
   color: #7fd69b;
   font-size: 0.75rem;
   font-weight: 700;
@@ -7365,15 +6784,13 @@ a.secondary-button {
 }
 
 .podcast-history-badge-progress {
-  background:
-    rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--muted);
 }
 
 @media (max-width: 760px) {
   .podcast-continue-card {
-    grid-template-columns:
-      80px minmax(0, 1fr);
+    grid-template-columns: 80px minmax(0, 1fr);
     gap: 0.8rem;
   }
 
@@ -7390,8 +6807,7 @@ a.secondary-button {
 
 @media (max-width: 520px) {
   .podcast-history-card {
-    grid-template-columns:
-      56px minmax(0, 1fr);
+    grid-template-columns: 56px minmax(0, 1fr);
     gap: 0.8rem;
   }
 
@@ -7413,7 +6829,6 @@ a.secondary-button {
     flex-wrap: wrap;
   }
 }
-
 
 /* =========================================================
    PODCAST CREATOR / OWNER UI
@@ -7440,18 +6855,15 @@ a.secondary-button {
 
 .podcast-owner-grid {
   display: grid;
-  grid-template-columns:
-    repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 20px;
 }
 
 .podcast-owner-card {
   overflow: hidden;
-  border: 1px solid
-    rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 18px;
-  background:
-    rgba(255, 255, 255, 0.035);
+  background: rgba(255, 255, 255, 0.035);
 }
 
 .podcast-owner-artwork {
@@ -7460,8 +6872,7 @@ a.secondary-button {
   aspect-ratio: 16 / 9;
   place-items: center;
   overflow: hidden;
-  background:
-    rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.05);
   font-size: 40px;
 }
 
@@ -7493,8 +6904,7 @@ a.secondary-button {
   align-items: center;
   min-height: 24px;
   padding: 3px 9px;
-  border: 1px solid
-    rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
@@ -7502,13 +6912,11 @@ a.secondary-button {
 }
 
 .podcast-status-published {
-  background:
-    rgba(65, 180, 120, 0.12);
+  background: rgba(65, 180, 120, 0.12);
 }
 
 .podcast-status-draft {
-  background:
-    rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .podcast-status-archived {
@@ -7522,8 +6930,7 @@ a.secondary-button {
   place-items: center;
   flex: 0 0 auto;
   border-radius: 5px;
-  background:
-    rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.12);
   font-size: 12px;
   font-weight: 800;
 }
@@ -7586,8 +6993,7 @@ a.secondary-button {
   overflow: hidden;
   flex: 0 0 auto;
   border-radius: 16px;
-  background:
-    rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.05);
   font-size: 42px;
 }
 
@@ -7603,8 +7009,7 @@ a.secondary-button {
   justify-content: center;
   min-height: 40px;
   padding: 9px 14px;
-  border: 1px solid
-    rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
   cursor: pointer;
   font-size: 13px;
@@ -7612,8 +7017,7 @@ a.secondary-button {
 }
 
 .podcast-file-button:hover {
-  background:
-    rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .podcast-file-button input {
@@ -7627,15 +7031,12 @@ a.secondary-button {
 
 .podcast-episode-manager-card {
   display: grid;
-  grid-template-columns:
-    150px minmax(0, 1fr);
+  grid-template-columns: 150px minmax(0, 1fr);
   gap: 20px;
   padding: 18px;
-  border: 1px solid
-    rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 18px;
-  background:
-    rgba(255, 255, 255, 0.035);
+  background: rgba(255, 255, 255, 0.035);
 }
 
 .podcast-episode-manager-artwork {
@@ -7645,8 +7046,7 @@ a.secondary-button {
   place-items: center;
   overflow: hidden;
   border-radius: 14px;
-  background:
-    rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.05);
   font-size: 34px;
 }
 
@@ -7702,7 +7102,6 @@ a.secondary-button {
   }
 }
 
-
 /* =========================================================
    LIVE PODCASTS (Phase 4.2)
    ========================================================= */
@@ -7751,10 +7150,7 @@ a.secondary-button {
 
 .podcast-live-grid {
   display: grid;
-  grid-template-columns: repeat(
-    auto-fill,
-    minmax(220px, 1fr)
-  );
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 16px;
 }
 
@@ -8498,8 +7894,7 @@ a.secondary-button {
 
 .creator-stat-grid {
   display: grid;
-  grid-template-columns:
-    repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 1rem;
 }
 
@@ -8532,8 +7927,7 @@ a.secondary-button {
 
 .creator-overview-grid {
   display: grid;
-  grid-template-columns:
-    repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
   margin-top: 1rem;
 }
@@ -8652,8 +8046,7 @@ a.secondary-button {
 
 .creator-stat-grid {
   display: grid;
-  grid-template-columns:
-    repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 1rem;
 }
 
@@ -8686,8 +8079,7 @@ a.secondary-button {
 
 .creator-overview-grid {
   display: grid;
-  grid-template-columns:
-    repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
   margin-top: 1rem;
 }
@@ -8753,8 +8145,7 @@ a.secondary-button {
 
 .creator-chart-row {
   display: grid;
-  grid-template-columns:
-    70px minmax(0, 1fr) 40px;
+  grid-template-columns: 70px minmax(0, 1fr) 40px;
   align-items: center;
   gap: 0.75rem;
 }
@@ -8773,8 +8164,7 @@ a.secondary-button {
   height: 0.65rem;
   overflow: hidden;
   border-radius: 999px;
-  background:
-    rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .creator-chart-bar {
@@ -8793,8 +8183,7 @@ a.secondary-button {
 .creator-ranking-row {
   width: 100%;
   display: grid;
-  grid-template-columns:
-    34px minmax(0, 1fr) auto;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem;
   border: 0;
@@ -8811,8 +8200,7 @@ button.creator-ranking-row {
 
 button.creator-ranking-row:hover,
 .creator-ranking-row-active {
-  background:
-    rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .creator-ranking-number {
@@ -8849,16 +8237,14 @@ button.creator-ranking-row:hover,
 
 .creator-mini-stat-grid {
   display: grid;
-  grid-template-columns:
-    repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.75rem;
 }
 
 .creator-mini-stat-grid > div {
   padding: 0.9rem;
   border-radius: 0.8rem;
-  background:
-    rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .creator-mini-stat-grid span {
@@ -8884,9 +8270,7 @@ button.creator-ranking-row:hover,
   justify-content: space-between;
   gap: 1rem;
   padding: 0.75rem 0;
-  border-top:
-    1px solid
-    rgba(255, 255, 255, 0.06);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .creator-comparison-label,
@@ -8924,8 +8308,7 @@ button.creator-ranking-row:hover,
   }
 
   .creator-mini-stat-grid {
-    grid-template-columns:
-      repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -8939,8 +8322,7 @@ button.creator-ranking-row:hover,
   }
 
   .creator-ranking-row {
-    grid-template-columns:
-      28px minmax(0, 1fr);
+    grid-template-columns: 28px minmax(0, 1fr);
   }
 
   .creator-ranking-value {
@@ -8948,8 +8330,7 @@ button.creator-ranking-row:hover,
   }
 
   .creator-chart-row {
-    grid-template-columns:
-      58px minmax(0, 1fr) 30px;
+    grid-template-columns: 58px minmax(0, 1fr) 30px;
     gap: 0.5rem;
   }
 }
@@ -8974,14 +8355,12 @@ button.creator-ranking-row:hover,
   overflow: visible;
 }
 
-.creator-line-chart
-  .recharts-legend-item-text {
+.creator-line-chart .recharts-legend-item-text {
   color: inherit !important;
   font-size: 0.78rem;
 }
 
-.creator-line-chart
-  .recharts-default-tooltip {
+.creator-line-chart .recharts-default-tooltip {
   color: #ffffff;
 }
 
@@ -9278,7 +8657,6 @@ button.creator-ranking-row:hover,
   }
 }
 
-
 /* =========================
    Admin catalog
    ========================= */
@@ -9298,11 +8676,9 @@ button.creator-ranking-row:hover,
 
 .admin-catalog-panel,
 .admin-catalog-created {
-  border: 1px solid
-    rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 20px;
-  background:
-    rgba(255, 255, 255, 0.035);
+  background: rgba(255, 255, 255, 0.035);
   padding: 24px;
 }
 
@@ -9345,30 +8721,25 @@ button.creator-ranking-row:hover,
 .admin-catalog-artist {
   width: 100%;
   display: grid;
-  grid-template-columns:
-    44px 1fr auto;
+  grid-template-columns: 44px 1fr auto;
   gap: 12px;
   align-items: center;
   text-align: left;
-  border: 1px solid
-    rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 14px;
   padding: 11px;
-  background:
-    rgba(255, 255, 255, 0.025);
+  background: rgba(255, 255, 255, 0.025);
   color: inherit;
   cursor: pointer;
 }
 
 .admin-catalog-artist:hover {
-  border-color:
-    rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 .admin-catalog-artist.selected {
   border-color: currentColor;
-  background:
-    rgba(255, 255, 255, 0.075);
+  background: rgba(255, 255, 255, 0.075);
 }
 
 .admin-catalog-avatar {
@@ -9378,8 +8749,7 @@ button.creator-ranking-row:hover,
   overflow: hidden;
   display: grid;
   place-items: center;
-  background:
-    rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.1);
   font-weight: 800;
 }
 
@@ -9410,8 +8780,7 @@ button.creator-ranking-row:hover,
   padding: 14px 16px;
   margin-bottom: 20px;
   border-radius: 14px;
-  background:
-    rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .admin-catalog-owner span,
@@ -9476,8 +8845,7 @@ button.creator-ranking-row:hover,
 .admin-catalog-created-meta > * {
   border-radius: 999px;
   padding: 7px 11px;
-  background:
-    rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 @media (max-width: 900px) {
@@ -9488,5 +8856,471 @@ button.creator-ranking-row:hover,
   .admin-catalog-created {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+/* =========================================================
+   MUSIC UI DENSITY SYSTEM
+   Compact production interface
+   ========================================================= */
+
+:root {
+  --ui-font-xs: 10px;
+  --ui-font-sm: 11px;
+  --ui-font-md: 12px;
+  --ui-font-body: 13px;
+  --ui-font-card: 14px;
+  --ui-font-section: 20px;
+  --ui-font-page: 26px;
+
+  --ui-control-height: 36px;
+  --ui-radius-sm: 8px;
+  --ui-radius-md: 12px;
+  --ui-radius-lg: 16px;
+
+  --ui-space-xs: 4px;
+  --ui-space-sm: 8px;
+  --ui-space-md: 12px;
+  --ui-space-lg: 18px;
+  --ui-space-xl: 24px;
+}
+
+/* ---------------------------------------------------------
+   Base typography
+   --------------------------------------------------------- */
+
+body {
+  font-size: var(--ui-font-body);
+  line-height: 1.45;
+}
+
+button,
+input,
+select,
+textarea {
+  font-size: var(--ui-font-md);
+}
+
+small {
+  font-size: var(--ui-font-xs);
+}
+
+label {
+  font-size: var(--ui-font-sm);
+}
+
+/* ---------------------------------------------------------
+   Standard page hierarchy
+
+   Hero/display components are deliberately NOT included.
+   --------------------------------------------------------- */
+
+.page-header h1,
+.page-header h2,
+.admin-page-header h1,
+.admin-page-header h2,
+.creator-page-header h1,
+.creator-page-header h2,
+.search-page-header h2 {
+  font-size: var(--ui-font-page);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.page-header > p,
+.admin-page-header > p,
+.creator-page-header > p {
+  font-size: var(--ui-font-md);
+  line-height: 1.55;
+}
+
+.section-heading h2,
+.section-heading h3 {
+  font-size: var(--ui-font-section);
+  line-height: 1.2;
+}
+
+.eyebrow {
+  font-size: var(--ui-font-xs);
+  letter-spacing: 0.14em;
+}
+
+/* ---------------------------------------------------------
+   Standard controls
+   --------------------------------------------------------- */
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select {
+  min-height: var(--ui-control-height);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-radius-sm);
+  background: #0c0f15;
+  color: var(--text);
+  font-size: var(--ui-font-md);
+}
+
+textarea {
+  line-height: 1.5;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.72;
+}
+
+select {
+  color-scheme: dark;
+}
+
+select option {
+  background: #10131a;
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------
+   Standard buttons
+   --------------------------------------------------------- */
+
+.primary-button,
+.secondary-button,
+.danger-button,
+.admin-action-button,
+button[type="submit"] {
+  min-height: 34px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: var(--ui-font-sm);
+  font-weight: 650;
+  line-height: 1;
+}
+
+/* ---------------------------------------------------------
+   Cards / panels
+   --------------------------------------------------------- */
+
+.form-card,
+.upload-card,
+.playlist-create-card,
+.admin-catalog-panel,
+.admin-catalog-created,
+.admin-catalog-artwork-panel,
+.admin-catalog-track-panel {
+  padding: var(--ui-space-lg);
+  border-radius: var(--ui-radius-lg);
+}
+
+.form-card h2 {
+  font-size: 22px;
+}
+
+.upload-section-heading h3,
+.upload-help h3,
+.playlist-create-card h3,
+.admin-catalog-heading h3 {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.upload-section-heading p,
+.admin-catalog-heading p {
+  font-size: var(--ui-font-sm);
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------
+   Upload interface
+   --------------------------------------------------------- */
+
+.upload-page {
+  gap: var(--ui-space-lg);
+}
+
+.upload-fields {
+  gap: var(--ui-space-md);
+}
+
+.upload-fields label {
+  font-size: var(--ui-font-sm);
+}
+
+.upload-fields input {
+  padding: 8px 10px;
+  font-size: var(--ui-font-md);
+}
+
+.file-drop-content {
+  padding: 18px 14px;
+}
+
+.file-drop-content strong {
+  font-size: var(--ui-font-body);
+}
+
+.file-drop-content span {
+  font-size: var(--ui-font-sm);
+}
+
+.file-drop-content small {
+  font-size: var(--ui-font-xs);
+}
+
+.cover-preview {
+  padding: var(--ui-space-md);
+}
+
+.cover-preview strong {
+  font-size: var(--ui-font-body);
+}
+
+.upload-help {
+  padding: var(--ui-space-lg);
+}
+
+/* ---------------------------------------------------------
+   Super Admin Catalog
+   --------------------------------------------------------- */
+
+.admin-catalog-page {
+  font-size: var(--ui-font-md);
+}
+
+.admin-catalog-grid {
+  gap: var(--ui-space-lg);
+}
+
+.admin-catalog-panel {
+  padding: var(--ui-space-lg);
+}
+
+.admin-catalog-heading {
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.upload-step {
+  width: 28px;
+  height: 28px;
+  font-size: var(--ui-font-xs);
+  border-radius: 8px;
+}
+
+.admin-catalog-heading h3 {
+  margin: 0 0 2px;
+}
+
+.admin-catalog-heading p {
+  margin: 0;
+}
+
+.admin-catalog-artist-list {
+  gap: 6px;
+}
+
+.admin-catalog-artist {
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+
+.admin-catalog-artist strong {
+  font-size: var(--ui-font-md);
+}
+
+.admin-catalog-artist span,
+.admin-catalog-artist small {
+  font-size: var(--ui-font-xs);
+}
+
+.admin-catalog-form {
+  gap: var(--ui-space-md);
+}
+
+.admin-catalog-form label {
+  gap: 5px;
+  font-size: var(--ui-font-xs);
+}
+
+.admin-catalog-description textarea {
+  min-height: 82px;
+}
+
+.admin-catalog-submit {
+  margin-top: 4px;
+}
+
+.admin-catalog-submit span {
+  font-size: var(--ui-font-xs);
+}
+
+.admin-catalog-submit strong {
+  font-size: var(--ui-font-md);
+}
+
+.admin-catalog-created {
+  margin-top: 18px;
+}
+
+.admin-catalog-artwork-panel,
+.admin-catalog-track-panel {
+  margin-top: 18px;
+}
+
+.admin-catalog-artwork-grid {
+  gap: var(--ui-space-lg);
+}
+
+.admin-catalog-artwork-info h4 {
+  font-size: var(--ui-font-card);
+}
+
+.admin-catalog-artwork-info > p {
+  font-size: var(--ui-font-sm);
+}
+
+.admin-catalog-artwork-rules span {
+  padding: 5px 8px;
+  font-size: var(--ui-font-xs);
+}
+
+.catalog-release-context {
+  gap: 7px;
+  margin: 12px 0 16px;
+}
+
+.catalog-release-context > div {
+  padding: 9px 11px;
+}
+
+.catalog-release-context span {
+  font-size: var(--ui-font-xs);
+}
+
+.catalog-release-context strong {
+  font-size: var(--ui-font-md);
+}
+
+.catalog-track-list {
+  margin-bottom: 16px;
+}
+
+.catalog-track-list-header,
+.catalog-track-row {
+  padding: 9px 11px;
+}
+
+.catalog-track-row strong {
+  font-size: var(--ui-font-md);
+}
+
+.catalog-track-row small,
+.catalog-track-complete {
+  font-size: var(--ui-font-xs);
+}
+
+.catalog-track-position {
+  width: 26px;
+  height: 26px;
+  font-size: var(--ui-font-xs);
+}
+
+.catalog-track-form {
+  gap: var(--ui-space-md);
+}
+
+.catalog-track-fields {
+  gap: 8px;
+}
+
+.catalog-track-fields label {
+  gap: 5px;
+  font-size: var(--ui-font-xs);
+}
+
+.catalog-audio-drop {
+  padding: 12px;
+}
+
+.catalog-audio-drop strong {
+  font-size: var(--ui-font-md);
+}
+
+.catalog-audio-drop span,
+.catalog-track-actions p {
+  font-size: var(--ui-font-xs);
+}
+
+/* ---------------------------------------------------------
+   Admin / creator navigation
+   --------------------------------------------------------- */
+
+.admin-nav,
+.creator-nav {
+  font-size: var(--ui-font-sm);
+}
+
+.admin-nav a,
+.creator-nav a {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+/* ---------------------------------------------------------
+   Compact metadata
+   --------------------------------------------------------- */
+
+.music-card h4,
+.release-card-body h4 {
+  font-size: var(--ui-font-body);
+}
+
+.music-card p,
+.release-card-body p {
+  font-size: var(--ui-font-sm);
+}
+
+.music-card small,
+.release-card-body small {
+  font-size: var(--ui-font-xs);
+}
+
+/* ---------------------------------------------------------
+   Keep genuine display typography prominent.
+
+   These are intentional exceptions to the compact UI.
+   --------------------------------------------------------- */
+
+.hero-copy h3 {
+  font-size: clamp(36px, 5vw, 64px);
+}
+
+.release-page-info h2 {
+  font-size: clamp(32px, 5vw, 64px);
+}
+
+/* ---------------------------------------------------------
+   Responsive density
+   --------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  :root {
+    --ui-font-page: 22px;
+    --ui-font-section: 18px;
+  }
+
+  .form-card,
+  .upload-card,
+  .playlist-create-card,
+  .admin-catalog-panel,
+  .admin-catalog-created,
+  .admin-catalog-artwork-panel,
+  .admin-catalog-track-panel {
+    padding: 14px;
   }
 }

@@ -118,18 +118,12 @@ function AdminCatalogPage() {
     setIsSubmitting(true);
 
     try {
-      let normalizedReleaseDate: string | null = null;
-
-      if (releaseDate) {
-        normalizedReleaseDate = new Date(releaseDate).toISOString();
-      }
-
       const release = await createAdminCatalogRelease(token, {
         artist_id: selectedArtist.id,
         title: title.trim(),
         release_type: releaseType,
         description: description.trim(),
-        release_date: normalizedReleaseDate,
+        release_date: releaseDate || null,
       });
 
       setCreatedRelease(release);
@@ -287,7 +281,7 @@ function AdminCatalogPage() {
             <label>
               Release date
               <input
-                type="datetime-local"
+                type="date"
                 value={releaseDate}
                 onChange={(event) => setReleaseDate(event.target.value)}
                 disabled={isSubmitting}

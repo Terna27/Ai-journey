@@ -1806,6 +1806,25 @@ export async function createAdminCatalogRelease(
   });
 }
 
+export async function uploadAdminCatalogArtwork(
+  token: string,
+  releaseID: number,
+  artwork: File,
+): Promise<AdminCatalogRelease> {
+  const form = new FormData();
+
+  form.append("artwork", artwork);
+
+  return request<AdminCatalogRelease>(
+    `/admin/catalog/releases/${releaseID}/artwork`,
+    {
+      method: "PUT",
+      headers: authHeaders(token),
+      body: form,
+    },
+  );
+}
+
 // =========================
 // REPORTS
 // =========================
