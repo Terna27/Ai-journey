@@ -90,6 +90,12 @@ type CreatorAnalyticsRepo interface {
 		window models.CreatorAnalyticsWindow,
 	) (models.CreatorLiveSummary, error)
 
+	GetCreatorLiveTimeseries(
+		ctx context.Context,
+		userID int,
+		window models.CreatorAnalyticsWindow,
+	) ([]models.CreatorLiveDailyPoint, error)
+
 	ListRecentCreatorLiveSessions(
 		ctx context.Context,
 		userID int,
@@ -778,6 +784,17 @@ func (s *CreatorAnalyticsService) GetLiveAnalytics(
 	summary.Previous.UniqueAnonymousListeners =
 		listenerSummary.Previous.UniqueAnonymousListeners
 
+	timeseries, err :=
+		s.repo.GetCreatorLiveTimeseries(
+			ctx,
+			userID,
+			window,
+		)
+
+	if err != nil {
+		return models.CreatorLiveAnalytics{}, err
+	}
+
 	recentSessions, err :=
 		s.repo.ListRecentCreatorLiveSessions(
 			ctx,
@@ -797,6 +814,7 @@ func (s *CreatorAnalyticsService) GetLiveAnalytics(
 		),
 		LiveNow:           summary.LiveNow,
 		ScheduledUpcoming: summary.ScheduledUpcoming,
+		Timeseries:        timeseries,
 		RecentSessions:    recentSessions,
 	}
 

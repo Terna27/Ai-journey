@@ -48,15 +48,15 @@ func (r *ReleaseRepository) Create(
 			is_published
 		)
 		VALUES (
-			$1,
-			$2,
-			$3,
-			$4,
-			$5,
-			$6,
-			$7,
-			$8
-		)
+                        $1,
+                        $2,
+                        $3,
+                        $4,
+                        $5,
+                        $6,
+                        $7,
+                        FALSE
+                )
 		RETURNING
 			id,
 			artist_id,
@@ -81,7 +81,6 @@ func (r *ReleaseRepository) Create(
 		release.CoverImagePublicID,
 		release.Description,
 		release.ReleaseDate,
-		release.IsPublished,
 	).Scan(
 		&release.ID,
 		&release.ArtistID,
@@ -249,6 +248,11 @@ func (r *ReleaseRepository) GetPublicByID(
 			updated_at
 		FROM releases
 		WHERE id = $1
+			AND is_published = TRUE
+			AND (
+				release_date IS NULL
+				OR release_date <= NOW()
+			)
 			AND NOT is_moderated
 	`
 
@@ -298,6 +302,11 @@ func (r *ReleaseRepository) GetPublicByArtistID(
 			updated_at
 		FROM releases
 		WHERE artist_id = $1
+			AND is_published = TRUE
+			AND (
+				release_date IS NULL
+				OR release_date <= NOW()
+			)
 			AND NOT is_moderated
 		ORDER BY
 			release_date DESC NULLS LAST,
@@ -465,6 +474,17 @@ func (r *ReleaseRepository) GetPublicTracks(
 		FROM music
 		WHERE release_id = $1
 			AND NOT is_moderated
+			AND EXISTS (
+				SELECT 1
+				FROM releases r
+				WHERE r.id = music.release_id
+					AND r.is_published = TRUE
+					AND (
+						r.release_date IS NULL
+						OR r.release_date <= NOW()
+					)
+					AND NOT r.is_moderated
+			)
 		ORDER BY
 			track_number ASC NULLS LAST,
 			id ASC
@@ -532,16 +552,54 @@ func (r *ReleaseRepository) AddTrack(
 	musicID int,
 	trackNumber int,
 ) error {
-	commandTag, err := r.db.Exec(
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	var isPublished bool
+
+	err = tx.QueryRow(
 		ctx,
 		`
-			UPDATE music
-			SET
-				release_id = $1,
-				track_number = $2
-			WHERE id = $3
-			  AND artist_id = $4
-			  AND release_id IS NULL
+		SELECT is_published
+		FROM releases
+		WHERE id = $1
+		  AND artist_id = $2
+		FOR UPDATE
+		`,
+		releaseID,
+		artistID,
+	).Scan(
+		&isPublished,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pgx.ErrNoRows
+		}
+
+		return err
+	}
+
+	if isPublished {
+		return ErrReleasePublishedLocked
+	}
+
+	commandTag, err := tx.Exec(
+		ctx,
+		`
+		UPDATE music
+		SET
+			release_id = $1,
+			track_number = $2
+		WHERE id = $3
+		  AND artist_id = $4
+		  AND release_id IS NULL
 		`,
 		releaseID,
 		trackNumber,
@@ -554,20 +612,24 @@ func (r *ReleaseRepository) AddTrack(
 	}
 
 	if commandTag.RowsAffected() == 1 {
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+
 		return nil
 	}
 
 	var existingArtistID *int
 	var existingReleaseID *int
 
-	err = r.db.QueryRow(
+	err = tx.QueryRow(
 		ctx,
 		`
-			SELECT
-				artist_id,
-				release_id
-			FROM music
-			WHERE id = $1
+		SELECT
+			artist_id,
+			release_id
+		FROM music
+		WHERE id = $1
 		`,
 		musicID,
 	).Scan(
@@ -576,10 +638,7 @@ func (r *ReleaseRepository) AddTrack(
 	)
 
 	if err != nil {
-		if errors.Is(
-			err,
-			pgx.ErrNoRows,
-		) {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return pgx.ErrNoRows
 		}
 
@@ -605,16 +664,54 @@ func (r *ReleaseRepository) RemoveTrack(
 	artistID int,
 	musicID int,
 ) error {
-	commandTag, err := r.db.Exec(
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	var isPublished bool
+
+	err = tx.QueryRow(
 		ctx,
 		`
-			UPDATE music
-			SET
-				release_id = NULL,
-				track_number = NULL
-			WHERE id = $1
-			  AND artist_id = $2
-			  AND release_id = $3
+		SELECT is_published
+		FROM releases
+		WHERE id = $1
+		  AND artist_id = $2
+		FOR UPDATE
+		`,
+		releaseID,
+		artistID,
+	).Scan(
+		&isPublished,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pgx.ErrNoRows
+		}
+
+		return err
+	}
+
+	if isPublished {
+		return ErrReleasePublishedLocked
+	}
+
+	commandTag, err := tx.Exec(
+		ctx,
+		`
+		UPDATE music
+		SET
+			release_id = NULL,
+			track_number = NULL
+		WHERE id = $1
+		  AND artist_id = $2
+		  AND release_id = $3
 		`,
 		musicID,
 		artistID,
@@ -629,6 +726,10 @@ func (r *ReleaseRepository) RemoveTrack(
 		return pgx.ErrNoRows
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -636,7 +737,48 @@ func (r *ReleaseRepository) Update(
 	ctx context.Context,
 	release models.Release,
 ) (models.Release, error) {
-	query := `
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return models.Release{}, err
+	}
+
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	var isPublished bool
+
+	err = tx.QueryRow(
+		ctx,
+		`
+		SELECT is_published
+		FROM releases
+		WHERE id = $1
+		  AND artist_id = $2
+		FOR UPDATE
+		`,
+		release.ID,
+		release.ArtistID,
+	).Scan(
+		&isPublished,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.Release{}, pgx.ErrNoRows
+		}
+
+		return models.Release{}, err
+	}
+
+	if isPublished {
+		return models.Release{},
+			ErrReleasePublishedLocked
+	}
+
+	err = tx.QueryRow(
+		ctx,
+		`
 		UPDATE releases
 		SET
 			title = $1,
@@ -645,10 +787,9 @@ func (r *ReleaseRepository) Update(
 			cover_image_public_id = $4,
 			description = $5,
 			release_date = $6,
-			is_published = $7,
 			updated_at = NOW()
-		WHERE id = $8
-		  AND artist_id = $9
+		WHERE id = $7
+		  AND artist_id = $8
 		RETURNING
 			id,
 			artist_id,
@@ -661,18 +802,13 @@ func (r *ReleaseRepository) Update(
 			is_published,
 			created_at,
 			updated_at
-	`
-
-	err := r.db.QueryRow(
-		ctx,
-		query,
+		`,
 		release.Title,
 		release.ReleaseType,
 		release.CoverImageURL,
 		release.CoverImagePublicID,
 		release.Description,
 		release.ReleaseDate,
-		release.IsPublished,
 		release.ID,
 		release.ArtistID,
 	).Scan(
@@ -693,6 +829,10 @@ func (r *ReleaseRepository) Update(
 		return models.Release{}, err
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return models.Release{}, err
+	}
+
 	return release, nil
 }
 func (r *ReleaseRepository) Delete(
@@ -709,15 +849,12 @@ func (r *ReleaseRepository) Delete(
 		_ = tx.Rollback(ctx)
 	}()
 
-	// Verify that the release exists and belongs to this artist.
-	// FOR UPDATE prevents another transaction from modifying or
-	// deleting the release while this operation is in progress.
-	var releaseID int
+	var isPublished bool
 
 	err = tx.QueryRow(
 		ctx,
 		`
-		SELECT id
+		SELECT is_published
 		FROM releases
 		WHERE id = $1
 		  AND artist_id = $2
@@ -726,7 +863,7 @@ func (r *ReleaseRepository) Delete(
 		id,
 		artistID,
 	).Scan(
-		&releaseID,
+		&isPublished,
 	)
 
 	if err != nil {
@@ -737,10 +874,10 @@ func (r *ReleaseRepository) Delete(
 		return err
 	}
 
-	// Detach every track from the release completely.
-	//
-	// release_id and track_number form one logical association,
-	// so they must both be cleared together.
+	if isPublished {
+		return ErrReleasePublishedLocked
+	}
+
 	_, err = tx.Exec(
 		ctx,
 		`

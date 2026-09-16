@@ -42,6 +42,7 @@ type fakeCreatorAnalyticsRepo struct {
 
 	topEpisodes []models.CreatorEpisodeAnalytics
 
+	liveTimeseries     []models.CreatorLiveDailyPoint
 	recentLiveSessions []models.CreatorLiveSessionSummary
 
 	// ownedTrackIDs / ownedReleaseIDs / ownedEpisodeIDs decide
@@ -223,6 +224,14 @@ func (r *fakeCreatorAnalyticsRepo) GetCreatorLiveListenerSummary(
 	window models.CreatorAnalyticsWindow,
 ) (models.CreatorLiveSummary, error) {
 	return r.listenerSummary, nil
+}
+
+func (r *fakeCreatorAnalyticsRepo) GetCreatorLiveTimeseries(
+	ctx context.Context,
+	userID int,
+	window models.CreatorAnalyticsWindow,
+) ([]models.CreatorLiveDailyPoint, error) {
+	return r.liveTimeseries, nil
 }
 
 func (r *fakeCreatorAnalyticsRepo) ListRecentCreatorLiveSessions(

@@ -1440,6 +1440,156 @@ func (r *CreatorAnalyticsRepository) GetCreatorLiveListenerSummary(
 	return summary, nil
 }
 
+// GetCreatorLiveTimeseries returns daily live activity for the
+// selected analytics window.
+//
+// Broadcast activity is grouped by the time the session happened:
+// started_at when present, otherwise scheduled_start_at.
+//
+// Listener activity is grouped independently by recorded_at.
+// Aggregating sessions and listeners separately before joining the
+// daily results prevents listener rows from multiplying session
+// counts.
+//
+// Listener values are token-authorized entries, not confirmed
+// provider participant joins.
+func (r *CreatorAnalyticsRepository) GetCreatorLiveTimeseries(
+	ctx context.Context,
+	userID int,
+	window models.CreatorAnalyticsWindow,
+) ([]models.CreatorLiveDailyPoint, error) {
+	query := `
+		WITH session_daily AS (
+			SELECT
+				date_trunc(
+					'day',
+					COALESCE(
+						pls.started_at,
+						pls.scheduled_start_at
+					)
+				) AS day,
+				COUNT(*) AS sessions,
+				COUNT(*) FILTER (
+					WHERE pls.status = 'ENDED'
+				) AS ended_sessions
+			FROM podcast_live_sessions pls
+			WHERE pls.host_user_id = $1
+			  AND pls.status <> 'CANCELLED'
+			  AND COALESCE(
+					pls.started_at,
+					pls.scheduled_start_at
+				  ) >= COALESCE(
+					$2::timestamptz,
+					'-infinity'::timestamptz
+				  )
+			GROUP BY day
+		),
+		listener_daily AS (
+			SELECT
+				date_trunc(
+					'day',
+					pl.recorded_at
+				) AS day,
+				COUNT(*) AS listener_entries,
+				COUNT(DISTINCT pl.user_id)
+					+ COUNT(
+						DISTINCT pl.anonymous_identity
+					  ) AS estimated_unique_listeners
+			FROM podcast_live_listeners pl
+			JOIN podcast_live_sessions pls
+			  ON pls.id = pl.live_session_id
+			WHERE pls.host_user_id = $1
+			  AND (
+					pl.user_id IS NULL
+					OR pl.user_id <> pls.host_user_id
+				  )
+			  AND pl.recorded_at >= COALESCE(
+					$2::timestamptz,
+					'-infinity'::timestamptz
+				  )
+			GROUP BY day
+		),
+		days AS (
+			SELECT day
+			FROM session_daily
+
+			UNION
+
+			SELECT day
+			FROM listener_daily
+		)
+		SELECT
+			d.day,
+			COALESCE(
+				s.sessions,
+				0
+			) AS sessions,
+			COALESCE(
+				s.ended_sessions,
+				0
+			) AS ended_sessions,
+			COALESCE(
+				l.listener_entries,
+				0
+			) AS listener_entries,
+			COALESCE(
+				l.estimated_unique_listeners,
+				0
+			) AS estimated_unique_listeners
+		FROM days d
+		LEFT JOIN session_daily s
+		  ON s.day = d.day
+		LEFT JOIN listener_daily l
+		  ON l.day = d.day
+		ORDER BY d.day ASC
+	`
+
+	rows, err := r.DB.Query(
+		ctx,
+		query,
+		userID,
+		window.Since,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	points := make(
+		[]models.CreatorLiveDailyPoint,
+		0,
+	)
+
+	for rows.Next() {
+		var point models.CreatorLiveDailyPoint
+
+		err := rows.Scan(
+			&point.Date,
+			&point.Sessions,
+			&point.EndedSessions,
+			&point.ListenerEntries,
+			&point.EstimatedUniqueListeners,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		points = append(
+			points,
+			point,
+		)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return points, nil
+}
+
 // ListRecentCreatorLiveSessions returns the creator's most
 // recent non-cancelled live sessions with their episode and
 // podcast titles. Provider room identifiers stay server-side.

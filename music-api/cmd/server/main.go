@@ -32,10 +32,55 @@ func main() {
 	}
 
 	// =========================
-	// DATABASE
+	// OPTIONAL PRIVATE OBJECT STORAGE
 	// =========================
 
 	ctx := context.Background()
+
+	privateStorageConfig :=
+		services.S3PrivateObjectStorageConfig{
+			Endpoint: cfg.PrivateObjectStorageEndpoint,
+
+			Region: cfg.PrivateObjectStorageRegion,
+
+			Bucket: cfg.PrivateObjectStorageBucket,
+
+			AccessKeyID: cfg.PrivateObjectStorageAccessKeyID,
+
+			SecretAccessKey: cfg.PrivateObjectStorageSecretAccessKey,
+
+			UsePathStyle: cfg.PrivateObjectStorageUsePathStyle,
+		}
+
+	var privateObjectStorage services.PrivateObjectStorage
+
+	if privateStorageConfig.Configured() {
+		s3Storage, storageErr :=
+			services.NewS3PrivateObjectStorage(
+				ctx,
+				privateStorageConfig,
+			)
+		if storageErr != nil {
+			log.Fatalf(
+				"failed to configure private object storage: %v",
+				storageErr,
+			)
+		}
+
+		privateObjectStorage = s3Storage
+
+		log.Printf(
+			"private object storage configured for bulk catalog staging",
+		)
+	} else {
+		log.Printf(
+			"private object storage is not configured; bulk catalog package staging is unavailable",
+		)
+	}
+
+	// =========================
+	// DATABASE
+	// =========================
 
 	db, err := database.Connect(
 		ctx,
@@ -133,6 +178,11 @@ func main() {
 			db.Pool,
 		)
 
+	adminCatalogRepo :=
+		repository.NewAdminCatalogRepository(
+			db.Pool,
+		)
+
 	creatorAnalyticsRepo :=
 		repository.NewCreatorAnalyticsRepository(
 			db.Pool,
@@ -227,6 +277,11 @@ func main() {
 			adminRepo,
 			userRepo,
 			artistRepo,
+		)
+
+	adminCatalogService :=
+		services.NewAdminCatalogService(
+			adminCatalogRepo,
 		)
 
 	adminModerationService :=
@@ -393,6 +448,23 @@ func main() {
 	adminHandler :=
 		handler.NewAdminHandler(
 			adminUserService,
+		)
+
+	adminCatalogImportExecutor :=
+		services.NewAdminCatalogImportExecutor(
+			adminCatalogRepo,
+			adminCatalogService,
+			cloudinaryService,
+			privateObjectStorage,
+		)
+
+	adminCatalogHandler :=
+		handler.NewAdminCatalogHandler(
+			adminCatalogService,
+			cloudinaryService,
+			adminCatalogImportExecutor,
+			privateObjectStorage,
+			cfg.MaxCatalogPackageBytes,
 		)
 
 	adminModerationHandler :=
@@ -1742,6 +1814,123 @@ func main() {
 				userRepo,
 				http.HandlerFunc(
 					adminModerationHandler.RestoreAdminRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/catalog/artists/{artistID}/media",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.UpdateArtistMedia,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/imports",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.CreateCatalogImport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/imports/{importID}/execute",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.ExecuteCatalogImport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/imports/{importID}/package",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.UploadCatalogImportPackage,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/releases",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.CreateRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PUT /api/v1/admin/catalog/releases/{releaseID}/artwork",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.UpdateReleaseArtwork,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/releases/{releaseID}/tracks",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.CreateTrack,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/catalog/releases/{releaseID}/validation",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.ValidateRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/releases/{releaseID}/publish",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.PublishRelease,
 				),
 			),
 		),

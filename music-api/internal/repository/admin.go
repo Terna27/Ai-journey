@@ -280,6 +280,152 @@ func (r *AdminRepository) CountUsers(
 	return total, nil
 }
 
+// ListArtists returns one page of canonical artist profiles for the
+// super-admin catalog selector. Artist identity always comes from the
+// artists table; callers never provide a free-form artist name.
+//
+// The owning user is joined so the admin UI can avoid accidentally
+// ingesting new catalog content for a suspended account.
+//
+// Content counts are included because they are useful context when
+// multiple artists have similar names.
+func (r *AdminRepository) ListArtists(
+	ctx context.Context,
+	search string,
+	page int,
+	limit int,
+) ([]models.AdminManagedArtist, error) {
+	search = strings.TrimSpace(strings.ToLower(search))
+	offset := (page - 1) * limit
+
+	query := `
+		SELECT
+			a.id,
+			a.user_id,
+			a.name,
+			a.email,
+			a.password_hash,
+			a.bio,
+			a.profile_image_url,
+			a.profile_image_public_id,
+			a.hero_video_url,
+			a.hero_video_public_id,
+			a.hero_video_poster_url,
+			a.hero_video_poster_public_id,
+			a.created_at,
+			a.updated_at,
+			u.email,
+			u.is_suspended,
+			a.is_moderated,
+			a.moderated_at,
+			a.moderation_reason
+		FROM artists a
+		INNER JOIN users u
+			ON u.id = a.user_id
+		WHERE (
+			$1 = ''
+			OR LOWER(a.name) ILIKE '%' || $1 || '%'
+			OR LOWER(a.email) ILIKE '%' || $1 || '%'
+			OR LOWER(u.email) ILIKE '%' || $1 || '%'
+		)
+		ORDER BY a.name ASC, a.id ASC
+		LIMIT $2
+		OFFSET $3
+	`
+
+	rows, err := r.DB.Query(
+		ctx,
+		query,
+		search,
+		limit,
+		offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	artists := []models.AdminManagedArtist{}
+
+	for rows.Next() {
+		var artist models.AdminManagedArtist
+
+		err := rows.Scan(
+			&artist.ID,
+			&artist.UserID,
+			&artist.Name,
+			&artist.Email,
+			&artist.PasswordHash,
+			&artist.Bio,
+			&artist.ProfileImageURL,
+			&artist.ProfileImagePublicID,
+			&artist.HeroVideoURL,
+			&artist.HeroVideoPublicID,
+			&artist.HeroVideoPosterURL,
+			&artist.HeroVideoPosterPublicID,
+			&artist.CreatedAt,
+			&artist.UpdatedAt,
+			&artist.OwnerEmail,
+			&artist.OwnerIsSuspended,
+			&artist.IsModerated,
+			&artist.ModeratedAt,
+			&artist.ModerationReason,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		// Password hashes must never leave the repository through an
+		// administrative response, even though the legacy Artist model
+		// contains the field.
+		artist.PasswordHash = ""
+
+		artists = append(artists, artist)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return artists, nil
+}
+
+// CountArtists counts the canonical artists matching the same search
+// used by ListArtists so pagination totals remain consistent.
+func (r *AdminRepository) CountArtists(
+	ctx context.Context,
+	search string,
+) (int64, error) {
+	search = strings.TrimSpace(strings.ToLower(search))
+
+	query := `
+		SELECT COUNT(*)
+		FROM artists a
+		INNER JOIN users u
+			ON u.id = a.user_id
+		WHERE (
+			$1 = ''
+			OR LOWER(a.name) ILIKE '%' || $1 || '%'
+			OR LOWER(a.email) ILIKE '%' || $1 || '%'
+			OR LOWER(u.email) ILIKE '%' || $1 || '%'
+		)
+	`
+
+	var total int64
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		search,
+	).Scan(&total)
+
+	if err != nil {
+		return 0, err
+	}
+
+	return total, nil
+}
+
 // GetUserContentCounts counts the content owned by one user across
 // the four content types. Music and releases are counted through the
 // user's artist profile; podcasts and episodes through the user

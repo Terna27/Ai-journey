@@ -127,6 +127,48 @@ func (h *AdminHandler) ListUsers(
 	)
 }
 
+// ListArtists returns the canonical artist directory used by the
+// super-admin catalog-management UI.
+//
+// GET /api/v1/admin/artists?search=&page=&limit=
+func (h *AdminHandler) ListArtists(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	query := r.URL.Query()
+
+	page := parsePodcastQueryInt(
+		query.Get("page"),
+		1,
+	)
+
+	limit := parsePodcastQueryInt(
+		query.Get("limit"),
+		20,
+	)
+
+	artists, err := h.Service.ListArtists(
+		r.Context(),
+		query.Get("search"),
+		page,
+		limit,
+	)
+	if err != nil {
+		writeAdminError(
+			w,
+			"ListArtists",
+			err,
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		artists,
+	)
+}
+
 // parseAdminUserPathID extracts the {id} path value shared by the
 // user management endpoints. It writes the error response itself on
 // failure.

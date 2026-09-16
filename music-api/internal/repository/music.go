@@ -145,6 +145,20 @@ func (r *MusicRepository) GetAll(
 		WHERE
 			NOT is_moderated
 			AND (
+				release_id IS NULL
+				OR EXISTS (
+					SELECT 1
+					FROM releases r
+					WHERE r.id = music.release_id
+						AND r.is_published = TRUE
+						AND (
+							r.release_date IS NULL
+							OR r.release_date <= NOW()
+						)
+						AND NOT r.is_moderated
+				)
+			)
+			AND (
 				$1 = ''
 				OR artist_name ILIKE '%' || $1 || '%'
 				OR song_title ILIKE '%' || $1 || '%'
@@ -241,6 +255,20 @@ func (r *MusicRepository) GetPublicByID(
 		FROM music
 		WHERE id = $1
 			AND NOT is_moderated
+			AND (
+				release_id IS NULL
+				OR EXISTS (
+					SELECT 1
+					FROM releases r
+					WHERE r.id = music.release_id
+						AND r.is_published = TRUE
+						AND (
+							r.release_date IS NULL
+							OR r.release_date <= NOW()
+						)
+						AND NOT r.is_moderated
+				)
+			)
 	`
 
 	var music models.Music

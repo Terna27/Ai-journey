@@ -35,6 +35,23 @@ type Config struct {
 
 	MaxJSONBodyBytes   int64
 	MaxUploadBodyBytes int64
+
+	// MaxCatalogPackageBytes is the maximum compressed ZIP request size
+	// accepted by professional bulk catalog ingestion. ZIP preflight applies
+	// separate limits to individual and total uncompressed contents.
+	MaxCatalogPackageBytes int64
+
+	// PrivateObjectStorage* configures optional private S3-compatible object
+	// storage for unreleased bulk catalog packages.
+	//
+	// Leaving these values empty keeps the rest of the application usable;
+	// only bulk package staging is unavailable.
+	PrivateObjectStorageEndpoint        string
+	PrivateObjectStorageRegion          string
+	PrivateObjectStorageBucket          string
+	PrivateObjectStorageAccessKeyID     string
+	PrivateObjectStorageSecretAccessKey string
+	PrivateObjectStorageUsePathStyle    bool
 }
 
 func Load() (*Config, error) {
@@ -115,6 +132,36 @@ func Load() (*Config, error) {
 			"MAX_UPLOAD_BODY_BYTES",
 			50<<20,
 		),
+
+		MaxCatalogPackageBytes: getInt64Env(
+			"MAX_CATALOG_PACKAGE_BYTES",
+			2<<30,
+		),
+
+		PrivateObjectStorageEndpoint: strings.TrimSpace(
+			os.Getenv("PRIVATE_OBJECT_STORAGE_ENDPOINT"),
+		),
+
+		PrivateObjectStorageRegion: strings.TrimSpace(
+			os.Getenv("PRIVATE_OBJECT_STORAGE_REGION"),
+		),
+
+		PrivateObjectStorageBucket: strings.TrimSpace(
+			os.Getenv("PRIVATE_OBJECT_STORAGE_BUCKET"),
+		),
+
+		PrivateObjectStorageAccessKeyID: strings.TrimSpace(
+			os.Getenv("PRIVATE_OBJECT_STORAGE_ACCESS_KEY_ID"),
+		),
+
+		PrivateObjectStorageSecretAccessKey: strings.TrimSpace(
+			os.Getenv("PRIVATE_OBJECT_STORAGE_SECRET_ACCESS_KEY"),
+		),
+
+		PrivateObjectStorageUsePathStyle: getBoolEnv(
+			"PRIVATE_OBJECT_STORAGE_USE_PATH_STYLE",
+			false,
+		),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -126,6 +173,35 @@ func Load() (*Config, error) {
 	if cfg.JWTSecret == "" {
 		return nil, fmt.Errorf(
 			"JWT_SECRET is not set",
+		)
+	}
+
+	privateStorageValues := []string{
+		cfg.PrivateObjectStorageEndpoint,
+		cfg.PrivateObjectStorageRegion,
+		cfg.PrivateObjectStorageBucket,
+		cfg.PrivateObjectStorageAccessKeyID,
+		cfg.PrivateObjectStorageSecretAccessKey,
+	}
+
+	privateStorageConfigured := 0
+
+	for _, value := range privateStorageValues {
+		if strings.TrimSpace(value) != "" {
+			privateStorageConfigured++
+		}
+	}
+
+	if privateStorageConfigured != 0 &&
+		privateStorageConfigured != len(privateStorageValues) {
+		return nil, fmt.Errorf(
+			"private object storage configuration is incomplete: " +
+				"PRIVATE_OBJECT_STORAGE_ENDPOINT, " +
+				"PRIVATE_OBJECT_STORAGE_REGION, " +
+				"PRIVATE_OBJECT_STORAGE_BUCKET, " +
+				"PRIVATE_OBJECT_STORAGE_ACCESS_KEY_ID, and " +
+				"PRIVATE_OBJECT_STORAGE_SECRET_ACCESS_KEY " +
+				"must either all be set or all be unset",
 		)
 	}
 
@@ -227,4 +303,24 @@ func getCSVEnv(
 	}
 
 	return result
+}
+
+func getBoolEnv(
+	key string,
+	fallback bool,
+) bool {
+	value := strings.TrimSpace(
+		os.Getenv(key),
+	)
+
+	if value == "" {
+		return fallback
+	}
+
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return fallback
+	}
+
+	return parsed
 }

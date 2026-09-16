@@ -15,23 +15,33 @@ import (
 // this list is written to audit_log in the SAME transaction as
 // the change itself.
 const (
-	AuditActionUserSuspend    = "user.suspend"
-	AuditActionUserRestore    = "user.restore"
-	AuditActionUserRoleChange = "user.role_change"
-	AuditActionTrackHide      = "moderation.track.hide"
-	AuditActionTrackRestore   = "moderation.track.restore"
-	AuditActionReleaseHide    = "moderation.release.hide"
-	AuditActionReleaseRestore = "moderation.release.restore"
-	AuditActionArtistHide     = "moderation.artist.hide"
-	AuditActionArtistRestore  = "moderation.artist.restore"
-	AuditActionPodcastHide    = "moderation.podcast.hide"
-	AuditActionPodcastRestore = "moderation.podcast.restore"
-	AuditActionEpisodeHide    = "moderation.episode.hide"
-	AuditActionEpisodeRestore = "moderation.episode.restore"
-	AuditActionLiveForceEnd   = "live.force_end"
-	AuditActionReportReview   = "report.review"
-	AuditActionReportResolve  = "report.resolve"
-	AuditActionReportDismiss  = "report.dismiss"
+	AuditActionUserSuspend                 = "user.suspend"
+	AuditActionUserRestore                 = "user.restore"
+	AuditActionUserRoleChange              = "user.role_change"
+	AuditActionTrackHide                   = "moderation.track.hide"
+	AuditActionTrackRestore                = "moderation.track.restore"
+	AuditActionReleaseHide                 = "moderation.release.hide"
+	AuditActionReleaseRestore              = "moderation.release.restore"
+	AuditActionArtistHide                  = "moderation.artist.hide"
+	AuditActionArtistRestore               = "moderation.artist.restore"
+	AuditActionPodcastHide                 = "moderation.podcast.hide"
+	AuditActionPodcastRestore              = "moderation.podcast.restore"
+	AuditActionEpisodeHide                 = "moderation.episode.hide"
+	AuditActionEpisodeRestore              = "moderation.episode.restore"
+	AuditActionLiveForceEnd                = "live.force_end"
+	AuditActionReportReview                = "report.review"
+	AuditActionReportResolve               = "report.resolve"
+	AuditActionReportDismiss               = "report.dismiss"
+	AuditActionCatalogReleaseCreate        = "catalog.release.create"
+	AuditActionCatalogReleaseRollback      = "catalog.release.rollback"
+	AuditActionCatalogReleaseArtworkUpdate = "catalog.release.artwork.update"
+	AuditActionCatalogArtistMediaUpdate    = "CATALOG_ARTIST_MEDIA_UPDATE"
+	AuditActionCatalogTrackCreate          = "catalog.track.create"
+	AuditActionCatalogReleasePublish       = "catalog.release.publish"
+	AuditActionCatalogImportCreate         = "catalog.import.create"
+	AuditActionCatalogImportPreflight      = "catalog.import.preflight"
+	AuditActionCatalogImportExecutionBegin = "catalog.import.execution.begin"
+	AuditActionCatalogImportExecutionEnd   = "catalog.import.execution.end"
 )
 
 // AuditTarget types name what an action was applied to. They
@@ -45,6 +55,7 @@ const (
 	AuditTargetPodcastEpisode = "PODCAST_EPISODE"
 	AuditTargetLiveBroadcast  = "LIVE_BROADCAST"
 	AuditTargetReport         = "REPORT"
+	AuditTargetCatalogImport  = "CATALOG_IMPORT"
 )
 
 // AuditEntry is the write-side audit record. It is inserted

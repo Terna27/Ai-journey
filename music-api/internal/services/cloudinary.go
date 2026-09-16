@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"mime/multipart"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +54,7 @@ func NewCloudinaryService() (*CloudinaryService, error) {
 
 func (s *CloudinaryService) UploadImage(
 	ctx context.Context,
-	file multipart.File,
+	file io.Reader,
 	filename string,
 	folder string,
 ) (CloudinaryUploadResult, error) {
@@ -70,7 +70,7 @@ func (s *CloudinaryService) UploadImage(
 
 func (s *CloudinaryService) UploadAudio(
 	ctx context.Context,
-	file multipart.File,
+	file io.Reader,
 	filename string,
 	folder string,
 ) (CloudinaryUploadResult, error) {
@@ -86,7 +86,7 @@ func (s *CloudinaryService) UploadAudio(
 
 func (s *CloudinaryService) UploadVideo(
 	ctx context.Context,
-	file multipart.File,
+	file io.Reader,
 	filename string,
 	folder string,
 ) (CloudinaryUploadResult, error) {
@@ -102,7 +102,7 @@ func (s *CloudinaryService) UploadVideo(
 
 func (s *CloudinaryService) upload(
 	ctx context.Context,
-	file multipart.File,
+	file io.Reader,
 	filename string,
 	folder string,
 	resourceType string,

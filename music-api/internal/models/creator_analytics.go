@@ -223,6 +223,20 @@ type CreatorLiveSessionSummary struct {
 	EstimatedUniqueListeners     int64 `json:"estimated_unique_listeners"`
 }
 
+// CreatorLiveDailyPoint is one day of creator live activity.
+//
+// Sessions are grouped by the time the broadcast happened:
+// started_at when available, otherwise scheduled_start_at.
+// Listener metrics are token-authorized entries, not confirmed
+// provider participant joins.
+type CreatorLiveDailyPoint struct {
+	Date                     time.Time `json:"date"`
+	Sessions                 int64     `json:"sessions"`
+	EndedSessions            int64     `json:"ended_sessions"`
+	ListenerEntries          int64     `json:"listener_entries"`
+	EstimatedUniqueListeners int64     `json:"estimated_unique_listeners"`
+}
+
 // CreatorLiveAnalytics is the /me/analytics/live response.
 type CreatorLiveAnalytics struct {
 	Range             string                      `json:"range"`
@@ -231,6 +245,7 @@ type CreatorLiveAnalytics struct {
 	Comparison        *CreatorLiveTotals          `json:"comparison,omitempty"`
 	LiveNow           int64                       `json:"live_now"`
 	ScheduledUpcoming int64                       `json:"scheduled_upcoming"`
+	Timeseries        []CreatorLiveDailyPoint     `json:"timeseries"`
 	RecentSessions    []CreatorLiveSessionSummary `json:"recent_sessions"`
 }
 

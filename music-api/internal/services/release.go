@@ -36,6 +36,9 @@ var (
 	ErrReleaseTrackAlreadyAssigned = errors.New(
 		"track already belongs to another release",
 	)
+	ErrPublishedReleaseLocked = errors.New(
+		"published release is locked from direct artist modification",
+	)
 )
 
 // ReleaseRepository defines the persistence operations required by
@@ -127,8 +130,6 @@ type CreateReleaseInput struct {
 	Description string
 
 	ReleaseDate *time.Time
-
-	IsPublished bool
 }
 
 // UpdateReleaseInput contains the complete editable release state.
@@ -144,8 +145,6 @@ type UpdateReleaseInput struct {
 	Description string
 
 	ReleaseDate *time.Time
-
-	IsPublished bool
 }
 
 // NewReleaseService creates the release service.
@@ -205,7 +204,7 @@ func (s *ReleaseService) CreateRelease(
 
 		ReleaseDate: in.ReleaseDate,
 
-		IsPublished: in.IsPublished,
+		IsPublished: false,
 	}
 
 	return s.repo.Create(
@@ -341,6 +340,49 @@ func (s *ReleaseService) GetPublicArtistReleases(
 	)
 }
 
+// getMutableArtistRelease loads an artist-owned release and enforces
+// the catalog lifecycle mutation boundary.
+//
+// Published releases include both SCHEDULED and LIVE states. Once a release
+// has passed publication validation, ordinary artist mutations are locked.
+// Future changes must use an explicit amendment/takedown workflow.
+func (s *ReleaseService) getMutableArtistRelease(
+	ctx context.Context,
+	releaseID int,
+	artistID int,
+) (models.Release, error) {
+	release, err := s.repo.GetByID(
+		ctx,
+		releaseID,
+	)
+
+	if err != nil {
+		if errors.Is(
+			err,
+			pgx.ErrNoRows,
+		) {
+			return models.Release{},
+				ErrReleaseNotFound
+		}
+
+		return models.Release{},
+			err
+	}
+
+	// Hide another artist's release through ownership operations.
+	if release.ArtistID != artistID {
+		return models.Release{},
+			ErrReleaseNotFound
+	}
+
+	if release.IsPublished {
+		return models.Release{},
+			ErrPublishedReleaseLocked
+	}
+
+	return release, nil
+}
+
 // UpdateRelease updates an artist-owned release.
 func (s *ReleaseService) UpdateRelease(
 	ctx context.Context,
@@ -356,6 +398,15 @@ func (s *ReleaseService) UpdateRelease(
 	if id <= 0 {
 		return models.Release{},
 			ErrReleaseNotFound
+	}
+
+	if _, err := s.getMutableArtistRelease(
+		ctx,
+		id,
+		artistID,
+	); err != nil {
+		return models.Release{},
+			err
 	}
 
 	title := strings.TrimSpace(
@@ -396,8 +447,6 @@ func (s *ReleaseService) UpdateRelease(
 		),
 
 		ReleaseDate: in.ReleaseDate,
-
-		IsPublished: in.IsPublished,
 	}
 
 	updated, err :=
@@ -413,6 +462,14 @@ func (s *ReleaseService) UpdateRelease(
 		) {
 			return models.Release{},
 				ErrReleaseNotFound
+		}
+
+		if errors.Is(
+			err,
+			repository.ErrReleasePublishedLocked,
+		) {
+			return models.Release{},
+				ErrPublishedReleaseLocked
 		}
 
 		return models.Release{},
@@ -437,6 +494,14 @@ func (s *ReleaseService) DeleteRelease(
 		return ErrReleaseNotFound
 	}
 
+	if _, err := s.getMutableArtistRelease(
+		ctx,
+		id,
+		artistID,
+	); err != nil {
+		return err
+	}
+
 	err := s.repo.Delete(
 		ctx,
 		id,
@@ -449,6 +514,13 @@ func (s *ReleaseService) DeleteRelease(
 			pgx.ErrNoRows,
 		) {
 			return ErrReleaseNotFound
+		}
+
+		if errors.Is(
+			err,
+			repository.ErrReleasePublishedLocked,
+		) {
+			return ErrPublishedReleaseLocked
 		}
 
 		return err
@@ -481,27 +553,14 @@ func (s *ReleaseService) AddTrack(
 		return ErrInvalidReleaseTrackNumber
 	}
 
-	release, err :=
-		s.repo.GetByID(
-			ctx,
-			releaseID,
-		)
+	_, err := s.getMutableArtistRelease(
+		ctx,
+		releaseID,
+		artistID,
+	)
 
 	if err != nil {
-		if errors.Is(
-			err,
-			pgx.ErrNoRows,
-		) {
-			return ErrReleaseNotFound
-		}
-
 		return err
-	}
-
-	// Do not reveal another artist's release through a protected
-	// ownership operation.
-	if release.ArtistID != artistID {
-		return ErrReleaseNotFound
 	}
 
 	err = s.repo.AddTrack(
@@ -532,6 +591,12 @@ func (s *ReleaseService) AddTrack(
 		):
 			return ErrReleaseTrackAlreadyAssigned
 
+		case errors.Is(
+			err,
+			repository.ErrReleasePublishedLocked,
+		):
+			return ErrPublishedReleaseLocked
+
 		default:
 			return err
 		}
@@ -560,25 +625,14 @@ func (s *ReleaseService) RemoveTrack(
 		return ErrMusicNotFound
 	}
 
-	release, err :=
-		s.repo.GetByID(
-			ctx,
-			releaseID,
-		)
+	_, err := s.getMutableArtistRelease(
+		ctx,
+		releaseID,
+		artistID,
+	)
 
 	if err != nil {
-		if errors.Is(
-			err,
-			pgx.ErrNoRows,
-		) {
-			return ErrReleaseNotFound
-		}
-
 		return err
-	}
-
-	if release.ArtistID != artistID {
-		return ErrReleaseNotFound
 	}
 
 	err = s.repo.RemoveTrack(
@@ -594,6 +648,13 @@ func (s *ReleaseService) RemoveTrack(
 			pgx.ErrNoRows,
 		) {
 			return ErrMusicNotFound
+		}
+
+		if errors.Is(
+			err,
+			repository.ErrReleasePublishedLocked,
+		) {
+			return ErrPublishedReleaseLocked
 		}
 
 		return err

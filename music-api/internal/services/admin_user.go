@@ -35,6 +35,18 @@ type AdminRepo interface {
 		filters models.AdminUserListFilters,
 	) (int64, error)
 
+	ListArtists(
+		ctx context.Context,
+		search string,
+		page int,
+		limit int,
+	) ([]models.AdminManagedArtist, error)
+
+	CountArtists(
+		ctx context.Context,
+		search string,
+	) (int64, error)
+
 	GetUserContentCounts(
 		ctx context.Context,
 		userID int,
@@ -224,6 +236,56 @@ func (s *AdminUserService) ListUsers(
 		Total: total,
 		Page:  page,
 		Limit: limit,
+	}, nil
+}
+
+// ListArtists returns the canonical artist directory used by
+// super-admin catalog ingestion. This is intentionally separate from
+// the public artist surface because administrative metadata such as
+// account suspension and moderation state is required here.
+func (s *AdminUserService) ListArtists(
+	ctx context.Context,
+	search string,
+	page int,
+	limit int,
+) (models.AdminArtistList, error) {
+	if page < 1 {
+		page = 1
+	}
+
+	if limit < 1 {
+		limit = adminDefaultUserPageSize
+	}
+
+	if limit > adminMaxUserPageSize {
+		limit = adminMaxUserPageSize
+	}
+
+	search = strings.TrimSpace(search)
+
+	artists, err := s.adminRepo.ListArtists(
+		ctx,
+		search,
+		page,
+		limit,
+	)
+	if err != nil {
+		return models.AdminArtistList{}, err
+	}
+
+	total, err := s.adminRepo.CountArtists(
+		ctx,
+		search,
+	)
+	if err != nil {
+		return models.AdminArtistList{}, err
+	}
+
+	return models.AdminArtistList{
+		Artists: artists,
+		Total:   total,
+		Page:    page,
+		Limit:   limit,
 	}, nil
 }
 

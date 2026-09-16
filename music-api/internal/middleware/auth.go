@@ -102,9 +102,8 @@ func JWTAuth(
 					),
 				)
 
-				ctx = context.WithValue(
+				ctx = WithUserID(
 					ctx,
-					userIDKey,
 					identity.UserID,
 				)
 			}
@@ -456,6 +455,26 @@ func RequireArtist(
 				r.WithContext(ctx),
 			)
 		},
+	)
+}
+
+// WithUserID returns a context carrying an authenticated user identity.
+//
+// Authentication middleware uses the same private context key. Keeping both
+// the writer and reader in this package prevents handlers and tests from
+// depending on the underlying context-key representation.
+func WithUserID(
+	ctx context.Context,
+	userID int,
+) context.Context {
+	if userID <= 0 {
+		return ctx
+	}
+
+	return context.WithValue(
+		ctx,
+		userIDKey,
+		userID,
 	)
 }
 

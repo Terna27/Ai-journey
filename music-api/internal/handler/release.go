@@ -39,8 +39,6 @@ type CreateReleaseRequest struct {
 	Description string `json:"description"`
 
 	ReleaseDate string `json:"release_date"`
-
-	IsPublished bool `json:"is_published"`
 }
 
 type UpdateReleaseRequest struct {
@@ -55,8 +53,6 @@ type UpdateReleaseRequest struct {
 	Description string `json:"description"`
 
 	ReleaseDate string `json:"release_date"`
-
-	IsPublished bool `json:"is_published"`
 }
 
 type AddReleaseTrackRequest struct {
@@ -132,8 +128,6 @@ func (h *ReleaseHandler) CreateRelease(
 				Description: req.Description,
 
 				ReleaseDate: releaseDate,
-
-				IsPublished: req.IsPublished,
 			},
 		)
 
@@ -352,8 +346,6 @@ func (h *ReleaseHandler) UpdateRelease(
 				Description: req.Description,
 
 				ReleaseDate: releaseDate,
-
-				IsPublished: req.IsPublished,
 			},
 		)
 
@@ -659,6 +651,17 @@ func writeReleaseServiceError(
 			http.StatusUnauthorized,
 			"AUTHENTICATION_REQUIRED",
 			"artist authentication is required",
+		)
+
+	case errors.Is(
+		err,
+		services.ErrPublishedReleaseLocked,
+	):
+		WriteError(
+			w,
+			http.StatusConflict,
+			"RELEASE_LOCKED",
+			"scheduled or live releases cannot be modified directly",
 		)
 
 	case errors.Is(

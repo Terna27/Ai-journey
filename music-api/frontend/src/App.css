@@ -10166,3 +10166,34 @@ button[type="submit"] {
     justify-content: flex-end;
   }
 }
+
+/* Catalog queue track-number hardening */
+
+.admin-catalog-queue-position label {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-queue-position input {
+  width: 54px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--text);
+  font-size: 11px;
+  text-align: center;
+}
+
+.admin-catalog-queue-position input:focus {
+  outline: 1px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.admin-catalog-queue-position input:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

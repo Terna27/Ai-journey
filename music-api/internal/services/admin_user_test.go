@@ -247,6 +247,23 @@ func adminTestUser(
 
 // TestAdminSuspendUserRejectsSelfTarget verifies an admin cannot
 // suspend their own account.
+
+func (f *fakeAdminUserRepo) ListArtists(
+	ctx context.Context,
+	search string,
+	page int,
+	limit int,
+) ([]models.AdminManagedArtist, error) {
+	return []models.AdminManagedArtist{}, nil
+}
+
+func (f *fakeAdminUserRepo) CountArtists(
+	ctx context.Context,
+	search string,
+) (int64, error) {
+	return 0, nil
+}
+
 func TestAdminSuspendUserRejectsSelfTarget(t *testing.T) {
 	users := map[int]models.User{
 		1: adminTestUser(1, models.PlatformRoleAdmin),

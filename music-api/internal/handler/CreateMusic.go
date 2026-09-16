@@ -110,10 +110,7 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 		"music/images",
 	)
 	if err != nil {
-		log.Printf(
-			"cloudinary image upload failed: %v",
-			err,
-		)
+		log.Printf("cloudinary image upload failed: %v", err)
 
 		WriteError(
 			w,
@@ -124,6 +121,26 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	imageCommitted := false
+
+	defer func() {
+		if imageCommitted {
+			return
+		}
+
+		if err := h.CloudinaryService.DeleteAsset(
+			r.Context(),
+			imageResult.PublicID,
+			"image",
+		); err != nil {
+			log.Printf(
+				"failed to clean up orphaned music image %q: %v",
+				imageResult.PublicID,
+				err,
+			)
+		}
+	}()
+
 	audioResult, err := h.CloudinaryService.UploadAudio(
 		r.Context(),
 		audioFile,
@@ -131,10 +148,7 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 		"music/audio",
 	)
 	if err != nil {
-		log.Printf(
-			"cloudinary audio upload failed: %v",
-			err,
-		)
+		log.Printf("cloudinary audio upload failed: %v", err)
 
 		WriteError(
 			w,
@@ -144,6 +158,26 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
+
+	audioCommitted := false
+
+	defer func() {
+		if audioCommitted {
+			return
+		}
+
+		if err := h.CloudinaryService.DeleteAsset(
+			r.Context(),
+			audioResult.PublicID,
+			"video",
+		); err != nil {
+			log.Printf(
+				"failed to clean up orphaned music audio %q: %v",
+				audioResult.PublicID,
+				err,
+			)
+		}
+	}()
 
 	createdMusic, err := h.Service.CreateMusic(
 		r.Context(),
@@ -189,7 +223,14 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	WriteJSON(w, http.StatusCreated, createdMusic)
+	imageCommitted = true
+	audioCommitted = true
+
+	WriteJSON(
+		w,
+		http.StatusCreated,
+		createdMusic,
+	)
 }
 
 func isValidationError(err error) bool {

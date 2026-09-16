@@ -531,60 +531,108 @@ function AdminCatalogPage() {
   }
 
   function handleTrackQueueSelection(files: FileList | null) {
-    setError("");
+    if (!files || files.length === 0 || !createdRelease) {
+      return;
+    }
 
-    if (!files || files.length === 0) {
+    if (createdRelease.catalog_status !== "DRAFT") {
+      setError("Scheduled or live releases cannot accept new audio masters.");
+      return;
+    }
+
+    if (createdRelease.release_type === "SINGLE") {
+      setError("Use the single-track form for a SINGLE release.");
       return;
     }
 
     const selectedFiles = Array.from(files);
 
-    for (const file of selectedFiles) {
-      const validationError = validateCatalogAudioMaster(file);
+    const invalidFile = selectedFiles.find(
+      (file) => validateCatalogAudioMaster(file) !== null,
+    );
 
-      if (validationError) {
-        setError(validationError);
-        return;
-      }
+    if (invalidFile) {
+      setError(
+        validateCatalogAudioMaster(invalidFile) ?? "Invalid audio master.",
+      );
+      return;
     }
 
-    setTrackQueue((current) => {
-      const existingFiles = new Set(
-        current.map(
-          (item) =>
-            `${item.file.name}:${item.file.size}:${item.file.lastModified}`,
-        ),
+    const existingDelivered = uploadedTracks.length;
+
+    const existingPending = trackQueue.filter(
+      (item) => item.status !== "UPLOADED",
+    ).length;
+
+    const resultingTotal =
+      existingDelivered + existingPending + selectedFiles.length;
+
+    if (createdRelease.release_type === "EP" && resultingTotal > 6) {
+      const remainingSlots = Math.max(
+        0,
+        6 - existingDelivered - existingPending,
       );
 
-      const uniqueFiles = selectedFiles.filter(
-        (file) =>
-          !existingFiles.has(`${file.name}:${file.size}:${file.lastModified}`),
+      setError(
+        remainingSlots === 0
+          ? "This EP already has six delivered or queued tracks. Remove a queued track before adding another."
+          : `An EP can contain a maximum of 6 tracks. You can add ${remainingSlots} more ${
+              remainingSlots === 1 ? "track" : "tracks"
+            }.`,
       );
+      return;
+    }
 
-      const firstTrackNumber =
-        uploadedTracks.reduce(
-          (highest, track) => Math.max(highest, track.track_number ?? 0),
-          0,
-        ) +
-        current.length +
-        1;
+    const usedTrackNumbers = new Set<number>();
 
-      const additions = uniqueFiles.map(
-        (file, index): CatalogTrackQueueItem => ({
-          clientID: createCatalogTrackClientID(),
-          trackNumber: firstTrackNumber + index,
-          title: inferCatalogTrackTitle(file.name),
-          genre: bulkTrackGenre.trim(),
-          audioKey: "",
-          file,
-          status: "READY",
-          error: "",
-        }),
-      );
-
-      return [...current, ...additions];
+    uploadedTracks.forEach((track) => {
+      if (
+        track.track_number &&
+        Number.isInteger(track.track_number) &&
+        track.track_number > 0
+      ) {
+        usedTrackNumbers.add(track.track_number);
+      }
     });
 
+    trackQueue.forEach((item) => {
+      if (
+        item.status !== "UPLOADED" &&
+        Number.isInteger(item.trackNumber) &&
+        item.trackNumber > 0
+      ) {
+        usedTrackNumbers.add(item.trackNumber);
+      }
+    });
+
+    let nextTrackNumber = 1;
+
+    const takeNextTrackNumber = () => {
+      while (usedTrackNumbers.has(nextTrackNumber)) {
+        nextTrackNumber += 1;
+      }
+
+      const value = nextTrackNumber;
+      usedTrackNumbers.add(value);
+      nextTrackNumber += 1;
+
+      return value;
+    };
+
+    const additions: CatalogTrackQueueItem[] = selectedFiles.map((file) => ({
+      clientID: createCatalogTrackClientID(),
+      file,
+      title: inferCatalogTrackTitle(file.name),
+      genre: bulkTrackGenre.trim(),
+      trackNumber: takeNextTrackNumber(),
+      audioKey: "",
+      status: "READY",
+      error: "",
+    }));
+
+    setTrackQueue((current) => [...current, ...additions]);
+
+    setError("");
     setCatalogValidation(null);
     setPublishSuccess("");
   }
@@ -592,7 +640,10 @@ function AdminCatalogPage() {
   function updateTrackQueueItem(
     clientID: string,
     updates: Partial<
-      Pick<CatalogTrackQueueItem, "title" | "genre" | "audioKey">
+      Pick<
+        CatalogTrackQueueItem,
+        "title" | "genre" | "audioKey" | "trackNumber"
+      >
     >,
   ) {
     setTrackQueue((current) =>
@@ -638,6 +689,102 @@ function AdminCatalogPage() {
     setPublishSuccess("");
   }
 
+  async function retryTrackQueueItem(clientID: string) {
+    if (!token || !createdRelease) {
+      setError("Create a release before retrying an audio master.");
+      return;
+    }
+
+    if (createdRelease.catalog_status !== "DRAFT") {
+      setError("Scheduled or live releases cannot be modified.");
+      return;
+    }
+
+    const queuedItem = trackQueue.find((item) => item.clientID === clientID);
+
+    if (!queuedItem || queuedItem.status !== "FAILED") {
+      return;
+    }
+
+    if (
+      !queuedItem.title.trim() ||
+      !queuedItem.genre.trim() ||
+      !Number.isInteger(queuedItem.trackNumber) ||
+      queuedItem.trackNumber < 1
+    ) {
+      setError("Complete the failed track metadata before retrying.");
+      return;
+    }
+
+    const duplicateUploadedTrack = uploadedTracks.some(
+      (track) => track.track_number === queuedItem.trackNumber,
+    );
+
+    const duplicateQueuedTrack = trackQueue.some(
+      (item) =>
+        item.clientID !== queuedItem.clientID &&
+        item.status !== "UPLOADED" &&
+        item.trackNumber === queuedItem.trackNumber,
+    );
+
+    if (duplicateUploadedTrack || duplicateQueuedTrack) {
+      setError(`Track number ${queuedItem.trackNumber} is already in use.`);
+      return;
+    }
+
+    setError("");
+    setCatalogValidation(null);
+    setPublishSuccess("");
+    setIsUploadingTrackQueue(true);
+
+    setTrackQueue((current) =>
+      current.map((item) =>
+        item.clientID === clientID
+          ? { ...item, status: "UPLOADING", error: "" }
+          : item,
+      ),
+    );
+
+    try {
+      const track = await createAdminCatalogTrack(token, createdRelease.id, {
+        song_title: queuedItem.title.trim(),
+        genre: queuedItem.genre.trim(),
+        track_number: queuedItem.trackNumber,
+        audio_key: queuedItem.audioKey.trim() || undefined,
+        audio: queuedItem.file,
+      });
+
+      setUploadedTracks((current) =>
+        [...current.filter((item) => item.id !== track.id), track].sort(
+          (a, b) => (a.track_number ?? 0) - (b.track_number ?? 0),
+        ),
+      );
+
+      /*
+       * A successfully persisted master no longer needs to remain
+       * duplicated in the client-side delivery queue.
+       */
+      setTrackQueue((current) =>
+        current.filter((item) => item.clientID !== clientID),
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Unable to upload audio master.";
+
+      setTrackQueue((current) =>
+        current.map((item) =>
+          item.clientID === clientID
+            ? { ...item, status: "FAILED", error: message }
+            : item,
+        ),
+      );
+
+      setError(message);
+    } finally {
+      setIsUploadingTrackQueue(false);
+    }
+  }
+
   async function handleTrackQueueUpload() {
     if (!token || !createdRelease) {
       setError("Create a release before uploading audio masters.");
@@ -646,6 +793,11 @@ function AdminCatalogPage() {
 
     if (createdRelease.release_type === "SINGLE") {
       setError("Use the single-track form for a SINGLE release.");
+      return;
+    }
+
+    if (createdRelease.catalog_status !== "DRAFT") {
+      setError("Scheduled or live releases cannot be modified.");
       return;
     }
 
@@ -668,8 +820,28 @@ function AdminCatalogPage() {
 
     if (invalidItem) {
       setError(
-        `Complete the title and genre for track ${invalidItem.trackNumber}.`,
+        `Complete the title, genre, and valid track number for track ${invalidItem.trackNumber}.`,
       );
+      return;
+    }
+
+    const allTrackNumbers = [
+      ...uploadedTracks
+        .map((track) => track.track_number)
+        .filter((value): value is number => value != null),
+      ...pendingItems.map((item) => item.trackNumber),
+    ];
+
+    if (new Set(allTrackNumbers).size !== allTrackNumbers.length) {
+      setError("Every track must have a unique track number before upload.");
+      return;
+    }
+
+    if (
+      createdRelease.release_type === "EP" &&
+      uploadedTracks.length + pendingItems.length > 6
+    ) {
+      setError("An EP can contain a maximum of 6 tracks.");
       return;
     }
 
@@ -718,16 +890,7 @@ function AdminCatalogPage() {
           });
 
           setTrackQueue((current) =>
-            current.map((item) =>
-              item.clientID === queuedItem.clientID
-                ? {
-                    ...item,
-                    status: "UPLOADED",
-                    error: "",
-                    uploadedTrackID: track.id,
-                  }
-                : item,
-            ),
+            current.filter((item) => item.clientID !== queuedItem.clientID),
           );
         } catch (err) {
           failureCount += 1;
@@ -1652,7 +1815,10 @@ function AdminCatalogPage() {
                       type="text"
                       value={bulkTrackGenre}
                       maxLength={100}
-                      disabled={isUploadingTrackQueue}
+                      disabled={
+                        isUploadingTrackQueue ||
+                        createdRelease.catalog_status !== "DRAFT"
+                      }
                       onChange={(event) => {
                         const value = event.target.value;
 
@@ -1660,7 +1826,9 @@ function AdminCatalogPage() {
 
                         setTrackQueue((current) =>
                           current.map((item) =>
-                            item.status === "READY" || item.status === "FAILED"
+                            (item.status === "READY" ||
+                              item.status === "FAILED") &&
+                            !item.genre.trim()
                               ? {
                                   ...item,
                                   genre: value,
@@ -1684,7 +1852,10 @@ function AdminCatalogPage() {
                       type="file"
                       multiple
                       accept=".mp3,.wav,.flac,audio/mpeg,audio/wav,audio/flac"
-                      disabled={isUploadingTrackQueue}
+                      disabled={
+                        isUploadingTrackQueue ||
+                        createdRelease.catalog_status !== "DRAFT"
+                      }
                       onChange={(event) => {
                         handleTrackQueueSelection(event.target.files);
 
@@ -1747,8 +1918,21 @@ function AdminCatalogPage() {
                           key={item.clientID}
                         >
                           <div className="admin-catalog-queue-position">
-                            <span>Track</span>
-                            <strong>{item.trackNumber}</strong>
+                            <label>
+                              Track
+                              <input
+                                type="number"
+                                min={1}
+                                step={1}
+                                value={item.trackNumber}
+                                disabled={locked || isUploadingTrackQueue}
+                                onChange={(event) =>
+                                  updateTrackQueueItem(item.clientID, {
+                                    trackNumber: Number(event.target.value),
+                                  })
+                                }
+                              />
+                            </label>
                           </div>
 
                           <div className="admin-catalog-queue-fields">
@@ -1816,6 +2000,19 @@ function AdminCatalogPage() {
                               {item.status}
                             </span>
 
+                            {item.status === "FAILED" && (
+                              <button
+                                type="button"
+                                className="secondary-button"
+                                disabled={isUploadingTrackQueue}
+                                onClick={() =>
+                                  retryTrackQueueItem(item.clientID)
+                                }
+                              >
+                                Retry
+                              </button>
+                            )}
+
                             {item.status !== "UPLOADED" && (
                               <button
                                 type="button"
@@ -1846,6 +2043,7 @@ function AdminCatalogPage() {
                     className="primary-button"
                     disabled={
                       isUploadingTrackQueue ||
+                      createdRelease.catalog_status !== "DRAFT" ||
                       !trackQueue.some(
                         (item) =>
                           item.status === "READY" || item.status === "FAILED",
