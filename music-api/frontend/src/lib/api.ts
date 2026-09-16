@@ -103,10 +103,31 @@ import type {
 } from "../types/admin";
 
 import type {
+  AdminCatalogArtist,
   AdminCatalogArtistList,
   AdminCatalogRelease,
   CreateAdminCatalogReleaseInput,
+  AdminCatalogArtistMediaResponse,
+  UpdateAdminCatalogArtistMediaInput,
 } from "../types/adminCatalog";
+
+import type {
+  AdminCatalogPublishResult,
+  CatalogReleaseValidation,
+} from "../types/adminCatalog";
+
+import type {
+  AdminCatalogTrack,
+  CreateAdminCatalogTrackInput,
+} from "../types/adminCatalog";
+type AdminCatalogCreateReleaseResponse = {
+  artist: AdminCatalogArtist;
+  release: AdminCatalogRelease;
+};
+
+type AdminCatalogArtworkResponse = {
+  release: AdminCatalogRelease;
+};
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api/v1";
@@ -122,6 +143,18 @@ export class APIError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+function requirePositiveIntegerID(value: number, resourceName: string): number {
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new APIError(
+      `${resourceName} ID must be a positive integer`,
+      0,
+      "INVALID_RESOURCE_ID",
+    );
+  }
+
+  return value;
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -1792,18 +1825,96 @@ export async function getAdminCatalogArtists(
   );
 }
 
+export async function updateAdminCatalogArtistMedia(
+  token: string,
+  artistID: number,
+  input: UpdateAdminCatalogArtistMediaInput,
+): Promise<AdminCatalogArtist> {
+  const safeArtistID = requirePositiveIntegerID(artistID, "Artist");
+
+  if (!input.profile_image && !input.hero_video && !input.hero_video_poster) {
+    throw new APIError(
+      "Choose at least one artist media file to upload",
+      0,
+      "ARTIST_MEDIA_REQUIRED",
+    );
+  }
+
+  const form = new FormData();
+
+  if (input.profile_image) {
+    form.append("profile_image", input.profile_image);
+  }
+
+  if (input.hero_video) {
+    form.append("hero_video", input.hero_video);
+  }
+
+  if (input.hero_video_poster) {
+    form.append("hero_video_poster", input.hero_video_poster);
+  }
+
+  const response = await request<AdminCatalogArtistMediaResponse>(
+    `/admin/catalog/artists/${safeArtistID}/media`,
+    {
+      method: "PATCH",
+      headers: authHeaders(token),
+      body: form,
+    },
+  );
+
+  if (
+    !response.artist ||
+    !Number.isInteger(response.artist.id) ||
+    response.artist.id <= 0
+  ) {
+    throw new APIError(
+      "Artist media update returned an invalid artist object",
+      0,
+      "INVALID_API_RESPONSE",
+    );
+  }
+
+  if (response.artist.id !== safeArtistID) {
+    throw new APIError(
+      "Artist media response does not match the requested artist",
+      0,
+      "INVALID_API_RESPONSE",
+    );
+  }
+
+  return response.artist;
+}
+
 export async function createAdminCatalogRelease(
   token: string,
   payload: CreateAdminCatalogReleaseInput,
 ): Promise<AdminCatalogRelease> {
-  return request<AdminCatalogRelease>("/admin/catalog/releases", {
-    method: "POST",
-    headers: {
-      ...authHeaders(token),
-      "Content-Type": "application/json",
+  const response = await request<AdminCatalogCreateReleaseResponse>(
+    "/admin/catalog/releases",
+    {
+      method: "POST",
+      headers: {
+        ...authHeaders(token),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+  );
+
+  if (
+    !response.release ||
+    !Number.isInteger(response.release.id) ||
+    response.release.id <= 0
+  ) {
+    throw new APIError(
+      "Catalog release creation returned an invalid release object",
+      0,
+      "INVALID_API_RESPONSE",
+    );
+  }
+
+  return response.release;
 }
 
 export async function uploadAdminCatalogArtwork(
@@ -1811,23 +1922,42 @@ export async function uploadAdminCatalogArtwork(
   releaseID: number,
   artwork: File,
 ): Promise<AdminCatalogRelease> {
-  const form = new FormData();
+  const safeReleaseID = requirePositiveIntegerID(releaseID, "Release");
 
+  const form = new FormData();
   form.append("artwork", artwork);
 
-  return request<AdminCatalogRelease>(
-    `/admin/catalog/releases/${releaseID}/artwork`,
+  const response = await request<AdminCatalogArtworkResponse>(
+    `/admin/catalog/releases/${safeReleaseID}/artwork`,
     {
       method: "PUT",
       headers: authHeaders(token),
       body: form,
     },
   );
-}
 
-// =========================
-// REPORTS
-// =========================
+  if (
+    !response.release ||
+    !Number.isInteger(response.release.id) ||
+    response.release.id <= 0
+  ) {
+    throw new APIError(
+      "Catalog artwork upload returned an invalid release object",
+      0,
+      "INVALID_API_RESPONSE",
+    );
+  }
+
+  if (response.release.id !== safeReleaseID) {
+    throw new APIError(
+      "Catalog artwork response does not match the requested release",
+      0,
+      "INVALID_API_RESPONSE",
+    );
+  }
+
+  return response.release;
+}
 
 export type CreateReportInput = {
   target_type: string;
@@ -1923,6 +2053,66 @@ export async function getCreatorTrackAnalytics(
     `/me/analytics/tracks/${trackID}?range=${encodeURIComponent(range)}`,
     {
       headers: authHeaders(token),
+    },
+  );
+}
+
+export async function validateAdminCatalogRelease(
+  token: string,
+  releaseID: number,
+): Promise<CatalogReleaseValidation> {
+  const safeReleaseID = requirePositiveIntegerID(releaseID, "Release");
+
+  return request<CatalogReleaseValidation>(
+    `/admin/catalog/releases/${safeReleaseID}/validation`,
+    {
+      method: "GET",
+      headers: authHeaders(token),
+    },
+  );
+}
+
+export async function publishAdminCatalogRelease(
+  token: string,
+  releaseID: number,
+): Promise<AdminCatalogPublishResult> {
+  const safeReleaseID = requirePositiveIntegerID(releaseID, "Release");
+
+  return request<AdminCatalogPublishResult>(
+    `/admin/catalog/releases/${safeReleaseID}/publish`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+    },
+  );
+}
+
+export async function createAdminCatalogTrack(
+  token: string,
+  releaseID: number,
+  input: CreateAdminCatalogTrackInput,
+): Promise<AdminCatalogTrack> {
+  const safeReleaseID = requirePositiveIntegerID(releaseID, "Release");
+
+  const form = new FormData();
+
+  form.append("song_title", input.song_title);
+  form.append("genre", input.genre);
+  form.append("track_number", String(input.track_number));
+  form.append("audio", input.audio);
+
+  if (input.audio_key?.trim()) {
+    form.append("audio_key", input.audio_key.trim());
+  }
+
+  return request<AdminCatalogTrack>(
+    `/admin/catalog/releases/${safeReleaseID}/tracks`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: form,
     },
   );
 }

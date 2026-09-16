@@ -48,7 +48,7 @@
   display: grid;
   place-items: center;
   color: white;
-  background: linear-gradient(135deg, #7c5cff, #b06cff);
+  background: linear-gradient(135deg, #5f9f78, #b06cff);
   font-size: 17px;
   font-weight: 800;
 }
@@ -2459,7 +2459,7 @@ a.secondary-button {
 
   background: transparent;
 
-  color: #8b5cf6;
+  color: #5f9f78;
 
   cursor: pointer;
 
@@ -2473,7 +2473,7 @@ a.secondary-button {
 }
 
 .music-like-button.is-liked {
-  color: #8b5cf6;
+  color: #5f9f78;
 }
 
 .music-like-button:disabled {
@@ -2660,7 +2660,7 @@ a.secondary-button {
   background: transparent;
   box-shadow: none;
 
-  color: #8b5cf6;
+  color: #5f9f78;
 
   font-size: 1.35rem;
   line-height: 1;
@@ -2673,7 +2673,7 @@ a.secondary-button {
 
 .library-track .like-button:hover,
 .library-track .like-button.is-liked:hover {
-  color: #7c3aed;
+  color: #568f6d;
   background: transparent;
   transform: scale(1.1);
 }
@@ -6703,7 +6703,7 @@ a.secondary-button {
 .podcast-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--primary, #7c5cff);
+  background: var(--primary, #5f9f78);
 }
 
 .podcast-progress-time {
@@ -9322,5 +9322,847 @@ button[type="submit"] {
   .admin-catalog-artwork-panel,
   .admin-catalog-track-panel {
     padding: 14px;
+  }
+}
+
+/* =========================================================
+   Super Admin Catalog — release artwork
+   ========================================================= */
+
+.admin-catalog-artwork-panel {
+  margin-top: 18px;
+}
+
+.admin-catalog-artwork-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-top: 14px;
+}
+
+.admin-catalog-artwork-preview {
+  width: 180px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.admin-catalog-artwork-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.admin-catalog-artwork-empty {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.admin-catalog-artwork-controls {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.admin-catalog-artwork-controls label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.admin-catalog-artwork-controls input[type="file"] {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.admin-catalog-file-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  font-size: 11px;
+}
+
+.admin-catalog-file-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-catalog-file-meta span {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.admin-catalog-success {
+  margin: 0;
+  font-size: 11px;
+  color: var(--primary-light);
+}
+
+@media (max-width: 700px) {
+  .admin-catalog-artwork-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-catalog-artwork-preview {
+    width: min(180px, 100%);
+  }
+}
+
+/* =========================================================
+   Super Admin Catalog — tracks & audio masters
+   ========================================================= */
+
+.admin-catalog-track-panel {
+  margin-top: 18px;
+}
+
+.admin-catalog-track-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  margin-bottom: 14px;
+}
+
+.admin-catalog-track-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.admin-catalog-track-position {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.admin-catalog-track-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.admin-catalog-track-copy strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-catalog-track-copy small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-catalog-track-state {
+  color: var(--primary-light);
+  font-size: 10px;
+}
+
+.admin-catalog-track-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.admin-catalog-track-fields {
+  display: grid;
+  grid-template-columns: 100px minmax(160px, 1.5fr) minmax(140px, 1fr) minmax(
+      140px,
+      1fr
+    );
+  gap: 10px;
+}
+
+.admin-catalog-track-fields label,
+.admin-catalog-audio-input {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.admin-catalog-track-fields input,
+.admin-catalog-audio-input input {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.admin-catalog-track-submit {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+}
+
+.admin-catalog-track-submit > div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.admin-catalog-track-submit span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.admin-catalog-track-submit strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .admin-catalog-track-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-catalog-track-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-catalog-track-submit {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+/* =========================================================
+   Super Admin Catalog — validation & publication
+   ========================================================= */
+
+.admin-catalog-publish-panel {
+  margin-top: 18px;
+}
+
+.admin-catalog-lifecycle {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.admin-catalog-lifecycle > div {
+  display: grid;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.admin-catalog-lifecycle span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.admin-catalog-lifecycle strong {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.admin-catalog-status {
+  width: fit-content;
+  font-size: 10px !important;
+  letter-spacing: 0.04em;
+}
+
+.admin-catalog-status-draft {
+  color: var(--muted) !important;
+}
+
+.admin-catalog-status-scheduled,
+.admin-catalog-status-live {
+  color: var(--primary-light) !important;
+}
+
+.admin-catalog-validation,
+.admin-catalog-validation-empty {
+  margin-top: 12px;
+  padding: 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.admin-catalog-validation-empty {
+  display: grid;
+  gap: 3px;
+}
+
+.admin-catalog-validation-empty strong {
+  font-size: 12px;
+}
+
+.admin-catalog-validation-empty span {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.admin-catalog-validation-summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.admin-catalog-validation-summary > div {
+  display: grid;
+  gap: 3px;
+}
+
+.admin-catalog-validation-summary strong {
+  font-size: 12px;
+}
+
+.admin-catalog-validation-summary span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.admin-catalog-validation-summary > span {
+  flex: 0 0 auto;
+  color: var(--primary-light);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.admin-catalog-validation-invalid .admin-catalog-validation-summary > span {
+  color: var(--muted);
+}
+
+.admin-catalog-validation-issues {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.admin-catalog-validation-issue {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+.admin-catalog-validation-issue > span {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.admin-catalog-validation-issue > div {
+  display: grid;
+  gap: 2px;
+}
+
+.admin-catalog-validation-issue strong {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.admin-catalog-validation-issue small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-publish-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+@media (max-width: 700px) {
+  .admin-catalog-lifecycle {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .admin-catalog-publish-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+/* =========================================================
+   Super Admin Catalog — multi-track delivery queue
+   ========================================================= */
+
+.admin-catalog-bulk-tracks {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.admin-catalog-bulk-toolbar {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.7fr) minmax(240px, 1.3fr);
+  gap: 10px;
+}
+
+.admin-catalog-bulk-toolbar label,
+.admin-catalog-multi-audio-input {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.admin-catalog-bulk-toolbar input {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.admin-catalog-bulk-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-catalog-bulk-summary > div {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.admin-catalog-bulk-summary span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.admin-catalog-bulk-summary strong {
+  font-size: 12px;
+}
+
+.admin-catalog-queue-empty {
+  display: grid;
+  gap: 3px;
+  padding: 11px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.admin-catalog-queue-empty strong {
+  font-size: 12px;
+}
+
+.admin-catalog-queue-empty span {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.admin-catalog-queue {
+  display: grid;
+  gap: 7px;
+}
+
+.admin-catalog-queue-row {
+  display: grid;
+  grid-template-columns:
+    48px
+    minmax(0, 2fr)
+    minmax(150px, 0.8fr)
+    auto;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+
+.admin-catalog-queue-position {
+  display: grid;
+  gap: 1px;
+  text-align: center;
+}
+
+.admin-catalog-queue-position span {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-queue-position strong {
+  font-size: 13px;
+}
+
+.admin-catalog-queue-fields {
+  display: grid;
+  grid-template-columns:
+    minmax(130px, 1.4fr)
+    minmax(110px, 1fr)
+    minmax(110px, 1fr);
+  gap: 7px;
+}
+
+.admin-catalog-queue-fields label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-queue-fields input {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--background);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.admin-catalog-queue-file {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.admin-catalog-queue-file strong {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-catalog-queue-file span {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-queue-file small {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.admin-catalog-queue-actions {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+
+.admin-catalog-queue-status {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.admin-catalog-queue-status-ready,
+.admin-catalog-queue-status-uploading,
+.admin-catalog-queue-status-uploaded {
+  color: var(--primary-light);
+}
+
+.admin-catalog-queue-status-failed {
+  color: var(--muted);
+}
+
+.admin-catalog-queue-uploaded {
+  opacity: 0.72;
+}
+
+@media (max-width: 1050px) {
+  .admin-catalog-queue-row {
+    grid-template-columns: 42px minmax(0, 1fr) auto;
+  }
+
+  .admin-catalog-queue-file {
+    grid-column: 2;
+  }
+
+  .admin-catalog-queue-actions {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (max-width: 760px) {
+  .admin-catalog-bulk-toolbar,
+  .admin-catalog-bulk-summary {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .admin-catalog-queue-row {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+
+  .admin-catalog-queue-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-catalog-queue-file,
+  .admin-catalog-queue-actions {
+    grid-column: 2;
+    grid-row: auto;
+  }
+
+  .admin-catalog-queue-actions {
+    justify-items: start;
+  }
+}
+
+@media (max-width: 520px) {
+  .admin-catalog-bulk-toolbar,
+  .admin-catalog-bulk-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Catalog artist media manager */
+
+.admin-catalog-media-panel {
+  gap: 12px;
+}
+
+.admin-catalog-media-artist {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.admin-catalog-media-artist > div:last-child {
+  display: grid;
+  gap: 2px;
+}
+
+.admin-catalog-media-artist strong {
+  font-size: 11px;
+}
+
+.admin-catalog-media-artist small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.admin-catalog-media-card {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+
+.admin-catalog-media-preview {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--background);
+}
+
+.admin-catalog-media-preview.profile {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+}
+
+.admin-catalog-media-preview.wide {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 7px;
+}
+
+.admin-catalog-media-preview img,
+.admin-catalog-media-preview video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.admin-catalog-media-placeholder {
+  width: 100%;
+  height: 100%;
+  min-height: 80px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+  color: var(--muted);
+}
+
+.admin-catalog-media-placeholder strong {
+  color: var(--text);
+  font-size: 11px;
+}
+
+.admin-catalog-media-placeholder span {
+  font-size: 9px;
+}
+
+.admin-catalog-media-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.admin-catalog-media-copy strong {
+  font-size: 11px;
+}
+
+.admin-catalog-media-copy span {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-media-input {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-media-input input[type="file"] {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--background);
+  color: var(--text);
+  font-size: 9px;
+}
+
+.admin-catalog-media-file {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+
+.admin-catalog-media-file span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-catalog-media-file small {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.admin-catalog-media-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-catalog-media-footer > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.admin-catalog-media-footer strong {
+  font-size: 10px;
+}
+
+.admin-catalog-media-footer small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.admin-catalog-media-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 900px) {
+  .admin-catalog-media-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-catalog-media-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-catalog-media-actions {
+    justify-content: flex-end;
   }
 }

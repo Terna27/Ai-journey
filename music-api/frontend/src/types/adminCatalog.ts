@@ -5,10 +5,23 @@ export type AdminCatalogArtist = {
   id: number;
   name: string;
   email?: string;
+  bio?: string | null;
   profile_image_url?: string | null;
+  hero_video_url?: string | null;
+  hero_video_poster_url?: string | null;
   owner_email?: string;
   owner_is_suspended?: boolean;
   is_moderated?: boolean;
+};
+
+export type UpdateAdminCatalogArtistMediaInput = {
+  profile_image?: File;
+  hero_video?: File;
+  hero_video_poster?: File;
+};
+
+export type AdminCatalogArtistMediaResponse = {
+  artist: AdminCatalogArtist;
 };
 
 export type AdminCatalogArtistList = {
@@ -39,3 +52,23 @@ export type CreateAdminCatalogTrackInput = {
 };
 
 export type AdminCatalogTrack = Music;
+
+export interface CatalogValidationIssue {
+  code: string;
+  message: string;
+  track_id?: number;
+  track_number?: number;
+}
+
+export interface CatalogReleaseValidation {
+  valid: boolean;
+  release_id: number;
+  release_type: "SINGLE" | "EP" | "ALBUM";
+  track_count: number;
+  issues: CatalogValidationIssue[];
+}
+
+export interface AdminCatalogPublishResult {
+  release: AdminCatalogRelease;
+  validation: CatalogReleaseValidation;
+}
