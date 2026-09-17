@@ -12,9 +12,8 @@ import {
 
 import { useAuth } from '../context/AuthContext'
 import { usePlaylists } from '../context/PlaylistContext'
-import { usePlayer } from '../context/PlayerContext'
 
-import AddToQueueButton from '../components/music/AddToQueueButton'
+import TrackRow from '../components/music/TrackRow'
 
 import { getPlaylist } from '../lib/api'
 
@@ -42,11 +41,6 @@ function PlaylistDetailsPage() {
     refreshPlaylists,
   } = usePlaylists()
 
-  const {
-    currentTrack,
-    isPlaying,
-    playTrack,
-  } = usePlayer()
 
   const [playlist, setPlaylist] =
     useState<Playlist | null>(null)
@@ -642,114 +636,25 @@ function PlaylistDetailsPage() {
         {tracks.length > 0 && (
           <div className="library-list">
             {tracks.map((track) => {
-              const isCurrentTrack =
-                currentTrack?.id ===
-                track.id
-
-              const isThisTrackPlaying =
-                isCurrentTrack &&
-                isPlaying
-
               const isPending =
-                pendingTrackID ===
-                track.id
+                pendingTrackID === track.id
 
               return (
-                <article
+                <TrackRow
                   key={track.id}
-                  className="library-track"
-                >
-                  <div className="library-track-cover">
-                    {track.image_url ? (
-                      <img
-                        src={
-                          track.image_url
-                        }
-                        alt={`${track.song_title} cover`}
-                      />
-                    ) : (
-                      <span>♪</span>
-                    )}
-                  </div>
-
-                  <div className="library-track-info">
-                    <strong>
-                      {
-                        track.song_title
-                      }
-                    </strong>
-
-                    {track.artist_id ? (
-                      <Link
-                        to={`/artists/${track.artist_id}`}
-                        className="artist-link"
-                      >
-                        {track.artist_name}
-                      </Link>
-                    ) : (
-                      <span>
-                        {track.artist_name}
-                      </span>
-                    )}
-
-                    {isCurrentTrack && (
-                      <p className="music-now-playing">
-                        {isPlaying
-                          ? 'Now playing'
-                          : 'Paused'}
-                      </p>
-                    )}
-                  </div>
-
-                  <span className="genre-pill">
-                    {track.genre}
-                  </span>
-
-                  <button
-                    type="button"
-                    className="library-play-button"
-                    disabled={
-                      !track.audio_url
-                    }
-                    onClick={() =>
-                      // Playing from the playlist queues the
-                      // playlist's track order.
-                      playTrack(
-                        track,
-                        tracks,
-                      )
-                    }
-                  >
-                    {isThisTrackPlaying ? '❚❚' : '▶'}
-                  </button>
-
-                  <AddToQueueButton
-                    track={track}
-                    variant="full"
-                  />
-
-                  {isOwner && (
-                    <button
-                      type="button"
-                      className="logout-button playlist-remove-button"
-                      aria-label={`Remove ${track.song_title} from playlist`}
-                      disabled={
-                        isPending ||
-                        pendingTrackID !==
-                        null
-                      }
-                      onClick={() =>
-                        void handleRemoveTrack(
-                          track,
-                        )
-                      }
-                    >
-                      {isPending
-                        ? '...'
-                        : 'Remove'}
-                    </button>
-                  )}
-                </article>
+                  track={track}
+                  contextTracks={tracks}
+                  onRemove={
+                    isOwner
+                      ? handleRemoveTrack
+                      : undefined
+                  }
+                  removeLabel="Remove from playlist"
+                  removeDisabled={
+                    isPending ||
+                    pendingTrackID !== null
+                  }
+                />
               )
             })}
           </div>

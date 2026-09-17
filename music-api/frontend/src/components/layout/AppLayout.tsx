@@ -1,6 +1,13 @@
 import {
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
+
+import {
   NavLink,
   Outlet,
+  useLocation,
 } from 'react-router-dom'
 
 import { useAuth } from '../../context/AuthContext'
@@ -8,6 +15,14 @@ import { usePlatformSettings } from '../../context/PlatformSettingsContext'
 import MusicPlayer from '../player/MusicPlayer'
 
 function AppLayout() {
+  const location = useLocation()
+
+  const [isMobileMenuOpen, setIsMobileMenuOpen] =
+    useState(false)
+
+  const mobileMenuRef =
+    useRef<HTMLDivElement | null>(null)
+
   const {
     isAuthenticated,
     isArtist,
@@ -19,6 +34,14 @@ function AppLayout() {
     logoURL,
   } = usePlatformSettings()
 
+  useEffect(() => {
+    window.scrollTo({
+      top: 0,
+      left: 0,
+      behavior: 'instant',
+    })
+  }, [location.pathname])
+
   const navClass = ({
     isActive,
   }: {
@@ -27,6 +50,51 @@ function AppLayout() {
     isActive
       ? 'nav-link active'
       : 'nav-link'
+
+  useEffect(() => {
+    function handlePointerDown(
+      event: PointerEvent,
+    ) {
+      if (
+        mobileMenuRef.current &&
+        !mobileMenuRef.current.contains(
+          event.target as Node,
+        )
+      ) {
+        setIsMobileMenuOpen(false)
+      }
+    }
+
+    function handleKeyDown(
+      event: KeyboardEvent,
+    ) {
+      if (event.key === 'Escape') {
+        setIsMobileMenuOpen(false)
+      }
+    }
+
+    document.addEventListener(
+      'pointerdown',
+      handlePointerDown,
+    )
+
+    document.addEventListener(
+      'keydown',
+      handleKeyDown,
+    )
+
+    return () => {
+      document.removeEventListener(
+        'pointerdown',
+        handlePointerDown,
+      )
+
+      document.removeEventListener(
+        'keydown',
+        handleKeyDown,
+      )
+    }
+  }, [])
 
   return (
     <div className="app-shell">
@@ -181,6 +249,214 @@ function AppLayout() {
           </div>
         )}
       </aside>
+
+      <header className="mobile-app-header">
+        <div
+          className="mobile-more-menu"
+          ref={mobileMenuRef}
+        >
+          <button
+            type="button"
+            className="mobile-more-button"
+            aria-label="Open creator menu"
+            aria-expanded={isMobileMenuOpen}
+            onClick={() =>
+              setIsMobileMenuOpen(
+                (open) => !open,
+              )
+            }
+          >
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="5" r="1.7" />
+              <circle cx="12" cy="12" r="1.7" />
+              <circle cx="12" cy="19" r="1.7" />
+            </svg>
+          </button>
+
+          {isMobileMenuOpen && (
+            <div
+              className="mobile-more-popover"
+              role="menu"
+            >
+              {isArtist ? (
+                <>
+                  <NavLink
+                    to="/my-podcasts"
+                    className="mobile-more-item"
+                    role="menuitem"
+                    onClick={() =>
+                      setIsMobileMenuOpen(false)
+                    }
+                  >
+                    <span className="mobile-more-item-icon">
+                      <svg
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="12"
+                          cy="12"
+                          r="2.5"
+                        />
+
+                        <path d="M7.8 7.8a6 6 0 0 0 0 8.4" />
+                        <path d="M16.2 7.8a6 6 0 0 1 0 8.4" />
+                        <path d="M4.8 4.8a10 10 0 0 0 0 14.4" />
+                        <path d="M19.2 4.8a10 10 0 0 1 0 14.4" />
+                      </svg>
+                    </span>
+
+                    <span>
+                      <strong>Go Live</strong>
+                      <small>
+                        Start a live audio broadcast
+                      </small>
+                    </span>
+                  </NavLink>
+
+                  <NavLink
+                    to="/creator"
+                    className="mobile-more-item"
+                    role="menuitem"
+                    onClick={() =>
+                      setIsMobileMenuOpen(false)
+                    }
+                  >
+                    <span className="mobile-more-item-icon">
+                      <svg
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="4"
+                          y="4"
+                          width="6"
+                          height="6"
+                          rx="1"
+                        />
+
+                        <rect
+                          x="14"
+                          y="4"
+                          width="6"
+                          height="6"
+                          rx="1"
+                        />
+
+                        <rect
+                          x="4"
+                          y="14"
+                          width="6"
+                          height="6"
+                          rx="1"
+                        />
+
+                        <rect
+                          x="14"
+                          y="14"
+                          width="6"
+                          height="6"
+                          rx="1"
+                        />
+                      </svg>
+                    </span>
+
+                    <span>
+                      <strong>
+                        Creator Dashboard
+                      </strong>
+
+                      <small>
+                        Manage your creator account
+                      </small>
+                    </span>
+                  </NavLink>
+                </>
+              ) : isAuthenticated ? (
+                <div className="mobile-more-message">
+                  Creator tools become available
+                  after creator onboarding.
+                </div>
+              ) : (
+                <NavLink
+                  to="/login"
+                  className="mobile-more-item"
+                  role="menuitem"
+                  onClick={() =>
+                    setIsMobileMenuOpen(false)
+                  }
+                >
+                  <span>
+                    <strong>Sign in</strong>
+
+                    <small>
+                      Access your creator tools
+                    </small>
+                  </span>
+                </NavLink>
+              )}
+            </div>
+          )}
+        </div>
+
+        <NavLink
+          to="/"
+          className="mobile-header-brand"
+          aria-label={`${platformName} home`}
+        >
+          <span
+            className={
+              logoURL
+                ? 'mobile-header-logo has-logo'
+                : 'mobile-header-logo'
+            }
+          >
+            {logoURL ? (
+              <img
+                src={logoURL}
+                alt=""
+              />
+            ) : (
+              platformName
+                .trim()
+                .charAt(0)
+                .toUpperCase() || 'S'
+            )}
+          </span>
+
+          <strong>{platformName}</strong>
+        </NavLink>
+
+        <NavLink
+          to={
+            isAuthenticated
+              ? '/profile'
+              : '/login'
+          }
+          className="mobile-profile-button"
+          aria-label={
+            isAuthenticated
+              ? 'Open profile'
+              : 'Sign in'
+          }
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <circle
+              cx="12"
+              cy="8"
+              r="3.5"
+            />
+
+            <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
+          </svg>
+        </NavLink>
+      </header>
 
       <main className="main-content">
         <Outlet />
