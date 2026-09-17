@@ -3,10 +3,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent,
 } from 'react'
-
-import { Link } from 'react-router-dom'
 
 import { useAuth } from '../../context/AuthContext'
 import { useLibrary } from '../../context/LibraryContext'
@@ -226,12 +223,6 @@ function TrackRow({
     }
   }
 
-  function stopRowPlayback(
-    event: MouseEvent<HTMLElement>,
-  ) {
-    event.stopPropagation()
-  }
-
   async function handleLike() {
     if (
       !isAuthenticated ||
@@ -342,19 +333,9 @@ function TrackRow({
           {track.song_title}
         </strong>
 
-        {track.artist_id ? (
-          <Link
-            to={`/artists/${track.artist_id}`}
-            className="artist-link"
-            onClick={stopRowPlayback}
-          >
-            {track.artist_name}
-          </Link>
-        ) : (
-          <span>
-            {track.artist_name}
-          </span>
-        )}
+        <span className="track-artist-name">
+          {track.artist_name}
+        </span>
       </div>
 
       <div className="compact-track-tail">
@@ -370,7 +351,9 @@ function TrackRow({
         <div
           ref={menuRef}
           className="track-actions"
-          onClick={stopRowPlayback}
+          onClick={(event) => {
+            event.stopPropagation()
+          }}
         >
           <button
             type="button"
