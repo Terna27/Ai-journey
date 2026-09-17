@@ -29,6 +29,8 @@ import {
   type PlayableItem,
 } from "../types/player";
 
+export type RepeatMode = "off" | "all" | "one";
+
 type PlayerContextValue = {
   currentTrack: Music | null;
   currentPodcastEpisode: PodcastEpisode | null;
@@ -91,6 +93,12 @@ type PlayerContextValue = {
   playNext: () => void;
   playPrevious: () => void;
 
+  shuffleEnabled: boolean;
+  toggleShuffle: () => void;
+
+  repeatMode: RepeatMode;
+  cycleRepeatMode: () => void;
+
   isQueued: (musicID: number) => boolean;
 };
 
@@ -103,6 +111,7 @@ const PlayerContext = createContext<PlayerContextValue | undefined>(undefined);
  * autoplay policies would block it).
  */
 const QUEUE_STORAGE_KEY = "music_player_queue";
+const PLAYER_MODE_STORAGE_KEY = "music_player_modes";
 
 const PREVIOUS_RESTART_SECONDS = 3;
 
@@ -425,6 +434,144 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    * stale pending seek so it can never be applied to a
    * different item.
    */
+  /*
+   * Playback traversal modes.
+   *
+   * These are intentionally independent of the queue itself:
+   * queue order remains canonical while Shuffle only changes
+   * traversal order.
+   */
+  const [shuffleEnabled, setShuffleEnabled] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(PLAYER_MODE_STORAGE_KEY);
+
+      if (!raw) {
+        return false;
+      }
+
+      const parsed = JSON.parse(raw) as {
+        shuffleEnabled?: unknown;
+      };
+
+      return parsed.shuffleEnabled === true;
+    } catch {
+      return false;
+    }
+  });
+
+  const [repeatMode, setRepeatMode] =
+    useState<RepeatMode>(() => {
+      try {
+        const raw = sessionStorage.getItem(
+          PLAYER_MODE_STORAGE_KEY,
+        );
+
+        if (!raw) {
+          return "off";
+        }
+
+        const parsed = JSON.parse(raw) as {
+          repeatMode?: unknown;
+        };
+
+        return parsed.repeatMode === "all" ||
+          parsed.repeatMode === "one"
+          ? parsed.repeatMode
+          : "off";
+      } catch {
+        return "off";
+      }
+    });
+
+  const shuffleEnabledRef = useRef(shuffleEnabled);
+  const repeatModeRef = useRef<RepeatMode>(repeatMode);
+
+  /*
+   * Shuffle history stores playable keys rather than queue
+   * indexes. That keeps Previous meaningful even if queue
+   * positions change.
+   */
+  const shuffleHistoryRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    shuffleEnabledRef.current = shuffleEnabled;
+  }, [shuffleEnabled]);
+
+  useEffect(() => {
+    repeatModeRef.current = repeatMode;
+  }, [repeatMode]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        PLAYER_MODE_STORAGE_KEY,
+        JSON.stringify({
+          shuffleEnabled,
+          repeatMode,
+        }),
+      );
+    } catch {
+      // Storage failure must never break playback.
+    }
+  }, [shuffleEnabled, repeatMode]);
+
+  const toggleShuffle = useCallback(() => {
+    setShuffleEnabled((enabled) => {
+      const next = !enabled;
+
+      /*
+       * A new shuffle session starts with fresh traversal
+       * history. The currently playing item remains intact.
+       */
+      shuffleHistoryRef.current = [];
+
+      return next;
+    });
+  }, []);
+
+  const cycleRepeatMode = useCallback(() => {
+    setRepeatMode((mode) => {
+      if (mode === "off") {
+        return "all";
+      }
+
+      if (mode === "all") {
+        return "one";
+      }
+
+      return "off";
+    });
+  }, []);
+
+  /*
+   * Choose another queue item randomly without selecting the
+   * current item. The queue itself is never reordered.
+   */
+  const getRandomNextIndex = useCallback(() => {
+    const length = queueRef.current.length;
+    const currentIndex = indexRef.current;
+
+    if (length <= 1 || currentIndex < 0) {
+      return -1;
+    }
+
+    const candidates: number[] = [];
+
+    for (let index = 0; index < length; index += 1) {
+      if (index !== currentIndex) {
+        candidates.push(index);
+      }
+    }
+
+    if (candidates.length === 0) {
+      return -1;
+    }
+
+    return candidates[
+      Math.floor(Math.random() * candidates.length)
+    ];
+  }, []);
+
   const loadAndPlayIndex = useCallback(
     (index: number, seekSeconds = 0) => {
       const audio = audioRef.current;
@@ -534,14 +681,73 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
 
   useEffect(() => {
     handleEndedRef.current = () => {
-      const nextIndex = indexRef.current + 1;
+      const currentIndex = indexRef.current;
+      const currentQueue = queueRef.current;
 
-      if (nextIndex < queueRef.current.length) {
+      if (
+        currentIndex < 0 ||
+        currentQueue.length === 0
+      ) {
+        return;
+      }
+
+      /*
+       * Repeat One applies to NATURAL completion only.
+       * Manual Next still advances to another item.
+       */
+      if (repeatModeRef.current === "one") {
+        loadAndPlayIndex(currentIndex);
+        return;
+      }
+
+      if (shuffleEnabledRef.current) {
+        const currentItem = currentQueue[currentIndex];
+
+        if (currentItem) {
+          shuffleHistoryRef.current.push(
+            currentItem.key,
+          );
+        }
+
+        const randomIndex = getRandomNextIndex();
+
+        if (randomIndex >= 0) {
+          loadAndPlayIndex(randomIndex);
+          return;
+        }
+
+        /*
+         * A single-item queue can repeat only when Repeat All
+         * is explicitly enabled.
+         */
+        if (
+          repeatModeRef.current === "all" &&
+          currentQueue.length === 1
+        ) {
+          loadAndPlayIndex(currentIndex);
+          return;
+        }
+
+        saveCurrentState();
+        return;
+      }
+
+      const nextIndex = currentIndex + 1;
+
+      if (nextIndex < currentQueue.length) {
         loadAndPlayIndex(nextIndex);
         return;
       }
 
-      // Last track: remain ended cleanly.
+      if (
+        repeatModeRef.current === "all" &&
+        currentQueue.length > 0
+      ) {
+        loadAndPlayIndex(0);
+        return;
+      }
+
+      // Queue completed with Repeat Off.
       saveCurrentState();
     };
   });
@@ -1383,24 +1589,71 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
   );
 
   /*
-   * Skip to the next queued track.
-   * No-op at the end of the queue.
+   * Manual Next.
+   *
+   * Repeat One deliberately does NOT trap the user on the
+   * current track. Repeat One applies only when media ends
+   * naturally.
    */
   const playNext = useCallback(() => {
-    const nextIndex = indexRef.current + 1;
+    const currentIndex = indexRef.current;
+    const currentQueue = queueRef.current;
 
-    if (nextIndex < queueRef.current.length) {
-      loadAndPlayIndex(nextIndex);
+    if (
+      currentIndex < 0 ||
+      currentQueue.length === 0
+    ) {
+      return;
     }
-  }, [loadAndPlayIndex]);
+
+    if (shuffleEnabledRef.current) {
+      const currentItem = currentQueue[currentIndex];
+
+      if (currentItem) {
+        shuffleHistoryRef.current.push(
+          currentItem.key,
+        );
+      }
+
+      const randomIndex = getRandomNextIndex();
+
+      if (randomIndex >= 0) {
+        loadAndPlayIndex(randomIndex);
+        return;
+      }
+
+      if (
+        repeatModeRef.current === "all" &&
+        currentQueue.length === 1
+      ) {
+        loadAndPlayIndex(currentIndex);
+      }
+
+      return;
+    }
+
+    const nextIndex = currentIndex + 1;
+
+    if (nextIndex < currentQueue.length) {
+      loadAndPlayIndex(nextIndex);
+      return;
+    }
+
+    if (
+      repeatModeRef.current === "all" &&
+      currentQueue.length > 0
+    ) {
+      loadAndPlayIndex(0);
+    }
+  }, [getRandomNextIndex, loadAndPlayIndex]);
 
   /*
-   * Previous-track behavior:
+   * Previous:
    *
-   * - more than ~3 seconds into the song:
-   *   restart the current track
-   * - otherwise: go to the previous queued track,
-   *   or restart when already at the first track
+   * - after 3 seconds: restart current item
+   * - under Shuffle: walk actual shuffle history
+   * - otherwise: previous queue item
+   * - at queue start: restart current item
    */
   const playPrevious = useCallback(() => {
     const audio = audioRef.current;
@@ -1410,7 +1663,46 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       return;
     }
 
-    if (audio.currentTime > PREVIOUS_RESTART_SECONDS || currentIndex === 0) {
+    if (
+      audio.currentTime >
+      PREVIOUS_RESTART_SECONDS
+    ) {
+      audio.currentTime = 0;
+      timeRef.current = 0;
+      setCurrentTime(0);
+      return;
+    }
+
+    if (shuffleEnabledRef.current) {
+      while (shuffleHistoryRef.current.length > 0) {
+        const previousKey =
+          shuffleHistoryRef.current.pop();
+
+        if (!previousKey) {
+          continue;
+        }
+
+        const previousIndex =
+          queueRef.current.findIndex(
+            (item) => item.key === previousKey,
+          );
+
+        if (
+          previousIndex >= 0 &&
+          previousIndex !== currentIndex
+        ) {
+          loadAndPlayIndex(previousIndex);
+          return;
+        }
+      }
+
+      audio.currentTime = 0;
+      timeRef.current = 0;
+      setCurrentTime(0);
+      return;
+    }
+
+    if (currentIndex === 0) {
       audio.currentTime = 0;
       timeRef.current = 0;
       setCurrentTime(0);
@@ -1472,6 +1764,10 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
         reorderQueue,
         playNext,
         playPrevious,
+        shuffleEnabled,
+        toggleShuffle,
+        repeatMode,
+        cycleRepeatMode,
         isQueued,
       }}
     >

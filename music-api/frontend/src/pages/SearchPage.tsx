@@ -15,11 +15,8 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 
-import AddToPlaylistButton from '../components/music/AddToPlaylistButton'
-import AddToQueueButton from '../components/music/AddToQueueButton'
 
 import { useAuth } from '../context/AuthContext'
-import { useLibrary } from '../context/LibraryContext'
 import { usePlayer } from '../context/PlayerContext'
 
 import { getMusic,
@@ -70,11 +67,6 @@ function SearchPage() {
 
   const { isAuthenticated } =
     useAuth()
-
-  const {
-    isLiked,
-    toggleLike,
-  } = useLibrary()
 
   const {
     currentTrack,
@@ -207,13 +199,10 @@ useEffect(() => {
   }, [])
 
   const [
-    pendingLikeTrackID,
-    setPendingLikeTrackID,
   ] = useState<number | null>(null)
 
   const [
     likeError,
-    setLikeError,
   ] = useState('')
 
   useEffect(() => {
@@ -630,45 +619,6 @@ useEffect(() => {
     )
   }
 
-  async function handleLike(
-    track: Music,
-  ) {
-    if (!isAuthenticated) {
-      navigate('/login', {
-        state: {
-          message:
-            'Please log in to like music.',
-        },
-      })
-
-      return
-    }
-
-    if (
-      pendingLikeTrackID !== null
-    ) {
-      return
-    }
-
-    try {
-      setPendingLikeTrackID(
-        track.id,
-      )
-
-      setLikeError('')
-
-      await toggleLike(track)
-    } catch (err) {
-      setLikeError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to update liked songs',
-      )
-    } finally {
-      setPendingLikeTrackID(null)
-    }
-  }
-
   const trackHasMore =
     result?.pagination
       .track_has_more ?? false
@@ -693,6 +643,114 @@ useEffect(() => {
               artistHasMore ||
               releaseHasMore
             )
+
+  const renderMusicCard = (track: Music) => {
+    const isCurrentTrack =
+      currentTrack?.id === track.id
+
+    const isThisTrackPlaying =
+      isCurrentTrack && isPlaying
+
+    return (
+      <article
+        key={track.id}
+        className={[
+          'search-music-card',
+          isCurrentTrack
+            ? 'is-current'
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        <button
+          type="button"
+          className="search-music-card-main"
+          aria-label={
+            track.audio_url
+              ? isThisTrackPlaying
+                ? `Pause ${track.song_title}`
+                : `Play ${track.song_title}`
+              : `${track.song_title} has no audio available`
+          }
+          disabled={!track.audio_url}
+          onClick={() => handlePlay(track)}
+        >
+          <span className="search-music-artwork">
+            {track.image_url ? (
+              <img
+                src={track.image_url}
+                alt={`${track.song_title} cover`}
+                loading="lazy"
+              />
+            ) : (
+              <span
+                className="search-music-artwork-placeholder"
+                aria-hidden="true"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M9 18V6l9-2v12" />
+                  <circle cx="6.5" cy="18" r="2.5" />
+                  <circle cx="15.5" cy="16" r="2.5" />
+                </svg>
+              </span>
+            )}
+
+            {track.audio_url && (
+              <span
+                className={[
+                  'search-music-play-state',
+                  isThisTrackPlaying
+                    ? 'is-playing'
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                aria-hidden="true"
+              >
+                {isThisTrackPlaying ? (
+                  <svg viewBox="0 0 24 24">
+                    <path d="M8 6v12M16 6v12" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24">
+                    <path
+                      d="M9 6.5 18 12l-9 5.5v-11Z"
+                      fill="currentColor"
+                      stroke="none"
+                    />
+                  </svg>
+                )}
+              </span>
+            )}
+          </span>
+
+          <span className="search-music-card-copy">
+            <strong title={track.song_title}>
+              {track.song_title}
+            </strong>
+
+            <span title={track.artist_name}>
+              {track.artist_name}
+            </span>
+
+            {track.genre && (
+              <small title={track.genre}>
+                {track.genre}
+              </small>
+            )}
+          </span>
+        </button>
+      </article>
+    )
+  }
 
   return (
     <>
@@ -1098,144 +1156,8 @@ useEffect(() => {
                   </div>
                 </div>
 
-                <div className="search-track-list">
-                  {browseTracks.map((track) => {
-                    const isCurrentTrack =
-                      currentTrack?.id === track.id
-
-                    const isThisTrackPlaying =
-                      isCurrentTrack && isPlaying
-
-                    const trackIsLiked =
-                      isLiked(track.id)
-
-                    const isLikePending =
-                      pendingLikeTrackID === track.id
-
-                    return (
-                      <article
-                        key={track.id}
-                        className="library-track search-track-row"
-                      >
-                        <div className="library-track-cover">
-                          {track.image_url ? (
-                            <img
-                              src={track.image_url}
-                              alt={`${track.song_title} cover`}
-                            />
-                          ) : (
-                            <span className="search-track-artwork-placeholder">
-                              M
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="library-track-info">
-                          <strong>
-                            {track.song_title}
-                          </strong>
-
-                          <span>
-                            {track.artist_id ? (
-                              <Link
-                                to={`/artists/${track.artist_id}`}
-                                className="artist-link"
-                              >
-                                {track.artist_name}
-                              </Link>
-                            ) : (
-                              track.artist_name
-                            )}
-                          </span>
-                        </div>
-
-                        <span className="genre-pill">
-                          {track.genre}
-                        </span>
-
-                        {track.audio_url ? (
-                          <button
-                            type="button"
-                            className="track-play-button"
-                            aria-label={
-                              isThisTrackPlaying
-                                ? `Pause ${track.song_title}`
-                                : `Play ${track.song_title}`
-                            }
-                            onClick={() =>
-                              handlePlay(track)
-                            }
-                          >
-                            {isThisTrackPlaying
-                              ? '❚❚'
-                              : '▶'}
-                          </button>
-                        ) : (
-                          <span className="search-track-no-audio">
-                            —
-                          </span>
-                        )}
-
-                        {isAuthenticated ? (
-                          <AddToQueueButton
-                            track={track}
-                          />
-                        ) : (
-                          <span />
-                        )}
-
-                        {isAuthenticated ? (
-                          <AddToPlaylistButton
-                            track={track}
-                          />
-                        ) : (
-                          <span />
-                        )}
-
-                        {isAuthenticated ? (
-                          <button
-                            type="button"
-                            className={`music-like-button${
-                              trackIsLiked
-                                ? ' is-liked'
-                                : ''
-                            }`}
-                            aria-label={
-                              trackIsLiked
-                                ? `Unlike ${track.song_title}`
-                                : `Like ${track.song_title}`
-                            }
-                            aria-pressed={trackIsLiked}
-                            disabled={isLikePending}
-                            onClick={() =>
-                              void handleLike(track)
-                            }
-                          >
-                            <svg
-                              className="music-like-icon"
-                              viewBox="0 0 24 24"
-                              aria-hidden="true"
-                            >
-                              <path
-                                d="M12 21s-7.2-4.35-9.5-8.5C.85 9.5 2.15 5.5 5.75 4.5c2.15-.6 4.15.25 5.25 1.85C12.1 4.75 14.1 3.9 16.25 4.5c3.6 1 4.9 5 3.25 8C17.2 16.65 12 21 12 21Z"
-                                fill={
-                                  trackIsLiked
-                                    ? 'currentColor'
-                                    : 'none'
-                                }
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                          </button>
-                        ) : (
-                          <span />
-                        )}
-                      </article>
-                    )
-                  })}
+                <div className="search-music-grid">
+                  {browseTracks.map(renderMusicCard)}
                 </div>
               </section>
             )}
@@ -1466,170 +1388,8 @@ useEffect(() => {
                     </span>
                   </div>
 
-                  <div className="search-track-list">
-                    {result.tracks.map(
-                      (track) => {
-                        const isCurrentTrack =
-                          currentTrack
-                            ?.id ===
-                          track.id
-
-                        const isThisTrackPlaying =
-                          isCurrentTrack &&
-                          isPlaying
-
-                        const trackIsLiked =
-                          isLiked(
-                            track.id,
-                          )
-
-                        const isLikePending =
-                          pendingLikeTrackID ===
-                          track.id
-
-                        return (
-                          <article
-                            key={
-                              track.id
-                            }
-                            className="library-track search-track-row"
-                          >
-                            <div className="library-track-cover">
-                              {track.image_url && (
-                                <img
-                                  src={
-                                    track.image_url
-                                  }
-                                  alt={`${track.song_title} cover`}
-                                />
-                              )}
-                            </div>
-
-                            <div className="library-track-info">
-                              <strong>
-                                {
-                                  track.song_title
-                                }
-                              </strong>
-
-                              <span>
-                                {track.artist_id ? (
-                                  <Link
-                                    to={`/artists/${track.artist_id}`}
-                                    className="artist-link"
-                                  >
-                                    {
-                                      track.artist_name
-                                    }
-                                  </Link>
-                                ) : (
-                                  track.artist_name
-                                )}
-                              </span>
-                            </div>
-
-                            <span className="genre-pill">
-                              {
-                                track.genre
-                              }
-                            </span>
-
-                            {track.audio_url ? (
-                              <button
-                                type="button"
-                                className="track-play-button"
-                                aria-label={
-                                  isThisTrackPlaying
-                                    ? `Pause ${track.song_title}`
-                                    : `Play ${track.song_title}`
-                                }
-                                onClick={() =>
-                                  handlePlay(
-                                    track,
-                                  )
-                                }
-                              >
-                                {isThisTrackPlaying
-                                  ? '❚❚'
-                                  : '▶'}
-                              </button>
-                            ) : (
-                              <span className="search-track-no-audio">
-                                —
-                              </span>
-                            )}
-
-                            {isAuthenticated ? (
-                              <AddToQueueButton
-                                track={
-                                  track
-                                }
-                              />
-                            ) : (
-                              <span />
-                            )}
-
-                            {isAuthenticated ? (
-                              <AddToPlaylistButton
-                                track={
-                                  track
-                                }
-                              />
-                            ) : (
-                              <span />
-                            )}
-
-                            {isAuthenticated ? (
-                              <button
-                                type="button"
-                                className={`music-like-button${
-                                  trackIsLiked
-                                    ? ' is-liked'
-                                    : ''
-                                }`}
-                                aria-label={
-                                  trackIsLiked
-                                    ? `Unlike ${track.song_title}`
-                                    : `Like ${track.song_title}`
-                                }
-                                aria-pressed={
-                                  trackIsLiked
-                                }
-                                disabled={
-                                  isLikePending
-                                }
-                                onClick={() =>
-                                  void handleLike(
-                                    track,
-                                  )
-                                }
-                              >
-                                <svg
-                                  className="music-like-icon"
-                                  viewBox="0 0 24 24"
-                                  aria-hidden="true"
-                                >
-                                  <path
-                                    d="M12 21s-7.2-4.35-9.5-8.5C.85 9.5 2.15 5.5 5.75 4.5c2.15-.6 4.15.25 5.25 1.85C12.1 4.75 14.1 3.9 16.25 4.5c3.6 1 4.9 5 3.25 8C17.2 16.65 12 21 12 21Z"
-                                    fill={
-                                      trackIsLiked
-                                        ? 'currentColor'
-                                        : 'none'
-                                    }
-                                    stroke="currentColor"
-                                    strokeWidth="1.8"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                  />
-                                </svg>
-                              </button>
-                            ) : (
-                              <span />
-                            )}
-                          </article>
-                        )
-                      },
-                    )}
+                  <div className="search-music-grid">
+                    {result.tracks.map(renderMusicCard)}
                   </div>
                 </section>
               )}

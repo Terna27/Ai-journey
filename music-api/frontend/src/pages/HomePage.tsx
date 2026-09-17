@@ -15,12 +15,14 @@ import { useLibrary } from '../context/LibraryContext'
 import { usePlayer } from '../context/PlayerContext'
 
 import {
+  getDiscovery,
   getHeroArtists,
   getMusic,
 } from '../lib/api'
 
 import type {
   DiscoveryHeroArtist,
+  DiscoveryResponse,
 } from '../types/discovery'
 
 import type { Music } from '../types/music'
@@ -135,6 +137,23 @@ function HomePage() {
     useState<Music[]>([])
 
   const [
+    mobileDiscovery,
+    setMobileDiscovery,
+  ] = useState<DiscoveryResponse | null>(
+    null,
+  )
+
+  const [
+    mobileDiscoveryLoading,
+    setMobileDiscoveryLoading,
+  ] = useState(true)
+
+  const [
+    mobileDiscoveryError,
+    setMobileDiscoveryError,
+  ] = useState('')
+
+  const [
     heroArtists,
     setHeroArtists,
   ] = useState<
@@ -209,6 +228,42 @@ function HomePage() {
     }
 
     void loadMusic()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadMobileDiscovery() {
+      try {
+        setMobileDiscoveryLoading(true)
+        setMobileDiscoveryError('')
+
+        const result =
+          await getDiscovery()
+
+        if (!cancelled) {
+          setMobileDiscovery(result)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setMobileDiscoveryError(
+            err instanceof Error
+              ? err.message
+              : 'Failed to load discovery',
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setMobileDiscoveryLoading(false)
+        }
+      }
+    }
+
+    void loadMobileDiscovery()
 
     return () => {
       cancelled = true
@@ -401,6 +456,322 @@ function HomePage() {
     } finally {
       setPendingLikeTrackID(null)
     }
+  }
+
+  function renderMobileDiscoveryTracks(
+    tracks: Music[],
+  ) {
+    if (tracks.length === 0) {
+      return (
+        <div className="mobile-home-empty">
+          No music available yet.
+        </div>
+      )
+    }
+
+    return (
+      <div className="mobile-home-media-grid">
+        {tracks.map((track) => {
+          const isCurrent =
+            currentTrack?.id === track.id
+
+          const isCurrentPlaying =
+            isCurrent && isPlaying
+
+          return (
+            <article
+              className={`mobile-home-music-card${
+                isCurrent
+                  ? ' is-current'
+                  : ''
+              }`}
+              key={track.id}
+            >
+              <button
+                type="button"
+                className="mobile-home-music-main"
+                disabled={!track.audio_url}
+                aria-label={
+                  isCurrentPlaying
+                    ? `Pause ${track.song_title}`
+                    : `Play ${track.song_title}`
+                }
+                onClick={() =>
+                  handlePlay(track)
+                }
+              >
+                <span className="mobile-home-artwork">
+                  {track.image_url ? (
+                    <img
+                      src={track.image_url}
+                      alt={`${track.song_title} cover`}
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span
+                      className="mobile-home-artwork-placeholder"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M9 18V6l9-2v12" />
+                        <circle
+                          cx="6.5"
+                          cy="18"
+                          r="2.5"
+                        />
+                        <circle
+                          cx="15.5"
+                          cy="16"
+                          r="2.5"
+                        />
+                      </svg>
+                    </span>
+                  )}
+
+                  {track.audio_url && (
+                    <span
+                      className={`mobile-home-play-state${
+                        isCurrentPlaying
+                          ? ' is-playing'
+                          : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {isCurrentPlaying ? (
+                        <svg viewBox="0 0 24 24">
+                          <path d="M8 6v12M16 6v12" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24">
+                          <path d="m9 7 8 5-8 5Z" />
+                        </svg>
+                      )}
+                    </span>
+                  )}
+                </span>
+
+                <span className="mobile-home-card-copy">
+                  <strong>
+                    {track.song_title}
+                  </strong>
+
+                  <span>
+                    {track.artist_name}
+                  </span>
+
+                  <small>
+                    {track.genre}
+                  </small>
+                </span>
+              </button>
+            </article>
+          )
+        })}
+      </div>
+    )
+  }
+
+  function renderMobileDiscoveryFeed() {
+    if (mobileDiscoveryLoading) {
+      return (
+        <section className="mobile-home-discovery">
+          <div className="mobile-home-status">
+            Loading discovery...
+          </div>
+        </section>
+      )
+    }
+
+    if (
+      mobileDiscoveryError ||
+      !mobileDiscovery
+    ) {
+      return (
+        <section className="mobile-home-discovery">
+          <div className="mobile-home-status is-error">
+            {mobileDiscoveryError ||
+              'Discovery is unavailable.'}
+          </div>
+        </section>
+      )
+    }
+
+    return (
+      <div className="mobile-home-discovery">
+        <section className="mobile-home-section">
+          <div className="mobile-home-section-heading">
+            <div>
+              <span>FRESH MUSIC</span>
+              <h3>New tracks</h3>
+            </div>
+
+            <Link to="/discover">
+              See all
+            </Link>
+          </div>
+
+          {renderMobileDiscoveryTracks(
+            mobileDiscovery.new_tracks,
+          )}
+        </section>
+
+        <section className="mobile-home-section">
+          <div className="mobile-home-section-heading">
+            <div>
+              <span>RELEASES</span>
+              <h3>New releases</h3>
+            </div>
+
+            <Link to="/discover">
+              See all
+            </Link>
+          </div>
+
+          {mobileDiscovery.new_releases.length ===
+          0 ? (
+            <div className="mobile-home-empty">
+              No published releases yet.
+            </div>
+          ) : (
+            <div className="mobile-home-release-strip">
+              {mobileDiscovery.new_releases.map(
+                (release) => (
+                  <Link
+                    key={release.id}
+                    to={`/releases/${release.id}`}
+                    className="mobile-home-release-card"
+                  >
+                    <span className="mobile-home-release-cover">
+                      {release.cover_image_url ? (
+                        <img
+                          src={
+                            release.cover_image_url
+                          }
+                          alt={`${release.title} cover`}
+                          loading="lazy"
+                        />
+                      ) : (
+                        <span>
+                          {release.release_type}
+                        </span>
+                      )}
+                    </span>
+
+                    <strong>
+                      {release.title}
+                    </strong>
+
+                    <small>
+                      {release.artist_name}
+                    </small>
+                  </Link>
+                ),
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="mobile-home-section">
+          <div className="mobile-home-section-heading">
+            <div>
+              <span>ARTISTS</span>
+              <h3>Popular artists</h3>
+            </div>
+
+            <Link to="/discover">
+              See all
+            </Link>
+          </div>
+
+          {mobileDiscovery.popular_artists.length ===
+          0 ? (
+            <div className="mobile-home-empty">
+              No artists available yet.
+            </div>
+          ) : (
+            <div className="mobile-home-artist-strip">
+              {mobileDiscovery.popular_artists.map(
+                (artist) => (
+                  <Link
+                    key={artist.id}
+                    to={`/artists/${artist.id}`}
+                    className="mobile-home-artist-card"
+                  >
+                    <span className="mobile-home-artist-avatar">
+                      {artist.name
+                        .charAt(0)
+                        .toUpperCase()}
+                    </span>
+
+                    <strong>
+                      {artist.name}
+                    </strong>
+
+                    <small>
+                      Artist
+                    </small>
+                  </Link>
+                ),
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="mobile-home-section">
+          <div className="mobile-home-section-heading">
+            <div>
+              <span>GENRES</span>
+              <h3>Browse by genre</h3>
+            </div>
+
+            <Link to="/discover">
+              See all
+            </Link>
+          </div>
+
+          {mobileDiscovery.genres.length ===
+          0 ? (
+            <div className="mobile-home-empty">
+              No genres available yet.
+            </div>
+          ) : (
+            <div className="mobile-home-genre-grid">
+              {mobileDiscovery.genres.map(
+                (genre) => (
+                  <Link
+                    key={genre.name}
+                    to={`/search?q=${encodeURIComponent(
+                      genre.name,
+                    )}&type=track&genre=${encodeURIComponent(
+                      genre.name,
+                    )}`}
+                    className="mobile-home-genre-card"
+                  >
+                    <strong>
+                      {genre.name}
+                    </strong>
+
+                    <span>
+                      {genre.track_count}{' '}
+                      {genre.track_count === 1
+                        ? 'track'
+                        : 'tracks'}
+                    </span>
+                  </Link>
+                ),
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+    )
   }
 
   return (
@@ -841,7 +1212,7 @@ function HomePage() {
                     pendingLikeTrackID ===
                     track.id
 
-                  return (
+                return (
                     <article
                       className="music-card"
                       key={track.id}
@@ -982,6 +1353,8 @@ function HomePage() {
             </div>
           )}
       </section>
+
+      {renderMobileDiscoveryFeed()}
     </>
   )
 }

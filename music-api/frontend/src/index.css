@@ -501,3 +501,1815 @@ a:focus-visible {
     height: 38px;
   }
 }
+
+/* SALEM-X TRACK MENU PLAYLIST FIX */
+
+/*
+ * AddToPlaylistButton lives inside the track action menu.
+ * Force its trigger to behave exactly like the other menu rows.
+ */
+.track-actions-menu .track-menu-playlist {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.track-actions-menu
+.track-menu-playlist
+.add-to-playlist {
+  position: static;
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+
+.track-actions-menu
+.track-menu-playlist
+.add-to-playlist-trigger {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100% !important;
+  min-width: 0;
+  min-height: 42px;
+  margin: 0;
+  padding: 8px 9px !important;
+  border: 0 !important;
+  border-radius: 7px;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: left;
+  opacity: 1 !important;
+  visibility: visible !important;
+  cursor: pointer;
+}
+
+.track-actions-menu
+.track-menu-playlist
+.add-to-playlist-trigger:hover,
+.track-actions-menu
+.track-menu-playlist
+.add-to-playlist-trigger:focus-visible {
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: var(--text-primary) !important;
+  outline: none;
+}
+
+/*
+ * The playlist selector becomes a modal-style surface.
+ * This avoids trying to fit a popup inside the mobile
+ * bottom-sheet action menu.
+ */
+.track-actions-menu
+.track-menu-playlist
+.add-to-playlist-menu {
+  position: fixed !important;
+  z-index: 1000 !important;
+
+  left: 50% !important;
+  right: auto !important;
+  top: 50% !important;
+  bottom: auto !important;
+
+  width: min(
+    380px,
+    calc(100vw - 28px)
+  ) !important;
+
+  max-height: min(
+    600px,
+    calc(100dvh - 80px)
+  );
+
+  margin: 0 !important;
+  padding: 12px;
+
+  overflow-x: hidden;
+  overflow-y: auto;
+
+  transform:
+    translate(-50%, -50%) !important;
+
+  border:
+    1px solid
+    var(--border-subtle);
+
+  border-radius: 14px;
+
+  background:
+    var(--bg-dark-surface);
+
+  box-shadow:
+    0 28px 90px
+    rgba(0, 0, 0, 0.78);
+
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+@media (max-width: 760px) {
+  .track-actions-menu
+  .track-menu-playlist
+  .add-to-playlist-trigger {
+    min-height: 46px;
+    padding: 10px 9px !important;
+  }
+
+  .track-actions-menu
+  .track-menu-playlist
+  .add-to-playlist-menu {
+    left: 12px !important;
+    right: 12px !important;
+
+    top: auto !important;
+
+    bottom:
+      calc(
+        12px +
+        env(
+          safe-area-inset-bottom,
+          0px
+        )
+      ) !important;
+
+    width: auto !important;
+
+    max-height:
+      min(
+        70dvh,
+        620px
+      );
+
+    transform: none !important;
+
+    border-radius: 16px;
+  }
+}
+/* SALEM-X MOBILE BACK CONTROL */
+
+.mobile-back-button {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .mobile-app-header {
+    grid-template-columns:
+      40px
+      40px
+      minmax(0, 1fr)
+      40px;
+    gap: 2px;
+  }
+
+  .mobile-back-button {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-primary);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+
+  .mobile-back-button svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .mobile-back-button:hover,
+  .mobile-back-button:focus-visible {
+    background: rgba(255, 255, 255, 0.07);
+    outline: none;
+  }
+
+  .mobile-header-brand {
+    min-width: 0;
+  }
+
+  .mobile-header-brand strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 360px) {
+  .mobile-app-header {
+    grid-template-columns:
+      36px
+      36px
+      minmax(0, 1fr)
+      36px;
+  }
+
+  .mobile-back-button {
+    width: 36px;
+    height: 38px;
+  }
+}
+/* SALEM-X MINI PLAYER TITLE MARQUEE */
+
+/*
+ * The copy area must never be allowed to widen the player.
+ */
+.mobile-mini-copy {
+  min-width: 0;
+  overflow: hidden;
+}
+
+/*
+ * This is the visible title window.
+ *
+ * Anything travelling left disappears here rather than
+ * expanding across the playback controls.
+ */
+.mobile-mini-title-marquee {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+
+  /*
+   * Small edge masks make the title appear to disappear
+   * naturally into the artwork/player boundary.
+   */
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent 0,
+      #000 7px,
+      #000 calc(100% - 10px),
+      transparent 100%
+    );
+
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 0,
+      #000 7px,
+      #000 calc(100% - 10px),
+      transparent 100%
+    );
+}
+
+.mobile-mini-title-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  min-width: 100%;
+  will-change: transform;
+}
+
+.mobile-mini-title-text {
+  display: block;
+  flex: 0 0 auto;
+  max-width: none;
+  overflow: visible;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.mobile-mini-title-gap {
+  flex: 0 0 auto;
+  padding-inline: 30px;
+  color: var(--text-muted);
+  font-size: 8px;
+}
+
+/*
+ * Mobile playback is where the marquee is needed.
+ *
+ * Two copies of the title make the movement continuous:
+ *
+ *   Title  •  Title  •  Title...
+ *
+ * translateX(-50%) moves exactly one repeating unit.
+ */
+@media (max-width: 760px) {
+  .mobile-mini-title-track {
+    animation:
+      salem-x-mini-title-scroll
+      12s
+      linear
+      infinite;
+  }
+
+  .mobile-mini-artist {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin-top: 2px;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    color: var(--text-secondary);
+    font-size: 10px;
+    line-height: 1.25;
+  }
+}
+
+@keyframes salem-x-mini-title-scroll {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(
+      calc(-50% - 15px)
+    );
+  }
+}
+
+/*
+ * Accessibility: users who request reduced motion still
+ * get a clean, constrained player without animation.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .mobile-mini-title-track {
+    width: 100%;
+    animation: none;
+  }
+
+  .mobile-mini-title-track
+  .mobile-mini-title-text:first-child {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-mini-title-track
+  .mobile-mini-title-gap,
+  .mobile-mini-title-track
+  .mobile-mini-title-text[aria-hidden="true"] {
+    display: none;
+  }
+}
+/* SALEM-X SHUFFLE REPEAT CONTROLS */
+
+.mobile-mode-control {
+  position: relative;
+}
+
+.mobile-mode-control.active {
+  color: var(--color-primary-orange);
+}
+
+.repeat-control-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.repeat-one-indicator {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+
+  display: grid;
+  place-items: center;
+
+  min-width: 13px;
+  height: 13px;
+  padding: 0 2px;
+
+  border-radius: 999px;
+
+  background: var(--color-primary-orange);
+  color: #0b0b0d;
+
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+@media (max-width: 760px) {
+  /*
+   * Five controls:
+   * Shuffle / Previous / Play / Next / Repeat
+   */
+  .mobile-primary-controls {
+    display: grid !important;
+    grid-template-columns:
+      minmax(42px, 1fr)
+      minmax(42px, 1fr)
+      minmax(58px, 1.15fr)
+      minmax(42px, 1fr)
+      minmax(42px, 1fr);
+
+    align-items: center;
+    justify-items: center;
+
+    width: 100%;
+    gap: 4px;
+  }
+
+  .mobile-primary-controls
+  .mobile-media-control {
+    display: grid !important;
+    place-items: center;
+
+    width: 44px;
+    height: 44px;
+
+    padding: 0;
+    visibility: visible !important;
+    opacity: 1;
+  }
+
+  .mobile-primary-controls
+  .mobile-media-play {
+    display: grid !important;
+    place-items: center;
+
+    width: 58px;
+    height: 58px;
+
+    visibility: visible !important;
+    opacity: 1;
+  }
+
+  .mobile-primary-controls
+  button:disabled {
+    opacity: 0.38;
+  }
+
+  /*
+   * Compact player:
+   * Previous / Play / Next.
+   */
+  .mobile-mini-actions {
+    display: flex !important;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 1px;
+  }
+
+  .mobile-mini-action {
+    display: grid !important;
+    place-items: center;
+
+    width: 38px;
+    height: 42px;
+
+    padding: 0;
+    visibility: visible !important;
+  }
+
+  /*
+   * The title area gets whatever space remains after artwork
+   * and the three playback buttons. It must never push those
+   * controls off-screen.
+   */
+  .mobile-mini-player-main {
+    min-width: 0;
+  }
+
+  .mobile-mini-copy {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 390px) {
+  .mobile-primary-controls {
+    grid-template-columns:
+      40px
+      42px
+      minmax(56px, 1fr)
+      42px
+      40px;
+
+    gap: 1px;
+  }
+
+  .mobile-primary-controls
+  .mobile-media-control {
+    width: 40px;
+    height: 42px;
+  }
+
+  .mobile-primary-controls
+  .mobile-media-play {
+    width: 56px;
+    height: 56px;
+  }
+
+  .mobile-mini-action {
+    width: 35px;
+  }
+}
+
+@media (max-width: 360px) {
+  .mobile-primary-controls {
+    grid-template-columns:
+      36px
+      39px
+      minmax(54px, 1fr)
+      39px
+      36px;
+  }
+
+  .mobile-primary-controls
+  .mobile-media-control {
+    width: 36px;
+  }
+
+  /*
+   * Preserve title room on very narrow phones while keeping
+   * all transport controls accessible.
+   */
+  .mobile-mini-action {
+    width: 33px;
+  }
+
+  .mobile-mini-action svg {
+    width: 19px;
+    height: 19px;
+  }
+}
+/* SALEM-X SEARCH DISCOVERY EXPERIENCE */
+
+.search-music-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fill, minmax(155px, 1fr));
+  gap: 14px;
+}
+
+.search-music-card {
+  min-width: 0;
+}
+
+.search-music-card-main {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+
+  border: 0;
+  background: transparent;
+  color: inherit;
+
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-music-card-main:disabled {
+  cursor: default;
+}
+
+.search-music-artwork {
+  position: relative;
+  display: block;
+
+  width: 100%;
+  aspect-ratio: 1;
+
+  overflow: hidden;
+  border-radius: 10px;
+
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.search-music-artwork img {
+  display: block;
+  width: 100%;
+  height: 100%;
+
+  object-fit: cover;
+
+  transition:
+    transform 180ms ease,
+    filter 180ms ease;
+}
+
+.search-music-artwork-placeholder {
+  width: 100%;
+  height: 100%;
+
+  display: grid;
+  place-items: center;
+
+  background:
+    var(--gradient-card-amber);
+  color: var(--text-muted);
+}
+
+.search-music-artwork-placeholder svg {
+  width: 34px;
+  height: 34px;
+}
+
+.search-music-play-state {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+
+  width: 38px;
+  height: 38px;
+
+  display: grid;
+  place-items: center;
+
+  border-radius: 50%;
+
+  background: var(--gradient-fire);
+  color: #fff;
+
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.34);
+
+  opacity: 0;
+  transform: translateY(4px);
+
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.search-music-play-state svg {
+  width: 18px;
+  height: 18px;
+
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.search-music-play-state.is-playing,
+.search-music-card.is-current
+  .search-music-play-state {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.search-music-card-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+
+  padding-top: 8px;
+}
+
+.search-music-card-copy strong,
+.search-music-card-copy span,
+.search-music-card-copy small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-music-card-copy strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.search-music-card-copy span {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.search-music-card-copy small {
+  margin-top: 2px;
+
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .search-music-card-main:hover
+    .search-music-artwork img {
+    transform: scale(1.025);
+    filter: brightness(0.82);
+  }
+
+  .search-music-card-main:hover
+    .search-music-play-state {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/*
+ * Mobile Search deliberately removes desktop discovery
+ * controls. Search remains the only required interaction.
+ */
+@media (max-width: 760px) {
+  .search-page-header {
+    margin-bottom: 12px;
+  }
+
+  .search-page-header .eyebrow,
+  .search-page-intro {
+    display: none;
+  }
+
+  .search-page-header h2 {
+    margin: 0;
+
+    font-size: 20px;
+    line-height: 1.2;
+  }
+
+  .search-panel {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .search-form {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 1fr)
+      auto;
+
+    align-items: stretch;
+    gap: 7px;
+  }
+
+  .search-autocomplete {
+    min-width: 0;
+  }
+
+  .search-autocomplete > input {
+    width: 100%;
+    min-width: 0;
+    height: 42px;
+
+    padding-inline: 13px;
+
+    font-size: 13px;
+  }
+
+  .search-form > .primary-button {
+    min-width: 70px;
+    height: 42px;
+    padding-inline: 13px;
+
+    font-size: 12px;
+  }
+
+  /*
+   * Tabs, Sort and Genre remain available on desktop.
+   */
+  .search-controls {
+    display: none !important;
+  }
+
+  .search-summary {
+    margin-top: 18px;
+    margin-bottom: 10px;
+  }
+
+  .search-summary .eyebrow,
+  .search-browse-description {
+    display: none;
+  }
+
+  .search-summary h3 {
+    margin: 0;
+
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  .search-summary > span {
+    font-size: 10px;
+  }
+
+  .search-result-section {
+    margin-top: 16px;
+  }
+
+  .search-result-section
+    .section-heading {
+    margin-bottom: 10px;
+  }
+
+  .search-result-section
+    .section-heading .eyebrow {
+    display: none;
+  }
+
+  .search-result-section
+    .section-heading h3 {
+    font-size: 16px;
+  }
+
+  /*
+   * Two stable columns on normal phones.
+   */
+  .search-music-grid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+
+    gap:
+      16px
+      10px;
+  }
+
+  .search-music-artwork {
+    border-radius: 8px;
+  }
+
+  /*
+   * Touch interfaces don't rely on hover.
+   * Keep the play state subtly visible.
+   */
+  .search-music-play-state {
+    width: 34px;
+    height: 34px;
+
+    right: 7px;
+    bottom: 7px;
+
+    opacity: 0.92;
+    transform: none;
+  }
+
+  .search-music-play-state svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .search-music-card-copy {
+    padding-top: 7px;
+  }
+
+  .search-music-card-copy strong {
+    font-size: 12px;
+  }
+
+  .search-music-card-copy span {
+    font-size: 10.5px;
+  }
+
+  .search-music-card-copy small {
+    font-size: 9.5px;
+  }
+
+  /*
+   * Artist and release results remain available after a
+   * search, but their grids must not overflow mobile.
+   */
+  .search-artist-grid,
+  .search-release-grid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+
+  .search-suggestions {
+    max-height: min(
+      55dvh,
+      390px
+    );
+
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 390px) {
+  .search-music-grid {
+    gap:
+      14px
+      8px;
+  }
+
+  .search-form {
+    gap: 6px;
+  }
+
+  .search-form > .primary-button {
+    min-width: 66px;
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .search-music-grid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+
+    gap:
+      13px
+      7px;
+  }
+
+  .search-music-play-state {
+    width: 31px;
+    height: 31px;
+  }
+
+  .search-music-card-copy strong {
+    font-size: 11.5px;
+  }
+}
+/* SALEM-X RESPONSIVE MEDIA SYSTEM */
+
+/*
+ * Core media rules
+ *
+ * Artwork / release covers:
+ *   square and object-fit cover.
+ *
+ * Hero media:
+ *   controlled landscape crop.
+ *
+ * Player:
+ *   responsive square artwork with bounded desktop size.
+ */
+
+img,
+video {
+  max-width: 100%;
+}
+
+/* ---------------------------------------------------------
+   DISCOVERY / HOME MUSIC ARTWORK
+   --------------------------------------------------------- */
+
+.music-card {
+  min-width: 0;
+}
+
+.music-card .music-cover {
+  position: relative;
+
+  width: 100%;
+  max-width: none;
+  aspect-ratio: 1;
+
+  overflow: hidden;
+
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background:
+    var(--gradient-card-amber);
+}
+
+.music-card .music-cover img {
+  display: block;
+
+  width: 100%;
+  height: 100%;
+
+  object-fit: cover;
+  object-position: center;
+
+  transition:
+    transform 180ms ease,
+    filter 180ms ease;
+}
+
+/*
+ * Prevent legacy purple cover backgrounds from becoming the
+ * visual identity when a track has no uploaded artwork.
+ */
+.music-card .music-cover:empty {
+  background:
+    var(--gradient-card-amber);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .music-card:hover .music-cover img {
+    transform: scale(1.025);
+  }
+}
+
+/* ---------------------------------------------------------
+   RELEASE ARTWORK
+   --------------------------------------------------------- */
+
+.discover-release-cover,
+.search-release-cover {
+  position: relative;
+  display: block;
+
+  width: 100%;
+  aspect-ratio: 1;
+
+  overflow: hidden;
+
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+
+  background:
+    var(--gradient-card-amber);
+}
+
+.discover-release-cover img,
+.search-release-cover img {
+  display: block;
+
+  width: 100%;
+  height: 100%;
+
+  object-fit: cover;
+  object-position: center;
+}
+
+/* ---------------------------------------------------------
+   CREATOR / MY MUSIC ARTWORK
+   --------------------------------------------------------- */
+
+.my-music-cover {
+  position: relative;
+
+  overflow: hidden;
+
+  aspect-ratio: 1;
+
+  border-radius: 10px;
+  background:
+    var(--gradient-card-amber);
+}
+
+.my-music-cover img {
+  display: block;
+
+  width: 100%;
+  height: 100%;
+
+  object-fit: cover;
+  object-position: center;
+}
+
+/* ---------------------------------------------------------
+   PLAYER ARTWORK
+   --------------------------------------------------------- */
+
+.player-cover {
+  position: relative;
+
+  overflow: hidden;
+
+  background:
+    var(--gradient-card-amber);
+}
+
+.player-cover img {
+  display: block;
+
+  width: 100%;
+  height: 100%;
+
+  object-fit: cover;
+  object-position: center;
+}
+
+.player-cover-placeholder {
+  width: 100%;
+  height: 100%;
+
+  display: grid;
+  place-items: center;
+
+  color: var(--text-muted);
+  background:
+    var(--gradient-card-amber);
+}
+
+.player-cover-placeholder svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* ---------------------------------------------------------
+   MOBILE NOW PLAYING
+   --------------------------------------------------------- */
+
+.mobile-now-playing-media {
+  position: relative;
+
+  width: min(
+    100%,
+    520px
+  );
+
+  aspect-ratio: 1;
+
+  margin-inline: auto;
+
+  overflow: hidden;
+
+  border-radius: 16px;
+
+  background:
+    var(--gradient-card-amber);
+
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.34);
+
+  isolation: isolate;
+}
+
+.mobile-now-playing-media > img {
+  position: relative;
+  z-index: 2;
+
+  display: block;
+
+  width: 100%;
+  height: 100%;
+
+  object-fit: cover;
+  object-position: center;
+}
+
+.mobile-now-playing-placeholder {
+  position: relative;
+  z-index: 2;
+
+  width: 100%;
+  height: 100%;
+
+  display: grid;
+  place-items: center;
+
+  color: var(--text-muted);
+
+  background:
+    var(--gradient-card-amber);
+}
+
+.mobile-now-playing-placeholder svg {
+  width: clamp(
+    42px,
+    12vw,
+    68px
+  );
+
+  height: clamp(
+    42px,
+    12vw,
+    68px
+  );
+}
+
+.mobile-now-playing-media-glow {
+  pointer-events: none;
+
+  position: absolute;
+  z-index: 1;
+  inset: 12%;
+
+  border-radius: 50%;
+
+  background:
+    rgba(255, 94, 58, 0.22);
+
+  filter: blur(45px);
+}
+
+/* ---------------------------------------------------------
+   MINI PLAYER ARTWORK
+   --------------------------------------------------------- */
+
+.mobile-mini-artwork {
+  overflow: hidden;
+
+  aspect-ratio: 1;
+
+  border-radius: 6px;
+
+  background:
+    var(--gradient-card-amber);
+}
+
+.mobile-mini-artwork img {
+  display: block;
+
+  width: 100%;
+  height: 100%;
+
+  object-fit: cover;
+  object-position: center;
+}
+
+/* ---------------------------------------------------------
+   RESPONSIVE BEHAVIOUR
+   --------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  /*
+   * Discovery is media-first on phones.
+   * Square artwork uses the entire card width.
+   */
+  .music-card .music-cover {
+    width: 100%;
+    border-radius: 8px;
+  }
+
+  .discover-release-cover,
+  .search-release-cover {
+    border-radius: 8px;
+  }
+
+  /*
+   * Full-screen player keeps comfortable side breathing room
+   * while maximizing artwork on 360–430px phones.
+   */
+  .mobile-now-playing-content {
+    min-width: 0;
+  }
+
+  .mobile-now-playing-media {
+    width: min(
+      100%,
+      calc(100dvh - 300px)
+    );
+
+    min-width: min(
+      100%,
+      220px
+    );
+
+    max-width: 430px;
+
+    border-radius: 14px;
+  }
+
+  /*
+   * Creator catalog media also becomes full-width instead of
+   * retaining a desktop fixed pixel size.
+   */
+  .my-music-cover {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+
+@media (max-width: 430px) {
+  .mobile-now-playing-media {
+    max-width:
+      min(
+        calc(100vw - 32px),
+        390px
+      );
+  }
+}
+
+@media (max-width: 390px) {
+  .mobile-now-playing-media {
+    max-width:
+      min(
+        calc(100vw - 28px),
+        350px
+      );
+
+    border-radius: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .mobile-now-playing-media {
+    max-width:
+      min(
+        calc(100vw - 24px),
+        324px
+      );
+  }
+}
+
+/*
+ * Tablets should not produce oversized artwork simply because
+ * more horizontal space exists.
+ */
+@media (
+  min-width: 761px
+) and (
+  max-width: 1100px
+) {
+  .mobile-now-playing-media {
+    max-width: 460px;
+  }
+}
+/* SALEM-X MOBILE HOME DISCOVERY FEED */
+
+/*
+ * Desktop Home remains intentionally focused.
+ * The complete Discovery feed becomes part of Home on phones.
+ */
+.mobile-home-discovery {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .mobile-home-discovery {
+    display: grid;
+    gap: 30px;
+    margin-top: 30px;
+    padding-bottom: 12px;
+  }
+
+  .mobile-home-section {
+    min-width: 0;
+  }
+
+  .mobile-home-section-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+
+    margin-bottom: 12px;
+  }
+
+  .mobile-home-section-heading > div {
+    min-width: 0;
+  }
+
+  .mobile-home-section-heading span {
+    display: block;
+    margin-bottom: 3px;
+
+    color: var(--color-primary-orange);
+    font-size: 9px;
+    font-weight: 750;
+    line-height: 1.2;
+    letter-spacing: 0.12em;
+  }
+
+  .mobile-home-section-heading h3 {
+    margin: 0;
+
+    color: var(--text-primary);
+    font-size: 18px;
+    font-weight: 720;
+    line-height: 1.2;
+  }
+
+  .mobile-home-section-heading > a {
+    flex: 0 0 auto;
+
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 650;
+    text-decoration: none;
+  }
+
+  /* -------------------------------------------------------
+     TRACKS
+     ------------------------------------------------------- */
+
+  .mobile-home-media-grid {
+    display: grid;
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+
+    gap: 16px 10px;
+  }
+
+  .mobile-home-music-card {
+    min-width: 0;
+  }
+
+  .mobile-home-music-main {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+
+    border: 0;
+    background: transparent;
+    color: inherit;
+
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mobile-home-music-main:disabled {
+    cursor: default;
+  }
+
+  .mobile-home-artwork {
+    position: relative;
+    display: block;
+
+    width: 100%;
+    aspect-ratio: 1;
+
+    overflow: hidden;
+
+    border: 1px solid var(--border-subtle);
+    border-radius: 9px;
+
+    background:
+      var(--gradient-card-amber);
+  }
+
+  .mobile-home-artwork > img {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    object-fit: cover;
+    object-position: center;
+  }
+
+  .mobile-home-artwork-placeholder {
+    width: 100%;
+    height: 100%;
+
+    display: grid;
+    place-items: center;
+
+    color: var(--text-muted);
+
+    background:
+      var(--gradient-card-amber);
+  }
+
+  .mobile-home-artwork-placeholder svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mobile-home-play-state {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+
+    width: 34px;
+    height: 34px;
+
+    display: grid;
+    place-items: center;
+
+    border-radius: 50%;
+
+    color: #fff;
+    background: var(--gradient-fire);
+
+    box-shadow:
+      0 8px 22px rgba(0, 0, 0, 0.35);
+  }
+
+  .mobile-home-play-state svg {
+    width: 17px;
+    height: 17px;
+
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .mobile-home-card-copy {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+
+    padding-top: 7px;
+  }
+
+  .mobile-home-card-copy strong,
+  .mobile-home-card-copy span,
+  .mobile-home-card-copy small {
+    min-width: 0;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-home-card-copy strong {
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 680;
+    line-height: 1.35;
+  }
+
+  .mobile-home-card-copy span {
+    color: var(--text-secondary);
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+
+  .mobile-home-card-copy small {
+    color: var(--text-muted);
+    font-size: 9.5px;
+    line-height: 1.3;
+  }
+
+  .mobile-home-music-card.is-current
+    .mobile-home-artwork {
+    border-color:
+      rgba(255, 94, 58, 0.5);
+  }
+
+  /* -------------------------------------------------------
+     RELEASES
+     Horizontal swipe shelf intentionally differs from tracks.
+     ------------------------------------------------------- */
+
+  .mobile-home-release-strip {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns:
+      minmax(128px, 42vw);
+
+    gap: 11px;
+
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x proximity;
+
+    margin-inline: -2px;
+    padding: 2px 2px 8px;
+
+    scrollbar-width: none;
+  }
+
+  .mobile-home-release-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mobile-home-release-card {
+    min-width: 0;
+
+    color: inherit;
+    text-decoration: none;
+
+    scroll-snap-align: start;
+  }
+
+  .mobile-home-release-cover {
+    width: 100%;
+    aspect-ratio: 1;
+
+    display: grid;
+    place-items: center;
+
+    overflow: hidden;
+
+    border: 1px solid var(--border-subtle);
+    border-radius: 9px;
+
+    color: var(--text-muted);
+    background:
+      var(--gradient-card-amber);
+
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+
+  .mobile-home-release-cover img {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    object-fit: cover;
+  }
+
+  .mobile-home-release-card > strong,
+  .mobile-home-release-card > small {
+    display: block;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-home-release-card > strong {
+    margin-top: 7px;
+
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 680;
+  }
+
+  .mobile-home-release-card > small {
+    margin-top: 2px;
+
+    color: var(--text-secondary);
+    font-size: 10px;
+  }
+
+  /* -------------------------------------------------------
+     ARTISTS
+     ------------------------------------------------------- */
+
+  .mobile-home-artist-strip {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 92px;
+
+    gap: 13px;
+
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x proximity;
+
+    padding-bottom: 8px;
+
+    scrollbar-width: none;
+  }
+
+  .mobile-home-artist-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mobile-home-artist-card {
+    display: grid;
+    justify-items: center;
+    min-width: 0;
+
+    color: inherit;
+    text-align: center;
+    text-decoration: none;
+
+    scroll-snap-align: start;
+  }
+
+  .mobile-home-artist-avatar {
+    width: 72px;
+    height: 72px;
+
+    display: grid;
+    place-items: center;
+
+    overflow: hidden;
+
+    border: 1px solid
+      rgba(255, 94, 58, 0.24);
+    border-radius: 50%;
+
+    color: #fff;
+    background:
+      var(--gradient-fire);
+
+    font-size: 23px;
+    font-weight: 760;
+  }
+
+  .mobile-home-artist-card strong,
+  .mobile-home-artist-card small {
+    width: 100%;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-home-artist-card strong {
+    margin-top: 7px;
+
+    color: var(--text-primary);
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  .mobile-home-artist-card small {
+    margin-top: 2px;
+
+    color: var(--text-muted);
+    font-size: 9px;
+  }
+
+  /* -------------------------------------------------------
+     GENRES
+     ------------------------------------------------------- */
+
+  .mobile-home-genre-grid {
+    display: grid;
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+
+    gap: 8px;
+  }
+
+  .mobile-home-genre-card {
+    min-width: 0;
+    min-height: 64px;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+
+    padding: 10px 11px;
+
+    overflow: hidden;
+
+    border: 1px solid var(--border-subtle);
+    border-radius: 9px;
+
+    color: inherit;
+    text-decoration: none;
+
+    background:
+      linear-gradient(
+        135deg,
+        rgba(232, 93, 4, 0.28),
+        rgba(214, 40, 40, 0.08)
+      );
+  }
+
+  .mobile-home-genre-card strong,
+  .mobile-home-genre-card span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-home-genre-card strong {
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: capitalize;
+  }
+
+  .mobile-home-genre-card span {
+    margin-top: 2px;
+
+    color: var(--text-secondary);
+    font-size: 9.5px;
+  }
+
+  /* -------------------------------------------------------
+     STATES
+     ------------------------------------------------------- */
+
+  .mobile-home-empty,
+  .mobile-home-status {
+    padding: 16px;
+
+    border: 1px solid var(--border-subtle);
+    border-radius: 9px;
+
+    color: var(--text-secondary);
+    background: var(--bg-card);
+
+    font-size: 11px;
+  }
+
+  .mobile-home-status.is-error {
+    color: #ff8c7a;
+  }
+}
+
+@media (max-width: 390px) {
+  .mobile-home-discovery {
+    gap: 26px;
+  }
+
+  .mobile-home-media-grid {
+    gap: 14px 8px;
+  }
+
+  .mobile-home-release-strip {
+    grid-auto-columns:
+      minmax(120px, 43vw);
+  }
+
+  .mobile-home-section-heading h3 {
+    font-size: 17px;
+  }
+}
+
+@media (max-width: 360px) {
+  .mobile-home-media-grid {
+    gap: 13px 7px;
+  }
+
+  .mobile-home-card-copy strong {
+    font-size: 11.5px;
+  }
+
+  .mobile-home-artist-strip {
+    grid-auto-columns: 84px;
+    gap: 10px;
+  }
+
+  .mobile-home-artist-avatar {
+    width: 66px;
+    height: 66px;
+  }
+}

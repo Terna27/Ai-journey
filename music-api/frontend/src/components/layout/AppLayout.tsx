@@ -8,6 +8,7 @@ import {
   NavLink,
   Outlet,
   useLocation,
+  useNavigate,
 } from 'react-router-dom'
 
 import { useAuth } from '../../context/AuthContext'
@@ -16,6 +17,7 @@ import MusicPlayer from '../player/MusicPlayer'
 
 function AppLayout() {
   const location = useLocation()
+  const navigate = useNavigate()
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] =
     useState(false)
@@ -251,6 +253,25 @@ function AppLayout() {
       </aside>
 
       <header className="mobile-app-header">
+        <button
+          type="button"
+          className="mobile-back-button"
+          aria-label="Go back"
+          onClick={() => navigate(-1)}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+
         <div
           className="mobile-more-menu"
           ref={mobileMenuRef}

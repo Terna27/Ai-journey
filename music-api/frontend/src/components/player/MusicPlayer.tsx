@@ -31,7 +31,9 @@ type PlayerIconProps = {
     | "pause"
     | "play"
     | "previous"
-    | "queue";
+    | "queue"
+    | "repeat"
+    | "shuffle";
 };
 
 function PlayerIcon({ name }: PlayerIconProps) {
@@ -92,6 +94,29 @@ function PlayerIcon({ name }: PlayerIconProps) {
           fill="currentColor"
           stroke="none"
         />
+      </svg>
+    );
+  }
+
+  if (name === "shuffle") {
+    return (
+      <svg {...common}>
+        <path d="M4 7h2.5c2.4 0 3.5 1.3 5 3.5l1 1.5c1.5 2.2 2.6 3.5 5 3.5H20" />
+        <path d="m17 12.5 3 3-3 3" />
+        <path d="M4 17h2.5c1.6 0 2.7-.6 3.7-1.7" />
+        <path d="M14.2 8.7c.9-1.1 1.9-1.7 3.3-1.7H20" />
+        <path d="m17 4 3 3-3 3" />
+      </svg>
+    );
+  }
+
+  if (name === "repeat") {
+    return (
+      <svg {...common}>
+        <path d="M17 2.8 20.2 6 17 9.2" />
+        <path d="M20 6H8a4 4 0 0 0-4 4v1" />
+        <path d="m7 21.2-3.2-3.2L7 14.8" />
+        <path d="M4 18h12a4 4 0 0 0 4-4v-1" />
       </svg>
     );
   }
@@ -159,12 +184,14 @@ function MusicPlayer() {
     currentTime,
     duration,
     playbackError,
-    queue,
-    currentQueueIndex,
     togglePlay,
     seek,
     playNext,
     playPrevious,
+    shuffleEnabled,
+    toggleShuffle,
+    repeatMode,
+    cycleRepeatMode,
   } = usePlayer();
 
   const [isQueueOpen, setIsQueueOpen] =
@@ -240,10 +267,6 @@ function MusicPlayer() {
           100,
         )
       : 0;
-
-  const hasNextTrack =
-    currentQueueIndex >= 0 &&
-    currentQueueIndex < queue.length - 1;
 
   const handleSeek = (
     event: React.MouseEvent<HTMLButtonElement>,
@@ -426,6 +449,27 @@ function MusicPlayer() {
             <div className="mobile-primary-controls">
               <button
                 type="button"
+                className={[
+                  "mobile-media-control",
+                  "mobile-mode-control",
+                  shuffleEnabled ? "active" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                aria-label={
+                  shuffleEnabled
+                    ? "Turn shuffle off"
+                    : "Turn shuffle on"
+                }
+                aria-pressed={shuffleEnabled}
+                disabled={!currentPlayableItem}
+                onClick={toggleShuffle}
+              >
+                <PlayerIcon name="shuffle" />
+              </button>
+
+              <button
+                type="button"
                 className="mobile-media-control"
                 aria-label="Previous track"
                 disabled={!currentPlayableItem}
@@ -454,10 +498,45 @@ function MusicPlayer() {
                 type="button"
                 className="mobile-media-control"
                 aria-label="Next track"
-                disabled={!hasNextTrack}
+                disabled={!currentPlayableItem}
                 onClick={playNext}
               >
                 <PlayerIcon name="next" />
+              </button>
+
+              <button
+                type="button"
+                className={[
+                  "mobile-media-control",
+                  "mobile-mode-control",
+                  repeatMode !== "off"
+                    ? "active"
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                aria-label={
+                  repeatMode === "off"
+                    ? "Repeat off. Turn repeat all on"
+                    : repeatMode === "all"
+                      ? "Repeat all. Turn repeat one on"
+                      : "Repeat one. Turn repeat off"
+                }
+                onClick={cycleRepeatMode}
+                disabled={!currentPlayableItem}
+              >
+                <span className="repeat-control-icon">
+                  <PlayerIcon name="repeat" />
+
+                  {repeatMode === "one" && (
+                    <span
+                      className="repeat-one-indicator"
+                      aria-hidden="true"
+                    >
+                      1
+                    </span>
+                  )}
+                </span>
               </button>
             </div>
 
@@ -535,12 +614,34 @@ function MusicPlayer() {
           </span>
 
           <span className="mobile-mini-copy">
-            <strong>
-              {currentPlayableItem?.title ??
-                "Select something to play"}
-            </strong>
+            <span className="mobile-mini-title-marquee">
+              <span className="mobile-mini-title-track">
+                <strong className="mobile-mini-title-text">
+                  {currentPlayableItem?.title ??
+                    "Select something to play"}
+                </strong>
 
-            <span>
+                {currentPlayableItem && (
+                  <>
+                    <span
+                      className="mobile-mini-title-gap"
+                      aria-hidden="true"
+                    >
+                      •
+                    </span>
+
+                    <strong
+                      className="mobile-mini-title-text"
+                      aria-hidden="true"
+                    >
+                      {currentPlayableItem.title}
+                    </strong>
+                  </>
+                )}
+              </span>
+            </span>
+
+            <span className="mobile-mini-artist">
               {currentPlayableItem?.subtitle ??
                 "Nothing playing"}
             </span>
@@ -548,6 +649,16 @@ function MusicPlayer() {
         </button>
 
         <div className="mobile-mini-actions">
+          <button
+            type="button"
+            className="mobile-mini-action mobile-mini-previous"
+            aria-label="Previous track"
+            disabled={!currentPlayableItem}
+            onClick={playPrevious}
+          >
+            <PlayerIcon name="previous" />
+          </button>
+
           <button
             type="button"
             className="mobile-mini-action"
@@ -566,7 +677,7 @@ function MusicPlayer() {
             type="button"
             className="mobile-mini-action mobile-mini-next"
             aria-label="Next track"
-            disabled={!hasNextTrack}
+            disabled={!currentPlayableItem}
             onClick={playNext}
           >
             <PlayerIcon name="next" />
@@ -594,7 +705,23 @@ function MusicPlayer() {
                 alt={`${currentPlayableItem.title} artwork`}
               />
             ) : (
-              <span>♪</span>
+              <span
+                className="player-cover-placeholder"
+                aria-hidden="true"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M9 18V6l9-2v12" />
+                  <circle cx="6.5" cy="18" r="2.5" />
+                  <circle cx="15.5" cy="16" r="2.5" />
+                </svg>
+              </span>
             )}
           </div>
 
@@ -646,7 +773,7 @@ function MusicPlayer() {
             type="button"
             className="player-control"
             aria-label="Next track"
-            disabled={!hasNextTrack}
+            disabled={!currentPlayableItem}
             onClick={playNext}
           >
             <PlayerIcon name="next" />
