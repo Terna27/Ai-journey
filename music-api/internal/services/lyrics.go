@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -15,6 +16,7 @@ const (
 	MaxPlainLyricsCharacters = 100000
 	MaxSyncedLyricLines      = 5000
 	MaxLyricLineCharacters   = 1000
+	MaxLyricsLanguageLength  = 35
 )
 
 var (
@@ -57,6 +59,30 @@ var (
 	ErrOverlappingLyricRanges = errors.New(
 		"lyric timing ranges must not overlap",
 	)
+
+	ErrInvalidLyricsType = errors.New(
+		"invalid lyrics type",
+	)
+
+	ErrInvalidLyricsLanguage = errors.New(
+		"invalid lyrics language code",
+	)
+
+	ErrPlainLyricsRequired = errors.New(
+		"plain lyrics are required for PLAIN lyrics",
+	)
+
+	ErrSyncedLyricsRequired = errors.New(
+		"synchronized lines are required for SYNCED lyrics",
+	)
+
+	ErrInstrumentalHasLyrics = errors.New(
+		"instrumental tracks cannot contain lyrics",
+	)
+)
+
+var lyricsLanguagePattern = regexp.MustCompile(
+	`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$`,
 )
 
 type LyricsRepo interface {
@@ -69,6 +95,8 @@ type LyricsRepo interface {
 		ctx context.Context,
 		musicID int,
 		artistID int,
+		lyricsType models.LyricsType,
+		languageCode string,
 		plainLyrics string,
 		syncedLines []models.LyricLine,
 	) (models.TrackLyrics, error)
@@ -93,6 +121,10 @@ func NewLyricsService(
 }
 
 type UpsertLyricsInput struct {
+	LyricsType models.LyricsType
+
+	LanguageCode string
+
 	PlainLyrics string
 
 	SyncedLines []models.LyricLine
@@ -121,6 +153,92 @@ func (s *LyricsService) GetLyrics(
 	}
 
 	return lyrics, nil
+}
+
+func normalizeLyricsType(
+	value models.LyricsType,
+	plainLyrics string,
+	syncedLines []models.LyricLine,
+) (models.LyricsType, error) {
+	normalized := models.LyricsType(
+		strings.ToUpper(
+			strings.TrimSpace(
+				string(value),
+			),
+		),
+	)
+
+	// Backward compatibility:
+	//
+	// Existing frontend clients created before professional
+	// metadata do not send lyrics_type. Infer it from the
+	// content instead of breaking those clients immediately.
+	if normalized == "" {
+		if len(syncedLines) > 0 {
+			return models.LyricsTypeSynced, nil
+		}
+
+		if strings.TrimSpace(plainLyrics) != "" {
+			return models.LyricsTypePlain, nil
+		}
+
+		return "", ErrLyricsRequired
+	}
+
+	switch normalized {
+	case models.LyricsTypePlain,
+		models.LyricsTypeSynced,
+		models.LyricsTypeInstrumental:
+		return normalized, nil
+
+	default:
+		return "", ErrInvalidLyricsType
+	}
+}
+
+func normalizeLyricsLanguage(
+	value string,
+) (string, error) {
+	languageCode :=
+		strings.TrimSpace(value)
+
+	// "und" is the standard language tag for undetermined
+	// language and preserves compatibility with old clients.
+	if languageCode == "" {
+		return "und", nil
+	}
+
+	if utf8.RuneCountInString(languageCode) >
+		MaxLyricsLanguageLength ||
+		!lyricsLanguagePattern.MatchString(
+			languageCode,
+		) {
+		return "", ErrInvalidLyricsLanguage
+	}
+
+	parts := strings.Split(
+		languageCode,
+		"-",
+	)
+
+	parts[0] =
+		strings.ToLower(
+			parts[0],
+		)
+
+	// Keep subtags stable without pretending to implement
+	// the entire BCP-47 canonicalization algorithm here.
+	for index := 1; index < len(parts); index++ {
+		parts[index] =
+			strings.ToLower(
+				parts[index],
+			)
+	}
+
+	return strings.Join(
+		parts,
+		"-",
+	), nil
 }
 
 func (s *LyricsService) UpsertLyrics(
@@ -159,7 +277,6 @@ func (s *LyricsService) UpsertLyrics(
 	)
 
 	var previousTime int64 = -1
-
 	var previousEndMS int64
 
 	for _, line := range in.SyncedLines {
@@ -185,9 +302,6 @@ func (s *LyricsService) UpsertLyrics(
 				ErrInvalidLyricTimestamp
 		}
 
-		// An explicit end time forms a timing range. Zero
-		// keeps the historical open-ended behaviour (the
-		// line runs until the next line begins).
 		if line.EndMS < 0 {
 			return models.TrackLyrics{},
 				ErrInvalidLyricTimestamp
@@ -199,8 +313,6 @@ func (s *LyricsService) UpsertLyrics(
 				ErrInvalidLyricRange
 		}
 
-		// A range may not extend into the previous line's
-		// explicit range.
 		if previousEndMS > line.TimeMS {
 			return models.TrackLyrics{},
 				ErrOverlappingLyricRanges
@@ -224,34 +336,75 @@ func (s *LyricsService) UpsertLyrics(
 		)
 	}
 
-	if plainLyrics == "" &&
-		len(syncedLines) == 0 {
-		return models.TrackLyrics{},
-			ErrLyricsRequired
+	lyricsType, err :=
+		normalizeLyricsType(
+			in.LyricsType,
+			plainLyrics,
+			syncedLines,
+		)
+	if err != nil {
+		return models.TrackLyrics{}, err
 	}
 
-	// Artists adding synchronized lyrics should not
-	// have to duplicate the entire text manually.
-	if plainLyrics == "" &&
-		len(syncedLines) > 0 {
-		lines := make(
-			[]string,
-			0,
-			len(syncedLines),
+	languageCode, err :=
+		normalizeLyricsLanguage(
+			in.LanguageCode,
 		)
+	if err != nil {
+		return models.TrackLyrics{}, err
+	}
 
-		for _, line := range syncedLines {
-			lines = append(
-				lines,
-				line.Text,
-			)
+	switch lyricsType {
+	case models.LyricsTypePlain:
+		if plainLyrics == "" {
+			return models.TrackLyrics{},
+				ErrPlainLyricsRequired
 		}
 
-		plainLyrics =
-			strings.Join(
-				lines,
-				"\n",
+		// PLAIN means there is intentionally no timing data.
+		syncedLines =
+			[]models.LyricLine{}
+
+	case models.LyricsTypeSynced:
+		if len(syncedLines) == 0 {
+			return models.TrackLyrics{},
+				ErrSyncedLyricsRequired
+		}
+
+		// Keep the existing convenience behavior: artists
+		// synchronizing line-by-line do not need to duplicate
+		// the complete plain-text lyric body manually.
+		if plainLyrics == "" {
+			lines := make(
+				[]string,
+				0,
+				len(syncedLines),
 			)
+
+			for _, line := range syncedLines {
+				lines = append(
+					lines,
+					line.Text,
+				)
+			}
+
+			plainLyrics =
+				strings.Join(
+					lines,
+					"\n",
+				)
+		}
+
+	case models.LyricsTypeInstrumental:
+		if plainLyrics != "" ||
+			len(syncedLines) > 0 {
+			return models.TrackLyrics{},
+				ErrInstrumentalHasLyrics
+		}
+
+		plainLyrics = ""
+		syncedLines =
+			[]models.LyricLine{}
 	}
 
 	lyrics, err :=
@@ -259,6 +412,8 @@ func (s *LyricsService) UpsertLyrics(
 			ctx,
 			musicID,
 			artistID,
+			lyricsType,
+			languageCode,
 			plainLyrics,
 			syncedLines,
 		)
@@ -268,8 +423,6 @@ func (s *LyricsService) UpsertLyrics(
 			err,
 			pgx.ErrNoRows,
 		) {
-			// Preserve the existing application's
-			// ownership-hiding convention.
 			return models.TrackLyrics{},
 				ErrMusicNotFound
 		}
@@ -347,5 +500,25 @@ func IsLyricsValidationError(
 		errors.Is(
 			err,
 			ErrLyricTimestampsNotIncreasing,
+		) ||
+		errors.Is(
+			err,
+			ErrInvalidLyricsType,
+		) ||
+		errors.Is(
+			err,
+			ErrInvalidLyricsLanguage,
+		) ||
+		errors.Is(
+			err,
+			ErrPlainLyricsRequired,
+		) ||
+		errors.Is(
+			err,
+			ErrSyncedLyricsRequired,
+		) ||
+		errors.Is(
+			err,
+			ErrInstrumentalHasLyrics,
 		)
 }

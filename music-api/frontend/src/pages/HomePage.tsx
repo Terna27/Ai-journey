@@ -30,6 +30,7 @@ import type { Music } from '../types/music'
 import AddToPlaylistButton from '../components/music/AddToPlaylistButton'
 import AddToQueueButton from '../components/music/AddToQueueButton'
 
+import SaveTrackButton from '../components/music/SaveTrackButton'
 function chooseWeightedHeroIndex(
   artists: DiscoveryHeroArtist[],
   currentIndex: number,
@@ -458,125 +459,122 @@ function HomePage() {
     }
   }
 
-  function renderMobileDiscoveryTracks(
+  const renderMobileDiscoveryTracks = (
     tracks: Music[],
-  ) {
-    if (tracks.length === 0) {
-      return (
-        <div className="mobile-home-empty">
-          No music available yet.
-        </div>
-      )
-    }
+  ) => (
+    <div className="mobile-home-media-grid">
+      {tracks.map((track) => {
+        const isCurrent =
+          currentTrack?.id === track.id
 
-    return (
-      <div className="mobile-home-media-grid">
-        {tracks.map((track) => {
-          const isCurrent =
-            currentTrack?.id === track.id
+        const isCurrentPlaying =
+          isCurrent && isPlaying
 
-          const isCurrentPlaying =
-            isCurrent && isPlaying
-
-          return (
-            <article
-              className={`mobile-home-music-card${
-                isCurrent
-                  ? ' is-current'
-                  : ''
-              }`}
-              key={track.id}
-            >
+        return (
+          <article
+            key={track.id}
+            className={[
+              'mobile-home-music-card',
+              isCurrent
+                ? 'is-current'
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <div className="mobile-home-artwork">
               <button
                 type="button"
                 className="mobile-home-music-main"
-                disabled={!track.audio_url}
                 aria-label={
                   isCurrentPlaying
                     ? `Pause ${track.song_title}`
                     : `Play ${track.song_title}`
                 }
+                disabled={!track.audio_url}
                 onClick={() =>
                   handlePlay(track)
                 }
               >
-                <span className="mobile-home-artwork">
-                  {track.image_url ? (
-                    <img
-                      src={track.image_url}
-                      alt={`${track.song_title} cover`}
-                      loading="lazy"
-                    />
-                  ) : (
-                    <span
-                      className="mobile-home-artwork-placeholder"
+                {track.image_url ? (
+                  <img
+                    src={track.image_url}
+                    alt={`${track.song_title} artwork`}
+                    loading="lazy"
+                  />
+                ) : (
+                  <span className="mobile-home-artwork-placeholder">
+                    <svg
+                      viewBox="0 0 24 24"
                       aria-hidden="true"
                     >
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M9 18V6l9-2v12" />
-                        <circle
-                          cx="6.5"
-                          cy="18"
-                          r="2.5"
-                        />
-                        <circle
-                          cx="15.5"
-                          cy="16"
-                          r="2.5"
-                        />
-                      </svg>
-                    </span>
-                  )}
-
-                  {track.audio_url && (
-                    <span
-                      className={`mobile-home-play-state${
-                        isCurrentPlaying
-                          ? ' is-playing'
-                          : ''
-                      }`}
-                      aria-hidden="true"
-                    >
-                      {isCurrentPlaying ? (
-                        <svg viewBox="0 0 24 24">
-                          <path d="M8 6v12M16 6v12" />
-                        </svg>
-                      ) : (
-                        <svg viewBox="0 0 24 24">
-                          <path d="m9 7 8 5-8 5Z" />
-                        </svg>
-                      )}
-                    </span>
-                  )}
-                </span>
-
-                <span className="mobile-home-card-copy">
-                  <strong>
-                    {track.song_title}
-                  </strong>
-
-                  <span>
-                    {track.artist_name}
+                      <path d="M9 18V5l10-2v13" />
+                      <circle
+                        cx="6"
+                        cy="18"
+                        r="3"
+                      />
+                      <circle
+                        cx="16"
+                        cy="16"
+                        r="3"
+                      />
+                    </svg>
                   </span>
+                )}
 
-                  <small>
-                    {track.genre}
-                  </small>
+                <span
+                  className="mobile-home-play-state"
+                  aria-hidden="true"
+                >
+                  {isCurrentPlaying ? (
+                    <svg viewBox="0 0 24 24">
+                      <path d="M8 6v12M16 6v12" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24">
+                      <path
+                        d="m9 6 9 6-9 6Z"
+                        fill="currentColor"
+                        stroke="none"
+                      />
+                    </svg>
+                  )}
                 </span>
               </button>
-            </article>
-          )
-        })}
-      </div>
-    )
-  }
+
+              <SaveTrackButton
+                track={track}
+                compact
+                className="mobile-music-card-save"
+              />
+            </div>
+
+            <button
+              type="button"
+              className="mobile-home-card-copy"
+              disabled={!track.audio_url}
+              onClick={() =>
+                handlePlay(track)
+              }
+            >
+              <strong>
+                {track.song_title}
+              </strong>
+
+              <span>
+                {track.artist_name}
+              </span>
+
+              <small>
+                {track.genre || 'Music'}
+              </small>
+            </button>
+          </article>
+        )
+      })}
+    </div>
+  )
 
   function renderMobileDiscoveryFeed() {
     if (mobileDiscoveryLoading) {
@@ -1352,7 +1350,19 @@ function HomePage() {
               )}
             </div>
           )}
-      </section>
+      
+        {/* SALEM-X MOBILE TRENDING */}
+        {!loading &&
+          !error &&
+          featuredMusic.length > 0 && (
+            <div className="home-mobile-trending">
+              {renderMobileDiscoveryTracks(
+                featuredMusic,
+              )}
+            </div>
+          )}
+        {/* END SALEM-X MOBILE TRENDING */}
+</section>
 
       {renderMobileDiscoveryFeed()}
     </>

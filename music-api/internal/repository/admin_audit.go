@@ -18,6 +18,8 @@ const (
 	AuditActionUserSuspend                 = "user.suspend"
 	AuditActionUserRestore                 = "user.restore"
 	AuditActionUserRoleChange              = "user.role_change"
+	AuditActionPlatformSettingsNameUpdate  = "platform.settings.name_update"
+	AuditActionPlatformSettingsLogoUpdate  = "platform.settings.logo_update"
 	AuditActionTrackHide                   = "moderation.track.hide"
 	AuditActionTrackRestore                = "moderation.track.restore"
 	AuditActionReleaseHide                 = "moderation.release.hide"
@@ -47,15 +49,16 @@ const (
 // AuditTarget types name what an action was applied to. They
 // mirror the report target types plus a few admin-specific ones.
 const (
-	AuditTargetUser           = "USER"
-	AuditTargetTrack          = "TRACK"
-	AuditTargetRelease        = "RELEASE"
-	AuditTargetArtist         = "ARTIST"
-	AuditTargetPodcast        = "PODCAST"
-	AuditTargetPodcastEpisode = "PODCAST_EPISODE"
-	AuditTargetLiveBroadcast  = "LIVE_BROADCAST"
-	AuditTargetReport         = "REPORT"
-	AuditTargetCatalogImport  = "CATALOG_IMPORT"
+	AuditTargetUser             = "USER"
+	AuditTargetPlatformSettings = "PLATFORM_SETTINGS"
+	AuditTargetTrack            = "TRACK"
+	AuditTargetRelease          = "RELEASE"
+	AuditTargetArtist           = "ARTIST"
+	AuditTargetPodcast          = "PODCAST"
+	AuditTargetPodcastEpisode   = "PODCAST_EPISODE"
+	AuditTargetLiveBroadcast    = "LIVE_BROADCAST"
+	AuditTargetReport           = "REPORT"
+	AuditTargetCatalogImport    = "CATALOG_IMPORT"
 )
 
 // AuditEntry is the write-side audit record. It is inserted

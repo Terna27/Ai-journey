@@ -143,6 +143,11 @@ func main() {
 			db.Pool,
 		)
 
+	platformSettingsRepo :=
+		repository.NewPlatformSettingsRepository(
+			db.Pool,
+		)
+
 	emailVerificationRepo :=
 		repository.NewEmailVerificationRepository(
 			db.Pool,
@@ -211,6 +216,11 @@ func main() {
 	searchService :=
 		services.NewSearchService(
 			searchRepo,
+		)
+
+	platformSettingsService :=
+		services.NewPlatformSettingsService(
+			platformSettingsRepo,
 		)
 
 	discoveryService :=
@@ -495,6 +505,12 @@ func main() {
 	creatorAnalyticsHandler :=
 		handler.NewCreatorAnalyticsHandler(
 			creatorAnalyticsService,
+		)
+
+	platformSettingsHandler :=
+		handler.NewPlatformSettingsHandler(
+			platformSettingsService,
+			cloudinaryService,
 		)
 
 	healthHandler :=
@@ -1039,6 +1055,45 @@ func main() {
 				userRepo,
 				http.HandlerFunc(
 					artistFollowHandler.GetStatus,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PUBLIC PLATFORM SETTINGS
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/platform/settings",
+		platformSettingsHandler.GetPublicSettings,
+	)
+
+	// =========================
+	// SUPER ADMIN PLATFORM SETTINGS
+	// =========================
+
+	mux.Handle(
+		"PATCH /api/v1/admin/platform/settings",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformSettingsHandler.UpdateNameForAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/platform/settings/logo",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformSettingsHandler.UpdateLogoForAdmin,
 				),
 			),
 		),

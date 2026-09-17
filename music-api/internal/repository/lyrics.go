@@ -22,8 +22,12 @@ func NewLyricsRepository(
 	}
 }
 
-// GetByMusicID returns publicly readable lyrics for
-// one track.
+// GetByMusicID returns the lyrics record for one track.
+//
+// Public visibility rules will be introduced through a
+// dedicated published-read path in the lifecycle step.
+// Keeping this method unchanged semantically preserves the
+// current application while the migration is rolled out.
 func (r *LyricsRepository) GetByMusicID(
 	ctx context.Context,
 	musicID int,
@@ -31,6 +35,12 @@ func (r *LyricsRepository) GetByMusicID(
 	query := `
 		SELECT
 			music_id,
+			lyrics_type,
+			language_code,
+			status,
+			source,
+			rights_confirmed,
+			published_at,
 			plain_lyrics,
 			synced_lines,
 			created_at,
@@ -48,15 +58,17 @@ func (r *LyricsRepository) GetByMusicID(
 	)
 }
 
-// UpsertOwned creates or replaces the lyrics only when
-// the supplied music track belongs to artistID.
+// UpsertOwned creates or replaces lyrics only when the
+// supplied music track belongs to artistID.
 //
-// INSERT ... SELECT makes ownership enforcement part of
-// the database operation itself.
+// Ownership enforcement is deliberately inside the SQL
+// mutation itself rather than being a separate pre-check.
 func (r *LyricsRepository) UpsertOwned(
 	ctx context.Context,
 	musicID int,
 	artistID int,
+	lyricsType models.LyricsType,
+	languageCode string,
 	plainLyrics string,
 	syncedLines []models.LyricLine,
 ) (models.TrackLyrics, error) {
@@ -70,25 +82,49 @@ func (r *LyricsRepository) UpsertOwned(
 	query := `
 		INSERT INTO track_lyrics (
 			music_id,
+			lyrics_type,
+			language_code,
+			status,
+			source,
+			rights_confirmed,
+			published_at,
 			plain_lyrics,
 			synced_lines
 		)
 		SELECT
 			m.id,
 			$3,
-			$4::jsonb
-		FROM music m
+			$4,
+			'DRAFT',
+			'ARTIST',
+			FALSE,
+			NULL,
+			$5,
+			$6::jsonb
+		FROM music AS m
 		WHERE m.id = $1
 		  AND m.artist_id = $2
 
 		ON CONFLICT (music_id)
 		DO UPDATE SET
+			lyrics_type = EXCLUDED.lyrics_type,
+			language_code = EXCLUDED.language_code,
+			status = 'DRAFT',
+			source = 'ARTIST',
+			rights_confirmed = FALSE,
+			published_at = NULL,
 			plain_lyrics = EXCLUDED.plain_lyrics,
 			synced_lines = EXCLUDED.synced_lines,
 			updated_at = now()
 
 		RETURNING
 			music_id,
+			lyrics_type,
+			language_code,
+			status,
+			source,
+			rights_confirmed,
+			published_at,
 			plain_lyrics,
 			synced_lines,
 			created_at,
@@ -101,6 +137,8 @@ func (r *LyricsRepository) UpsertOwned(
 			query,
 			musicID,
 			artistID,
+			lyricsType,
+			languageCode,
 			plainLyrics,
 			syncedJSON,
 		),
@@ -156,6 +194,12 @@ func scanTrackLyrics(
 
 	err := row.Scan(
 		&lyrics.MusicID,
+		&lyrics.LyricsType,
+		&lyrics.LanguageCode,
+		&lyrics.Status,
+		&lyrics.Source,
+		&lyrics.RightsConfirmed,
+		&lyrics.PublishedAt,
 		&lyrics.PlainLyrics,
 		&syncedJSON,
 		&lyrics.CreatedAt,
@@ -186,6 +230,3 @@ func scanTrackLyrics(
 
 	return lyrics, nil
 }
-
-// Keep errors import available for future repository
-// extensions without changing the public API.

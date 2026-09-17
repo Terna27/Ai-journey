@@ -21,6 +21,8 @@ function formatTime(seconds: number) {
     .padStart(2, "0")}`;
 }
 
+import SaveTrackButton from "../music/SaveTrackButton";
+
 type PlayerIconProps = {
   name:
     | "back"
@@ -393,16 +395,25 @@ function MusicPlayer() {
             </div>
 
             <div className="mobile-now-playing-details">
-              <div className="mobile-now-playing-copy">
-                <strong>
-                  {currentPlayableItem?.title ??
-                    "Nothing playing"}
-                </strong>
+              <div className="mobile-now-playing-title-row">
+                <div className="mobile-now-playing-copy">
+                  <strong>
+                    {currentPlayableItem?.title ??
+                      "Nothing playing"}
+                  </strong>
 
-                <span>
-                  {currentPlayableItem?.subtitle ??
-                    "Choose something to play"}
-                </span>
+                  <span>
+                    {currentPlayableItem?.subtitle ??
+                      "Choose something to play"}
+                  </span>
+                </div>
+
+                {currentTrack && (
+                  <SaveTrackButton
+                    track={currentTrack}
+                    className="mobile-now-playing-save"
+                  />
+                )}
               </div>
 
               {playbackError && (
