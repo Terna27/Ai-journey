@@ -1,10 +1,13 @@
 import {
   NavLink,
 } from 'react-router-dom'
+import { useAuth } from '../../context/AuthContext'
 
 // AdminNav is the shared tab navigation for the /admin surface.
 // Every admin page renders it under its topbar.
 function AdminNav() {
+  const { isSuperAdmin } = useAuth()
+
   const tabClass = ({
     isActive,
   }: {
@@ -75,6 +78,15 @@ function AdminNav() {
       >
         Audit Log
       </NavLink>
+
+      {isSuperAdmin && (
+        <NavLink
+          to="/admin/settings/branding"
+          className={tabClass}
+        >
+          Branding
+        </NavLink>
+      )}
     </nav>
   )
 }

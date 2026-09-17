@@ -7,6 +7,7 @@ import AppLayout from "./components/layout/AppLayout";
 import AdminArtistsPage from "./pages/admin/AdminArtistsPage";
 import AdminCatalogPage from "./pages/admin/AdminCatalogPage";
 import AdminAuditLogPage from "./pages/admin/AdminAuditLogPage";
+import AdminBrandingPage from "./pages/admin/AdminBrandingPage";
 import AdminLivePage from "./pages/admin/AdminLivePage";
 import AdminMusicPage from "./pages/admin/AdminMusicPage";
 import AdminOverviewPage from "./pages/admin/AdminOverviewPage";
@@ -48,6 +49,7 @@ import VerifyEmailPage from "./pages/VerifyEmailPage";
 
 import "./App.css";
 
+import LibraryPage from "./pages/LibraryPage";
 function App() {
   return (
     <Routes>
@@ -81,6 +83,8 @@ function App() {
 
         <Route element={<ProtectedRoute />}>
           <Route path="/profile" element={<ProfilePage />} />
+
+          <Route path="/library" element={<LibraryPage />} />
 
           <Route path="/liked" element={<LikedMusicPage />} />
 
@@ -138,6 +142,11 @@ function App() {
           <Route path="/admin/reports" element={<AdminReportsPage />} />
 
           <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
+
+          <Route
+            path="/admin/settings/branding"
+            element={<AdminBrandingPage />}
+          />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

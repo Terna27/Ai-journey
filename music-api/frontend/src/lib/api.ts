@@ -132,6 +132,52 @@ type AdminCatalogArtworkResponse = {
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api/v1";
 
+export type PublicPlatformSettings = {
+  platform_name: string;
+  logo_url: string | null;
+};
+
+export async function getPlatformSettings(): Promise<PublicPlatformSettings> {
+  return request<PublicPlatformSettings>("/platform/settings");
+}
+
+
+export async function updateAdminPlatformName(
+  platformName: string,
+  token: string,
+): Promise<PublicPlatformSettings> {
+  return request<PublicPlatformSettings>("/admin/platform/settings", {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      platform_name: platformName,
+    }),
+  });
+}
+
+export async function updateAdminPlatformLogo(
+  logo: File,
+  token: string,
+): Promise<PublicPlatformSettings> {
+  const formData = new FormData();
+
+  formData.append("logo", logo);
+
+  return request<PublicPlatformSettings>(
+    "/admin/platform/settings/logo",
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+    },
+  );
+}
+
 export class APIError extends Error {
   readonly status: number;
   readonly code: string;

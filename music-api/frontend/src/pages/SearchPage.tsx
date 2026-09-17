@@ -22,7 +22,8 @@ import { useAuth } from '../context/AuthContext'
 import { useLibrary } from '../context/LibraryContext'
 import { usePlayer } from '../context/PlayerContext'
 
-import { searchMusic } from '../lib/api'
+import { getMusic,
+  searchMusic } from '../lib/api'
 
 import type { Music } from '../types/music'
 
@@ -39,6 +40,8 @@ const SUGGESTION_DELAY_MS = 300
 function isSearchType(
   value: string | null,
 ): value is SearchType {
+
+
   return (
     value === 'all' ||
     value === 'track' ||
@@ -162,6 +165,46 @@ function SearchPage() {
 
   const [error, setError] =
     useState('')
+
+
+  const [browseTracks, setBrowseTracks] = useState<Music[]>([])
+  const [browseLoading, setBrowseLoading] = useState(true)
+  const [browseError, setBrowseError] = useState('')
+
+useEffect(() => {
+    let cancelled = false
+
+    async function loadBrowseMusic() {
+      setBrowseLoading(true)
+      setBrowseError('')
+
+      try {
+        const tracks = await getMusic()
+
+        if (!cancelled) {
+          setBrowseTracks(tracks)
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setBrowseError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load music.',
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setBrowseLoading(false)
+        }
+      }
+    }
+
+    void loadBrowseMusic()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const [
     pendingLikeTrackID,
@@ -981,16 +1024,222 @@ function SearchPage() {
       )}
 
       {!query && (
-        <section className="search-empty-state">
-          <h3>
-            Search the catalog
-          </h3>
+        <>
+          <section className="search-summary">
+            <div>
+              <p className="eyebrow">
+                MUSIC
+              </p>
 
-          <p>
-            Enter a song, artist,
-            release or genre above.
-          </p>
-        </section>
+              <h3>
+                Browse Music
+              </h3>
+
+              <p className="search-browse-description">
+                Explore available music or search for a specific
+                song, artist, release or genre.
+              </p>
+            </div>
+
+            {!browseLoading && !browseError && (
+              <span>
+                {browseTracks.length}{' '}
+                {browseTracks.length === 1
+                  ? 'track'
+                  : 'tracks'}
+              </span>
+            )}
+          </section>
+
+          {browseLoading && (
+            <section className="content-panel">
+              <p>
+                Loading music...
+              </p>
+            </section>
+          )}
+
+          {!browseLoading && browseError && (
+            <section className="content-panel">
+              <p className="form-error">
+                {browseError}
+              </p>
+            </section>
+          )}
+
+          {!browseLoading &&
+            !browseError &&
+            browseTracks.length === 0 && (
+              <section className="search-empty-state">
+                <h3>
+                  No music available yet
+                </h3>
+
+                <p>
+                  Published music will appear here when it becomes
+                  available.
+                </p>
+              </section>
+            )}
+
+          {!browseLoading &&
+            !browseError &&
+            browseTracks.length > 0 && (
+              <section className="search-result-section">
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">
+                      AVAILABLE NOW
+                    </p>
+
+                    <h3>
+                      All Music
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="search-track-list">
+                  {browseTracks.map((track) => {
+                    const isCurrentTrack =
+                      currentTrack?.id === track.id
+
+                    const isThisTrackPlaying =
+                      isCurrentTrack && isPlaying
+
+                    const trackIsLiked =
+                      isLiked(track.id)
+
+                    const isLikePending =
+                      pendingLikeTrackID === track.id
+
+                    return (
+                      <article
+                        key={track.id}
+                        className="library-track search-track-row"
+                      >
+                        <div className="library-track-cover">
+                          {track.image_url ? (
+                            <img
+                              src={track.image_url}
+                              alt={`${track.song_title} cover`}
+                            />
+                          ) : (
+                            <span className="search-track-artwork-placeholder">
+                              M
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="library-track-info">
+                          <strong>
+                            {track.song_title}
+                          </strong>
+
+                          <span>
+                            {track.artist_id ? (
+                              <Link
+                                to={`/artists/${track.artist_id}`}
+                                className="artist-link"
+                              >
+                                {track.artist_name}
+                              </Link>
+                            ) : (
+                              track.artist_name
+                            )}
+                          </span>
+                        </div>
+
+                        <span className="genre-pill">
+                          {track.genre}
+                        </span>
+
+                        {track.audio_url ? (
+                          <button
+                            type="button"
+                            className="track-play-button"
+                            aria-label={
+                              isThisTrackPlaying
+                                ? `Pause ${track.song_title}`
+                                : `Play ${track.song_title}`
+                            }
+                            onClick={() =>
+                              handlePlay(track)
+                            }
+                          >
+                            {isThisTrackPlaying
+                              ? '❚❚'
+                              : '▶'}
+                          </button>
+                        ) : (
+                          <span className="search-track-no-audio">
+                            —
+                          </span>
+                        )}
+
+                        {isAuthenticated ? (
+                          <AddToQueueButton
+                            track={track}
+                          />
+                        ) : (
+                          <span />
+                        )}
+
+                        {isAuthenticated ? (
+                          <AddToPlaylistButton
+                            track={track}
+                          />
+                        ) : (
+                          <span />
+                        )}
+
+                        {isAuthenticated ? (
+                          <button
+                            type="button"
+                            className={`music-like-button${
+                              trackIsLiked
+                                ? ' is-liked'
+                                : ''
+                            }`}
+                            aria-label={
+                              trackIsLiked
+                                ? `Unlike ${track.song_title}`
+                                : `Like ${track.song_title}`
+                            }
+                            aria-pressed={trackIsLiked}
+                            disabled={isLikePending}
+                            onClick={() =>
+                              void handleLike(track)
+                            }
+                          >
+                            <svg
+                              className="music-like-icon"
+                              viewBox="0 0 24 24"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="M12 21s-7.2-4.35-9.5-8.5C.85 9.5 2.15 5.5 5.75 4.5c2.15-.6 4.15.25 5.25 1.85C12.1 4.75 14.1 3.9 16.25 4.5c3.6 1 4.9 5 3.25 8C17.2 16.65 12 21 12 21Z"
+                                fill={
+                                  trackIsLiked
+                                    ? 'currentColor'
+                                    : 'none'
+                                }
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </button>
+                        ) : (
+                          <span />
+                        )}
+                      </article>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
+        </>
       )}
 
       {query && loading && (

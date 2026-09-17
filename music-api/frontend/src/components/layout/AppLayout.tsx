@@ -4,6 +4,7 @@ import {
 } from 'react-router-dom'
 
 import { useAuth } from '../../context/AuthContext'
+import { usePlatformSettings } from '../../context/PlatformSettingsContext'
 import MusicPlayer from '../player/MusicPlayer'
 
 function AppLayout() {
@@ -12,6 +13,11 @@ function AppLayout() {
     isArtist,
     isAdmin,
   } = useAuth()
+
+  const {
+    platformName,
+    logoURL,
+  } = usePlatformSettings()
 
   const navClass = ({
     isActive,
@@ -29,12 +35,32 @@ function AppLayout() {
           to="/"
           className="brand"
         >
-          <span className="brand-mark">
-            M
+          <span
+            className={
+              logoURL
+                ? 'brand-mark has-logo'
+                : 'brand-mark brand-mark-fallback'
+            }
+            aria-hidden="true"
+          >
+            {logoURL ? (
+              <img
+                src={logoURL}
+                alt=""
+                className="brand-logo"
+              />
+            ) : (
+              <span className="brand-fallback-letter">
+                {platformName
+                  .trim()
+                  .charAt(0)
+                  .toUpperCase() || 'S'}
+              </span>
+            )}
           </span>
 
           <span className="brand-name">
-            Music
+            {platformName}
           </span>
         </NavLink>
 
@@ -162,126 +188,105 @@ function AppLayout() {
 
       <MusicPlayer />
 
-      <nav className="mobile-nav">
+      <nav
+        className="mobile-nav"
+        aria-label="Primary mobile navigation"
+      >
         <NavLink
           to="/"
           end
           className={navClass}
         >
-          Home
+          <span className="mobile-nav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m3 10 9-7 9 7" />
+              <path d="M5 9v11h14V9" />
+              <path d="M9 20v-6h6v6" />
+            </svg>
+          </span>
+
+          <span>Home</span>
         </NavLink>
 
         <NavLink
-          to="/discover"
+          to={
+            isAuthenticated
+              ? "/library"
+              : "/login"
+          }
           className={navClass}
         >
-          Discover
+          <span className="mobile-nav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M5 4v16" />
+              <path d="M10 4v16" />
+              <path d="M15 6v14" />
+              <path d="m15 6 4-1 2 14-4 1-2-14Z" />
+            </svg>
+          </span>
+
+          <span>Library</span>
         </NavLink>
 
         <NavLink
           to="/search"
           className={navClass}
         >
-          Search
+          <span className="mobile-nav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-4-4" />
+            </svg>
+          </span>
+
+          <span>Search</span>
         </NavLink>
 
         <NavLink
-          to="/podcasts"
+          to={
+            isAuthenticated
+              ? "/playlists"
+              : "/login"
+          }
           className={navClass}
         >
-          Podcasts
+          <span className="mobile-nav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+          </span>
+
+          <span>Create</span>
         </NavLink>
-
-        {isAuthenticated ? (
-          <>
-            <NavLink
-              to="/liked"
-              className={navClass}
-            >
-              Liked
-            </NavLink>
-
-            <NavLink
-              to="/recently-played"
-              className={navClass}
-            >
-              Recent
-            </NavLink>
-
-            <NavLink
-              to="/playlists"
-              className={navClass}
-            >
-              Playlists
-            </NavLink>
-
-            <NavLink
-              to="/my-podcasts"
-              className={navClass}
-            >
-              My Podcasts
-            </NavLink>
-
-            {isArtist && (
-              <NavLink
-                to="/creator"
-                className={navClass}
-              >
-                Creator
-              </NavLink>
-            )}
-
-            {isArtist && (
-              <>
-                <NavLink
-                  to="/my-music"
-                  className={navClass}
-                >
-                  My Music
-                </NavLink>
-
-                <NavLink
-                  to="/upload"
-                  className={navClass}
-                >
-                  Upload
-                </NavLink>
-              </>
-            )}
-
-            {isAdmin && (
-              <NavLink
-                to="/admin"
-                className={navClass}
-              >
-                Admin
-              </NavLink>
-            )}
-
-            <NavLink
-              to="/profile"
-              className={navClass}
-            >
-              Profile
-            </NavLink>
-          </>
-        ) : (
-          <>
-            <NavLink
-              to="/login"
-              className={navClass}
-            >
-              Login
-            </NavLink>
-
-            <NavLink
-              to="/register"
-              className={navClass}
-            >
-              Register
-            </NavLink>
-          </>
-        )}
       </nav>
     </div>
   )
