@@ -1,9 +1,11 @@
-import {
+import { useEffect,
   useMemo,
   useState,
   type ChangeEvent,
   type FormEvent,
 } from 'react'
+import MoodPicker from "../components/music/MoodPicker"
+
 
 import { useNavigate } from 'react-router-dom'
 
@@ -11,12 +13,15 @@ import { useAuth } from '../context/AuthContext'
 import {
   uploadMusic,
   uploadMusicBatch,
+  getMoods,
 } from '../lib/api'
 
 import type {
   BulkUploadMusicItem,
   BulkUploadMusicStatus,
 } from '../types/music'
+
+import type { Mood } from '../types/mood'
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024
 const MAX_AUDIO_SIZE = 40 * 1024 * 1024
@@ -47,6 +52,7 @@ type BulkTrack = {
   audio: File
   songTitle: string
   genre: string
+  moodIds: number[]
   status: BulkUploadMusicStatus
   error: string
 }
@@ -94,6 +100,12 @@ function UploadPage() {
   const [genre, setGenre] =
     useState('')
 
+  const [moods, setMoods] =
+    useState<Mood[]>([])
+
+  const [selectedMoodIDs, setSelectedMoodIDs] =
+    useState<number[]>([])
+
   const [image, setImage] =
     useState<File | null>(null)
   const [audio, setAudio] =
@@ -115,10 +127,35 @@ function UploadPage() {
 
   const artistName = artist?.name ?? ''
 
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadMoods() {
+      try {
+        const result = await getMoods()
+
+        if (!cancelled) {
+          setMoods(result.moods ?? [])
+        }
+      } catch {
+        if (!cancelled) {
+          setMoods([])
+        }
+      }
+    }
+
+    void loadMoods()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const canSubmit = useMemo(() => {
     return Boolean(
       songTitle.trim() &&
         genre.trim() &&
+        selectedMoodIDs.length > 0 &&
         image &&
         audio &&
         token &&
@@ -128,6 +165,7 @@ function UploadPage() {
   }, [
     songTitle,
     genre,
+    selectedMoodIDs,
     image,
     audio,
     token,
@@ -312,6 +350,7 @@ function UploadPage() {
           file.name,
         ),
         genre: bulkGenre.trim(),
+        moodIds: [...selectedMoodIDs],
         status: 'queued',
         error: '',
       }))
@@ -433,6 +472,11 @@ function UploadPage() {
       return
     }
 
+    if (selectedMoodIDs.length === 0) {
+      setError('Choose at least one mood.')
+      return
+    }
+
     if (!image) {
       setError('Choose a cover image.')
       return
@@ -451,6 +495,7 @@ function UploadPage() {
           artistName: artist.name,
           songTitle: songTitle.trim(),
           genre: genre.trim(),
+          moodIds: selectedMoodIDs,
           image,
           audio,
         },
@@ -505,12 +550,13 @@ function UploadPage() {
       tracks.find(
         (track) =>
           !track.songTitle.trim() ||
-          !track.genre.trim(),
+          !track.genre.trim() ||
+          track.moodIds.length === 0,
       )
 
     if (invalidTrack) {
       setError(
-        'Every track must have a title and genre before uploading.',
+        'Every track must have a title, genre and at least one mood before uploading.',
       )
       return
     }
@@ -526,6 +572,7 @@ function UploadPage() {
           songTitle:
             track.songTitle.trim(),
           genre: track.genre.trim(),
+          moodIds: track.moodIds,
           image,
           audio: track.audio,
         },
@@ -727,6 +774,15 @@ function UploadPage() {
                     required
                   />
                 </label>
+
+                <div className="upload-mood-field">
+                  <MoodPicker
+                    moods={moods}
+                    selected={selectedMoodIDs}
+                    onChange={setSelectedMoodIDs}
+                    disabled={isSubmitting}
+                  />
+                </div>
               </div>
             </div>
 

@@ -158,6 +158,15 @@ func main() {
 			db.Pool,
 		)
 
+	platformMoodMediaRepo :=
+		repository.NewPlatformMoodMediaRepository(
+			db.Pool,
+		)
+
+	platformGenreMediaRepo :=
+		repository.NewPlatformGenreMediaRepository(
+			db.Pool,
+		)
 	homePromotionRepo :=
 		repository.NewHomePromotionRepository(
 			db.Pool,
@@ -175,6 +184,11 @@ func main() {
 
 	playbackRepo :=
 		repository.NewPlaybackRepository(
+			db.Pool,
+		)
+
+	recommendationRepo :=
+		repository.NewRecommendationRepository(
 			db.Pool,
 		)
 
@@ -238,6 +252,15 @@ func main() {
 			platformSettingsRepo,
 		)
 
+	platformMoodMediaService :=
+		services.NewPlatformMoodMediaService(
+			platformMoodMediaRepo,
+		)
+
+	platformGenreMediaService :=
+		services.NewPlatformGenreMediaService(
+			platformGenreMediaRepo,
+		)
 	homePromotionService :=
 		services.NewHomePromotionService(
 			homePromotionRepo,
@@ -277,6 +300,11 @@ func main() {
 	playbackService :=
 		services.NewPlaybackService(
 			playbackRepo,
+		)
+
+	recommendationService :=
+		services.NewRecommendationService(
+			recommendationRepo,
 		)
 
 	podcastService :=
@@ -434,6 +462,7 @@ func main() {
 			cloudinaryService,
 			emailVerificationService,
 			passwordResetService,
+			moodService,
 		)
 
 	playlistHandler :=
@@ -476,6 +505,11 @@ func main() {
 			playbackService,
 		)
 
+	recommendationHandler :=
+		handler.NewRecommendationHandler(
+			recommendationService,
+		)
+
 	podcastHandler :=
 		handler.NewPodcastHandler(
 			podcastService,
@@ -513,6 +547,7 @@ func main() {
 			adminCatalogImportExecutor,
 			privateObjectStorage,
 			cfg.MaxCatalogPackageBytes,
+			moodService,
 		)
 
 	adminModerationHandler :=
@@ -551,6 +586,17 @@ func main() {
 			cloudinaryService,
 		)
 
+	platformMoodMediaHandler :=
+		handler.NewPlatformMoodMediaHandler(
+			platformMoodMediaService,
+			cloudinaryService,
+		)
+
+	platformGenreMediaHandler :=
+		handler.NewPlatformGenreMediaHandler(
+			platformGenreMediaService,
+			cloudinaryService,
+		)
 	homePromotionHandler :=
 		handler.NewHomePromotionHandler(
 			homePromotionService,
@@ -1141,6 +1187,16 @@ func main() {
 		platformSettingsHandler.GetPublicSettings,
 	)
 
+	mux.HandleFunc(
+		"GET /api/v1/platform/mood-media",
+		platformMoodMediaHandler.GetPublic,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/platform/genre-media",
+		platformGenreMediaHandler.GetPublic,
+	)
+
 	// =========================
 	// SUPER ADMIN PLATFORM SETTINGS
 	// =========================
@@ -1171,6 +1227,31 @@ func main() {
 		),
 	)
 
+	mux.Handle(
+		"PATCH /api/v1/admin/platform/mood-media/video",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformMoodMediaHandler.UpdateVideoForAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/platform/genre-media/video",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformGenreMediaHandler.UpdateVideoForAdmin,
+				),
+			),
+		),
+	)
 	// =========================
 	// HOME PROMOTIONS
 	// =========================
@@ -1280,6 +1361,60 @@ func main() {
 	mux.HandleFunc(
 		"GET /api/v1/moods/{slug}",
 		moodHandler.Tracks,
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/music/{id}/moods",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						moodHandler.GetOwnedTrackMoods,
+					),
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/me/music/{id}/moods",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						moodHandler.UpdateOwnedTrackMoods,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// HOME RECOMMENDATIONS
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/recommendations",
+		recommendationHandler.Popular,
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/recommendations",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					recommendationHandler.ForUser,
+				),
+			),
+		),
 	)
 
 	// =========================

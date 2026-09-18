@@ -46,6 +46,7 @@ export type AdminCatalogRelease = Release & {
 export type CreateAdminCatalogTrackInput = {
   song_title: string;
   genre: string;
+  mood_ids: number[];
   track_number: number;
   audio_key?: string;
   audio: File;

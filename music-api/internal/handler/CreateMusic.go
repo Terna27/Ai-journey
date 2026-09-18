@@ -79,6 +79,47 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	moodIDs, err :=
+		parseMultipartMoodIDs(r)
+
+	if err != nil {
+		writeMoodSelectionError(
+			w,
+			err,
+		)
+		return
+	}
+
+	if h.MoodService == nil {
+		WriteError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"mood service is unavailable",
+		)
+		return
+	}
+
+	if err := h.MoodService.ValidateMoodIDs(
+		r.Context(),
+		moodIDs,
+	); err != nil {
+		if writeMoodSelectionError(
+			w,
+			err,
+		) {
+			return
+		}
+
+		WriteError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"failed to validate moods",
+		)
+		return
+	}
+
 	imageFile, imageHeader, err := r.FormFile("image")
 	if err != nil {
 		WriteError(
@@ -220,6 +261,34 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 			)
 		}
 
+		return
+	}
+
+	if _, err := h.MoodService.ReplaceTrackMoods(
+		r.Context(),
+		createdMusic.ID,
+		artistID,
+		moodIDs,
+	); err != nil {
+		_ = h.Service.DeleteMusic(
+			r.Context(),
+			createdMusic.ID,
+			artistID,
+		)
+
+		if writeMoodSelectionError(
+			w,
+			err,
+		) {
+			return
+		}
+
+		WriteError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"failed to assign track moods",
+		)
 		return
 	}
 

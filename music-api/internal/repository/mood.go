@@ -389,3 +389,104 @@ func (r *MoodRepository) TrackMoods(
 
 	return result, rows.Err()
 }
+
+func (r *MoodRepository) ValidateMoodIDs(
+	ctx context.Context,
+	moodIDs []int64,
+) error {
+	if len(moodIDs) == 0 {
+		return pgx.ErrNoRows
+	}
+
+	var count int
+
+	err := r.db.QueryRow(
+		ctx,
+		`
+			SELECT COUNT(*)
+			FROM moods
+			WHERE
+				id = ANY($1)
+				AND is_active = TRUE
+		`,
+		moodIDs,
+	).Scan(&count)
+
+	if err != nil {
+		return err
+	}
+
+	if count != len(moodIDs) {
+		return pgx.ErrNoRows
+	}
+
+	return nil
+}
+
+func (r *MoodRepository) ReplaceTrackMoodsAdmin(
+	ctx context.Context,
+	musicID int,
+	moodIDs []int64,
+) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	var exists bool
+
+	err = tx.QueryRow(
+		ctx,
+		`
+			SELECT EXISTS (
+				SELECT 1
+				FROM music
+				WHERE id = $1
+			)
+		`,
+		musicID,
+	).Scan(&exists)
+
+	if err != nil {
+		return err
+	}
+
+	if !exists {
+		return pgx.ErrNoRows
+	}
+
+	if _, err := tx.Exec(
+		ctx,
+		`
+			DELETE FROM music_moods
+			WHERE music_id = $1
+		`,
+		musicID,
+	); err != nil {
+		return err
+	}
+
+	for _, moodID := range moodIDs {
+		if _, err := tx.Exec(
+			ctx,
+			`
+				INSERT INTO music_moods (
+					music_id,
+					mood_id
+				)
+				VALUES ($1, $2)
+				ON CONFLICT DO NOTHING
+			`,
+			musicID,
+			moodID,
+		); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit(ctx)
+}

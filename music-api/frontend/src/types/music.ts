@@ -21,7 +21,9 @@ export type UploadMusicInput = {
   artistName: string
   songTitle: string
   genre: string
-  image: File
+  
+  moodIds: number[]
+image: File
   audio: File
 }
 

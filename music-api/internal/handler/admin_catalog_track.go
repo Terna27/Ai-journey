@@ -19,7 +19,8 @@ func (h *AdminCatalogHandler) CreateTrack(
 	r *http.Request,
 ) {
 	if h.Service == nil ||
-		h.CloudinaryService == nil {
+		h.CloudinaryService == nil ||
+		h.MoodService == nil {
 
 		WriteError(
 			w,
@@ -94,6 +95,37 @@ func (h *AdminCatalogHandler) CreateTrack(
 	songTitle := strings.TrimSpace(
 		r.FormValue("song_title"),
 	)
+
+	moodIDs, err :=
+		parseMultipartMoodIDs(r)
+
+	if err != nil {
+		writeMoodSelectionError(
+			w,
+			err,
+		)
+		return
+	}
+
+	if err := h.MoodService.ValidateMoodIDs(
+		r.Context(),
+		moodIDs,
+	); err != nil {
+		if writeMoodSelectionError(
+			w,
+			err,
+		) {
+			return
+		}
+
+		WriteError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"failed to validate moods",
+		)
+		return
+	}
 
 	genre := strings.TrimSpace(
 		r.FormValue("genre"),
@@ -296,6 +328,27 @@ func (h *AdminCatalogHandler) CreateTrack(
 			)
 		}
 
+		return
+	}
+
+	if _, err := h.MoodService.ReplaceTrackMoodsAdmin(
+		r.Context(),
+		createdTrack.ID,
+		moodIDs,
+	); err != nil {
+		if writeMoodSelectionError(
+			w,
+			err,
+		) {
+			return
+		}
+
+		WriteError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"failed to assign track moods",
+		)
 		return
 	}
 

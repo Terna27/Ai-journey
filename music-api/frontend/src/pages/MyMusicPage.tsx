@@ -308,6 +308,13 @@ function MyMusicPage() {
                       )}
 
                       <div className="my-music-management-actions">
+                        <Link
+                          to={`/my-music/${track.id}/moods`}
+                          className="release-manager-link"
+                        >
+                          Edit moods
+                        </Link>
+
                         <button
                           type="button"
                           className="manage-lyrics-button"

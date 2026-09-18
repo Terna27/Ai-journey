@@ -23,6 +23,13 @@ import (
 	"music-api/internal/services"
 )
 
+const (
+	// Allow enough room for multipart boundaries and field metadata while
+	// keeping the actual compressed catalog package capped separately by
+	// MaxCatalogPackageBytes.
+	adminCatalogPackageMultipartOverhead int64 = 1 << 20
+)
+
 // AdminCatalogHandler exposes privileged catalog-ingestion operations.
 type CatalogImportExecutor interface {
 	ExecuteCatalogImport(
@@ -36,24 +43,23 @@ type AdminCatalogHandler struct {
 
 	CloudinaryService *services.CloudinaryService
 
-	CatalogImportExecutor CatalogImportExecutor
+	CatalogImportExecutor AdminCatalogImportExecutor
 
-	// PrivateObjectStorage is optional at application startup.
-	// When nil, normal catalog administration remains available while
-	// professional bulk-package staging returns a controlled unavailable
-	// response once that endpoint is exposed.
 	PrivateObjectStorage services.PrivateObjectStorage
 
 	MaxCatalogPackageBytes int64
+
+	MoodService *services.MoodService
 }
 
 // NewAdminCatalogHandler creates the privileged catalog handler.
 func NewAdminCatalogHandler(
 	service *services.AdminCatalogService,
 	cloudinaryService *services.CloudinaryService,
-	catalogImportExecutor CatalogImportExecutor,
+	catalogImportExecutor AdminCatalogImportExecutor,
 	privateObjectStorage services.PrivateObjectStorage,
 	maxCatalogPackageBytes int64,
+	moodService *services.MoodService,
 ) *AdminCatalogHandler {
 	return &AdminCatalogHandler{
 		Service: service,
@@ -65,10 +71,10 @@ func NewAdminCatalogHandler(
 		PrivateObjectStorage: privateObjectStorage,
 
 		MaxCatalogPackageBytes: maxCatalogPackageBytes,
+
+		MoodService: moodService,
 	}
 }
-
-const adminCatalogPackageMultipartOverhead int64 = 1 << 20
 
 type adminCreateCatalogImportRequest struct {
 	ArtistID int `json:"artist_id"`

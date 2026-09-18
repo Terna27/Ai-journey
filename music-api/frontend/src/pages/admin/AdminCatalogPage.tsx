@@ -5,11 +5,13 @@ import type { FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 
 import { useAuth } from "../../context/AuthContext";
+import MoodPicker from "../../components/music/MoodPicker";
 
 import {
   createAdminCatalogRelease,
   createAdminCatalogTrack,
   getAdminCatalogArtists,
+  getMoods,
   updateAdminCatalogArtistMedia,
   uploadAdminCatalogArtwork,
   validateAdminCatalogRelease,
@@ -24,6 +26,7 @@ import type {
 } from "../../types/adminCatalog";
 
 import type { ReleaseType } from "../../types/release";
+import type { Mood } from "../../types/mood";
 
 type CatalogTrackQueueStatus = "READY" | "UPLOADING" | "UPLOADED" | "FAILED";
 
@@ -189,6 +192,9 @@ function AdminCatalogPage() {
 
   const [trackGenre, setTrackGenre] = useState("");
 
+  const [moods, setMoods] = useState<Mood[]>([]);
+  const [trackMoodIDs, setTrackMoodIDs] = useState<number[]>([]);
+
   const [trackNumber, setTrackNumber] = useState(1);
 
   const [trackAudioKey, setTrackAudioKey] = useState("");
@@ -217,6 +223,30 @@ function AdminCatalogPage() {
   const [error, setError] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadMoods() {
+      try {
+        const result = await getMoods();
+
+        if (!cancelled) {
+          setMoods(result.moods ?? []);
+        }
+      } catch {
+        if (!cancelled) {
+          setMoods([]);
+        }
+      }
+    }
+
+    void loadMoods();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!token || !isSuperAdmin) {
@@ -749,6 +779,7 @@ function AdminCatalogPage() {
       const track = await createAdminCatalogTrack(token, createdRelease.id, {
         song_title: queuedItem.title.trim(),
         genre: queuedItem.genre.trim(),
+        mood_ids: trackMoodIDs,
         track_number: queuedItem.trackNumber,
         audio_key: queuedItem.audioKey.trim() || undefined,
         audio: queuedItem.file,
@@ -873,6 +904,7 @@ function AdminCatalogPage() {
             {
               song_title: queuedItem.title.trim(),
               genre: queuedItem.genre.trim(),
+              mood_ids: trackMoodIDs,
               track_number: queuedItem.trackNumber,
               audio_key: queuedItem.audioKey.trim() || undefined,
               audio: queuedItem.file,
@@ -944,6 +976,11 @@ function AdminCatalogPage() {
       return;
     }
 
+    if (trackMoodIDs.length === 0) {
+      setError("Choose at least one track mood.");
+      return;
+    }
+
     if (!Number.isInteger(trackNumber) || trackNumber < 1) {
       setError("Track number must be a positive whole number.");
       return;
@@ -961,6 +998,7 @@ function AdminCatalogPage() {
       const track = await createAdminCatalogTrack(token, createdRelease.id, {
         song_title: trackTitle.trim(),
         genre: trackGenre.trim(),
+        mood_ids: trackMoodIDs,
         track_number: trackNumber,
         audio_key: trackAudioKey.trim() || undefined,
         audio: trackAudioFile,
@@ -973,6 +1011,7 @@ function AdminCatalogPage() {
       );
 
       setTrackTitle("");
+      setTrackMoodIDs([]);
       setTrackAudioKey("");
       setTrackAudioFile(null);
       setCatalogValidation(null);
@@ -1746,6 +1785,16 @@ function AdminCatalogPage() {
                       required
                     />
                   </label>
+
+                <div className="admin-catalog-mood-field">
+                  <MoodPicker
+                    moods={moods}
+                    selected={trackMoodIDs}
+                    onChange={setTrackMoodIDs}
+                    disabled={isUploadingTrack}
+                    label="Track moods"
+                  />
+                </div>
 
                   <label>
                     Internal audio key

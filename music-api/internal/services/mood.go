@@ -109,11 +109,47 @@ func (s *MoodService) ReplaceTrackMoods(
 	moodIDs []int64,
 ) ([]models.Mood, error) {
 	if musicID < 1 ||
-		artistID < 1 ||
-		len(moodIDs) == 0 ||
-		len(moodIDs) > 5 {
+		artistID < 1 {
 		return nil,
 			ErrInvalidMoodSelection
+	}
+
+	if err := s.ValidateMoodIDs(
+		ctx,
+		moodIDs,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := s.repo.ReplaceTrackMoods(
+		ctx,
+		musicID,
+		artistID,
+		moodIDs,
+	); err != nil {
+		if errors.Is(
+			err,
+			pgx.ErrNoRows,
+		) {
+			return nil,
+				ErrInvalidMoodSelection
+		}
+
+		return nil, err
+	}
+
+	return s.repo.TrackMoods(
+		ctx,
+		musicID,
+	)
+}
+
+func validateMoodSelection(
+	moodIDs []int64,
+) error {
+	if len(moodIDs) < 1 ||
+		len(moodIDs) > 5 {
+		return ErrInvalidMoodSelection
 	}
 
 	seen := make(
@@ -123,22 +159,66 @@ func (s *MoodService) ReplaceTrackMoods(
 
 	for _, moodID := range moodIDs {
 		if moodID < 1 {
-			return nil,
-				ErrInvalidMoodSelection
+			return ErrInvalidMoodSelection
 		}
 
 		if _, exists := seen[moodID]; exists {
-			return nil,
-				ErrInvalidMoodSelection
+			return ErrInvalidMoodSelection
 		}
 
 		seen[moodID] = struct{}{}
 	}
 
-	if err := s.repo.ReplaceTrackMoods(
+	return nil
+}
+
+func (s *MoodService) ValidateMoodIDs(
+	ctx context.Context,
+	moodIDs []int64,
+) error {
+	if err := validateMoodSelection(
+		moodIDs,
+	); err != nil {
+		return err
+	}
+
+	if err := s.repo.ValidateMoodIDs(
+		ctx,
+		moodIDs,
+	); err != nil {
+		if errors.Is(
+			err,
+			pgx.ErrNoRows,
+		) {
+			return ErrInvalidMoodSelection
+		}
+
+		return err
+	}
+
+	return nil
+}
+
+func (s *MoodService) ReplaceTrackMoodsAdmin(
+	ctx context.Context,
+	musicID int,
+	moodIDs []int64,
+) ([]models.Mood, error) {
+	if musicID < 1 {
+		return nil,
+			ErrInvalidMoodSelection
+	}
+
+	if err := s.ValidateMoodIDs(
+		ctx,
+		moodIDs,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := s.repo.ReplaceTrackMoodsAdmin(
 		ctx,
 		musicID,
-		artistID,
 		moodIDs,
 	); err != nil {
 		if errors.Is(

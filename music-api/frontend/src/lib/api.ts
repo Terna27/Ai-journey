@@ -18,6 +18,8 @@ import type {
   RefreshSessionResponse,
 } from "../types/auth";
 
+import type { HomeRecommendation } from "../types/recommendation";
+
 import type { SearchOptions, SearchResponse } from "../types/search";
 
 import type {
@@ -26,6 +28,7 @@ import type {
 } from "../types/discovery";
 
 import type { Music, UploadMusicInput } from "../types/music";
+import type { MoodListResponse, MoodTracksResponse } from "../types/mood";
 
 import type {
   CreatePlaylistInput,
@@ -143,10 +146,61 @@ export type PublicPlatformSettings = {
   logo_url: string | null;
 };
 
+export type PlatformMoodMedia = {
+  video_url: string | null;
+  updated_at: string;
+};
+
+export type PlatformGenreMedia = {
+  video_url: string | null;
+  updated_at: string;
+};
+
 export async function getPlatformSettings(): Promise<PublicPlatformSettings> {
   return request<PublicPlatformSettings>("/platform/settings");
 }
 
+export async function getPlatformMoodMedia(): Promise<PlatformMoodMedia> {
+  return request<PlatformMoodMedia>("/platform/mood-media");
+}
+
+export async function updateAdminMoodVideo(
+  video: File,
+  token: string,
+): Promise<PlatformMoodMedia> {
+  const formData = new FormData();
+
+  formData.append("video", video);
+
+  return request<PlatformMoodMedia>("/admin/platform/mood-media/video", {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+}
+
+export async function getPlatformGenreMedia(): Promise<PlatformGenreMedia> {
+  return request<PlatformGenreMedia>("/platform/genre-media");
+}
+
+export async function updateAdminGenreVideo(
+  video: File,
+  token: string,
+): Promise<PlatformGenreMedia> {
+  const formData = new FormData();
+
+  formData.append("video", video);
+
+  return request<PlatformGenreMedia>("/admin/platform/genre-media/video", {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+}
 
 export async function updateAdminPlatformName(
   platformName: string,
@@ -172,100 +226,60 @@ export async function updateAdminPlatformLogo(
 
   formData.append("logo", logo);
 
-  return request<PublicPlatformSettings>(
-    "/admin/platform/settings/logo",
-    {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      body: formData,
+  return request<PublicPlatformSettings>("/admin/platform/settings/logo", {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
     },
-  );
+    body: formData,
+  });
 }
 
+export const ACCESS_TOKEN_KEY = "music_access_token";
 
-export const ACCESS_TOKEN_KEY =
-  "music_access_token";
+export const REFRESH_TOKEN_KEY = "music_refresh_token";
 
-export const REFRESH_TOKEN_KEY =
-  "music_refresh_token";
+const AUTH_SESSION_EVENT = "music-auth-session-changed";
 
-const AUTH_SESSION_EVENT =
-  "music-auth-session-changed";
-
-export function readStoredAccessToken():
-  string | null {
-  return sessionStorage.getItem(
-    ACCESS_TOKEN_KEY,
-  );
+export function readStoredAccessToken(): string | null {
+  return sessionStorage.getItem(ACCESS_TOKEN_KEY);
 }
 
-export function readStoredRefreshToken():
-  string | null {
-  return sessionStorage.getItem(
-    REFRESH_TOKEN_KEY,
-  );
+export function readStoredRefreshToken(): string | null {
+  return sessionStorage.getItem(REFRESH_TOKEN_KEY);
 }
 
 export function saveStoredAuthSession(
   accessToken: string,
   refreshToken: string,
 ): void {
-  sessionStorage.setItem(
-    ACCESS_TOKEN_KEY,
-    accessToken,
-  );
+  sessionStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
 
-  sessionStorage.setItem(
-    REFRESH_TOKEN_KEY,
-    refreshToken,
-  );
+  sessionStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
 
-  window.dispatchEvent(
-    new Event(AUTH_SESSION_EVENT),
-  );
+  window.dispatchEvent(new Event(AUTH_SESSION_EVENT));
 }
 
-export function clearStoredAuthSession():
-  void {
-  sessionStorage.removeItem(
-    ACCESS_TOKEN_KEY,
-  );
+export function clearStoredAuthSession(): void {
+  sessionStorage.removeItem(ACCESS_TOKEN_KEY);
 
-  sessionStorage.removeItem(
-    REFRESH_TOKEN_KEY,
-  );
+  sessionStorage.removeItem(REFRESH_TOKEN_KEY);
 
-  window.dispatchEvent(
-    new Event(AUTH_SESSION_EVENT),
-  );
+  window.dispatchEvent(new Event(AUTH_SESSION_EVENT));
 }
 
-export function subscribeAuthSession(
-  listener: () => void,
-): () => void {
-  window.addEventListener(
-    AUTH_SESSION_EVENT,
-    listener,
-  );
+export function subscribeAuthSession(listener: () => void): () => void {
+  window.addEventListener(AUTH_SESSION_EVENT, listener);
 
   return () => {
-    window.removeEventListener(
-      AUTH_SESSION_EVENT,
-      listener,
-    );
+    window.removeEventListener(AUTH_SESSION_EVENT, listener);
   };
 }
 
-let refreshPromise:
-  Promise<RefreshSessionResponse> | null =
-    null;
+let refreshPromise: Promise<RefreshSessionResponse> | null = null;
 
-async function performSessionRefresh():
-  Promise<RefreshSessionResponse> {
-  const refreshToken =
-    readStoredRefreshToken();
+async function performSessionRefresh(): Promise<RefreshSessionResponse> {
+  const refreshToken = readStoredRefreshToken();
 
   if (!refreshToken) {
     throw new APIError(
@@ -275,63 +289,43 @@ async function performSessionRefresh():
     );
   }
 
-  const response = await fetch(
-    `${API_BASE_URL}/auth/refresh`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type":
-          "application/json",
-      },
-      body: JSON.stringify({
-        refresh_token:
-          refreshToken,
-      }),
+  const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify({
+      refresh_token: refreshToken,
+    }),
+  });
 
   if (!response.ok) {
     clearStoredAuthSession();
 
-    let message =
-      "Your session has expired. Please sign in again.";
+    let message = "Your session has expired. Please sign in again.";
 
-    let code =
-      "SESSION_EXPIRED";
+    let code = "SESSION_EXPIRED";
 
     try {
-      const body =
-        (await response.json()) as
-          APIErrorResponse;
+      const body = (await response.json()) as APIErrorResponse;
 
       if (body.error?.message) {
-        message =
-          body.error.message;
+        message = body.error.message;
       }
 
       if (body.error?.code) {
-        code =
-          body.error.code;
+        code = body.error.code;
       }
     } catch {
       // Non-JSON refresh failure.
     }
 
-    throw new APIError(
-      message,
-      response.status,
-      code,
-    );
+    throw new APIError(message, response.status, code);
   }
 
-  const session =
-    (await response.json()) as
-      RefreshSessionResponse;
+  const session = (await response.json()) as RefreshSessionResponse;
 
-  if (
-    !session.access_token ||
-    !session.refresh_token
-  ) {
+  if (!session.access_token || !session.refresh_token) {
     clearStoredAuthSession();
 
     throw new APIError(
@@ -341,43 +335,29 @@ async function performSessionRefresh():
     );
   }
 
-  saveStoredAuthSession(
-    session.access_token,
-    session.refresh_token,
-  );
+  saveStoredAuthSession(session.access_token, session.refresh_token);
 
   return session;
 }
 
-async function refreshSessionSingleFlight():
-  Promise<RefreshSessionResponse> {
+async function refreshSessionSingleFlight(): Promise<RefreshSessionResponse> {
   if (!refreshPromise) {
-    refreshPromise =
-      performSessionRefresh().finally(
-        () => {
-          refreshPromise = null;
-        },
-      );
+    refreshPromise = performSessionRefresh().finally(() => {
+      refreshPromise = null;
+    });
   }
 
   return refreshPromise;
 }
 
-function hasBearerAuthorization(
-  headers?: HeadersInit,
-): boolean {
+function hasBearerAuthorization(headers?: HeadersInit): boolean {
   if (!headers) {
     return false;
   }
 
-  const normalized =
-    new Headers(headers);
+  const normalized = new Headers(headers);
 
-  return Boolean(
-    normalized
-      .get("Authorization")
-      ?.startsWith("Bearer "),
-  );
+  return Boolean(normalized.get("Authorization")?.startsWith("Bearer "));
 }
 
 export class APIError extends Error {
@@ -410,82 +390,58 @@ async function request<T>(
   options: RequestInit = {},
   allowRefresh = true,
 ): Promise<T> {
-  const response = await fetch(
-    `${API_BASE_URL}${path}`,
-    {
-      ...options,
-      headers: {
-        ...options.headers,
-      },
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers: {
+      ...options.headers,
     },
-  );
+  });
 
   const shouldRefresh =
     response.status === 401 &&
     allowRefresh &&
     path !== "/auth/login" &&
     path !== "/auth/refresh" &&
-    hasBearerAuthorization(
-      options.headers,
-    ) &&
-    Boolean(
-      readStoredRefreshToken(),
-    );
+    hasBearerAuthorization(options.headers) &&
+    Boolean(readStoredRefreshToken());
 
   if (shouldRefresh) {
-    const session =
-      await refreshSessionSingleFlight();
+    const session = await refreshSessionSingleFlight();
 
-    const retryHeaders =
-      new Headers(
-        options.headers,
-      );
+    const retryHeaders = new Headers(options.headers);
 
-    retryHeaders.set(
-      "Authorization",
-      `Bearer ${session.access_token}`,
-    );
+    retryHeaders.set("Authorization", `Bearer ${session.access_token}`);
 
     return request<T>(
       path,
       {
         ...options,
-        headers:
-          retryHeaders,
+        headers: retryHeaders,
       },
       false,
     );
   }
 
   if (!response.ok) {
-    let message =
-      "Something went wrong";
+    let message = "Something went wrong";
 
     let code = "";
 
     try {
-      const body =
-        (await response.json()) as
-          APIErrorResponse;
+      const body = (await response.json()) as APIErrorResponse;
 
       if (body.error?.message) {
-        message =
-          body.error.message;
+        message = body.error.message;
       }
 
       if (body.error?.code) {
-        code =
-          body.error.code;
+        code = body.error.code;
       }
     } catch {
       // Response did not contain JSON.
     }
 
-    throw new APIError(
-      message,
-      response.status,
-      code,
-    );
+    throw new APIError(message, response.status, code);
   }
 
   if (response.status === 204) {
@@ -586,6 +542,56 @@ export async function getMusic(): Promise<Music[]> {
   return request<Music[]>("/music");
 }
 
+export async function getHomeRecommendations(
+  token?: string | null,
+): Promise<HomeRecommendation> {
+  if (token) {
+    return request<HomeRecommendation>("/me/recommendations", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  }
+
+  return request<HomeRecommendation>("/recommendations");
+}
+
+export async function getMoods(): Promise<MoodListResponse> {
+  return request<MoodListResponse>("/moods");
+}
+
+export async function getMyTrackMoods(
+  musicID: number,
+  token: string,
+): Promise<MoodListResponse> {
+  return request<MoodListResponse>(`/me/music/${musicID}/moods`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
+
+export async function updateMyTrackMoods(
+  musicID: number,
+  moodIDs: number[],
+  token: string,
+): Promise<MoodListResponse> {
+  return request<MoodListResponse>(`/me/music/${musicID}/moods`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      mood_ids: moodIDs,
+    }),
+  });
+}
+
+export async function getMoodTracks(slug: string): Promise<MoodTracksResponse> {
+  return request<MoodTracksResponse>(`/moods/${encodeURIComponent(slug)}`);
+}
+
 export async function uploadMusic(
   payload: UploadMusicInput,
   token: string,
@@ -597,6 +603,10 @@ export async function uploadMusic(
   formData.append("song_title", payload.songTitle);
 
   formData.append("genre", payload.genre);
+
+  for (const moodID of payload.moodIds) {
+    formData.append("mood_ids", String(moodID));
+  }
 
   formData.append("audio_key", `${Date.now()}-${payload.audio.name}`);
 
@@ -2402,6 +2412,10 @@ export async function createAdminCatalogTrack(
 
   form.append("song_title", input.song_title);
   form.append("genre", input.genre);
+
+  for (const moodID of input.mood_ids) {
+    form.append("mood_ids", String(moodID));
+  }
   form.append("track_number", String(input.track_number));
   form.append("audio", input.audio);
 
@@ -2421,7 +2435,6 @@ export async function createAdminCatalogTrack(
   );
 }
 
-
 // =========================
 // ADMIN HOME PROMOTIONS
 // =========================
@@ -2429,28 +2442,22 @@ export async function createAdminCatalogTrack(
 export async function getAdminHomePromotions(
   token: string,
 ): Promise<AdminPromotionList> {
-  return request<AdminPromotionList>(
-    "/admin/home-promotions",
-    {
-      headers: authHeaders(token),
-    },
-  );
+  return request<AdminPromotionList>("/admin/home-promotions", {
+    headers: authHeaders(token),
+  });
 }
 
 export async function createAdminHomePromotionWithMedia(
   token: string,
   formData: FormData,
 ): Promise<HomePromotion> {
-  return request<HomePromotion>(
-    "/admin/home-promotions/media",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      body: formData,
+  return request<HomePromotion>("/admin/home-promotions/media", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
     },
-  );
+    body: formData,
+  });
 }
 
 export async function setAdminHomePromotionActive(
@@ -2477,11 +2484,8 @@ export async function deleteAdminHomePromotion(
   token: string,
   promotionID: number,
 ): Promise<void> {
-  return request<void>(
-    `/admin/home-promotions/${promotionID}`,
-    {
-      method: "DELETE",
-      headers: authHeaders(token),
-    },
-  );
+  return request<void>(`/admin/home-promotions/${promotionID}`, {
+    method: "DELETE",
+    headers: authHeaders(token),
+  });
 }

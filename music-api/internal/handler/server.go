@@ -11,6 +11,7 @@ type MusicHandler struct {
 	CloudinaryService        *services.CloudinaryService
 	EmailVerificationService *services.EmailVerificationService
 	PasswordResetService     *services.PasswordResetService
+	MoodService              *services.MoodService
 }
 
 func NewMusicHandler(
@@ -22,6 +23,7 @@ func NewMusicHandler(
 	cloudinaryService *services.CloudinaryService,
 	emailVerificationService *services.EmailVerificationService,
 	passwordResetService *services.PasswordResetService,
+	moodService *services.MoodService,
 ) *MusicHandler {
 	return &MusicHandler{
 		Service:                  svc,
@@ -32,5 +34,6 @@ func NewMusicHandler(
 		CloudinaryService:        cloudinaryService,
 		EmailVerificationService: emailVerificationService,
 		PasswordResetService:     passwordResetService,
+		MoodService:              moodService,
 	}
 }

@@ -7,7 +7,7 @@ import AppLayout from "./components/layout/AppLayout";
 import AdminArtistsPage from "./pages/admin/AdminArtistsPage";
 import AdminCatalogPage from "./pages/admin/AdminCatalogPage";
 import AdminAuditLogPage from "./pages/admin/AdminAuditLogPage";
-import AdminBrandingPage from "./pages/admin/AdminBrandingPage";
+import AdminBrandingPage from "./pages/admin/AdminBrandingWithMoodPage";
 import AdminLivePage from "./pages/admin/AdminLivePage";
 import AdminMusicPage from "./pages/admin/AdminMusicPage";
 import AdminOverviewPage from "./pages/admin/AdminOverviewPage";
@@ -25,6 +25,9 @@ import CreatorPodcastsPage from "./pages/creator/CreatorPodcastsPage";
 import ArtistPage from "./pages/ArtistPage";
 import DiscoverPage from "./pages/DiscoverPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
+import EditTrackMoodsPage from "./pages/EditTrackMoodsPage";
+import MoodsPage from "./pages/MoodsPage";
+import MoodPage from "./pages/MoodPage";
 import HomePage from "./pages/HomePage";
 import LikedMusicPage from "./pages/LikedMusicPage";
 import LiveRoomPage from "./pages/LiveRoomPage";
@@ -60,6 +63,10 @@ function App() {
         <Route path="/discover" element={<DiscoverPage />} />
 
         <Route path="/search" element={<SearchPage />} />
+
+        <Route path="/moods" element={<MoodsPage />} />
+
+        <Route path="/moods/:slug" element={<MoodPage />} />
 
         <Route path="/podcasts" element={<PodcastsPage />} />
 
@@ -106,6 +113,11 @@ function App() {
           <Route path="/upload" element={<UploadPage />} />
 
           <Route path="/my-music" element={<MyMusicPage />} />
+
+          <Route
+            path="/my-music/:id/moods"
+            element={<EditTrackMoodsPage />}
+          />
 
           <Route path="/my-releases" element={<MyReleasesPage />} />
 
