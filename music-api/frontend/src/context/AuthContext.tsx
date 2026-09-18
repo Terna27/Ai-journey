@@ -8,8 +8,12 @@ import {
 } from 'react'
 
 import {
+  clearStoredAuthSession,
   createArtistProfile,
   getMe,
+  readStoredAccessToken,
+  saveStoredAuthSession,
+  subscribeAuthSession,
 } from '../lib/api'
 
 import type {
@@ -28,7 +32,10 @@ type AuthContextValue = {
   isSuperAdmin: boolean
   isLoadingIdentity: boolean
 
-  login: (token: string) => Promise<void>
+  login: (
+    accessToken: string,
+    refreshToken: string,
+  ) => Promise<void>
   logout: () => void
   refreshIdentity: () => Promise<void>
   becomeArtist: () => Promise<Artist>
@@ -39,8 +46,6 @@ const AuthContext =
     undefined,
   )
 
-const TOKEN_KEY = 'music_access_token'
-
 export function AuthProvider({
   children,
 }: {
@@ -48,7 +53,7 @@ export function AuthProvider({
 }) {
   const [token, setToken] =
     useState<string | null>(() =>
-      sessionStorage.getItem(TOKEN_KEY),
+      readStoredAccessToken(),
     )
 
   const [user, setUser] =
@@ -67,7 +72,7 @@ export function AuthProvider({
     setUser(null)
     setArtist(null)
 
-    sessionStorage.removeItem(TOKEN_KEY)
+    clearStoredAuthSession()
   }, [])
 
   const loadIdentity = useCallback(
@@ -93,17 +98,30 @@ export function AuthProvider({
     }, [loadIdentity, token])
 
   const login = useCallback(
-    async (newToken: string) => {
+    async (
+      newAccessToken: string,
+      newRefreshToken: string,
+    ) => {
       setIsLoadingIdentity(true)
 
       try {
-        await loadIdentity(newToken)
+        /*
+         * Store both credentials before /me.
+         * If the access token happens to expire
+         * during identity loading, request()
+         * can already perform a refresh.
+         */
+        saveStoredAuthSession(
+          newAccessToken,
+          newRefreshToken,
+        )
 
-        setToken(newToken)
+        setToken(
+          newAccessToken,
+        )
 
-        sessionStorage.setItem(
-          TOKEN_KEY,
-          newToken,
+        await loadIdentity(
+          newAccessToken,
         )
       } catch (error) {
         clearAuth()
@@ -134,6 +152,22 @@ export function AuthProvider({
 
       return createdArtist
     }, [loadIdentity, token])
+
+  useEffect(() => {
+    return subscribeAuthSession(
+      () => {
+        const nextToken =
+          readStoredAccessToken()
+
+        setToken(nextToken)
+
+        if (!nextToken) {
+          setUser(null)
+          setArtist(null)
+        }
+      },
+    )
+  }, [])
 
   useEffect(() => {
     if (!token) {

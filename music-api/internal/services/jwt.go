@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -57,11 +58,35 @@ func (j *JWTService) GenerateUserToken(
 ) (string, error) {
 	now := time.Now()
 
+	return j.GenerateUserTokenWithExpiry(
+		userID,
+		email,
+		now,
+		now.Add(24*time.Hour),
+	)
+}
+
+// GenerateUserTokenWithExpiry creates a user JWT with an explicit
+// lifetime. The session service uses this for short-lived access tokens,
+// while GenerateUserToken remains available for compatibility during the
+// authentication migration.
+func (j *JWTService) GenerateUserTokenWithExpiry(
+	userID int,
+	email string,
+	issuedAt time.Time,
+	expiresAt time.Time,
+) (string, error) {
+	if userID <= 0 ||
+		strings.TrimSpace(email) == "" ||
+		!expiresAt.After(issuedAt) {
+		return "", ErrInvalidToken
+	}
+
 	claims := jwt.MapClaims{
 		"user_id": userID,
 		"email":   email,
-		"exp":     now.Add(24 * time.Hour).Unix(),
-		"iat":     now.Unix(),
+		"exp":     expiresAt.Unix(),
+		"iat":     issuedAt.Unix(),
 	}
 
 	token := jwt.NewWithClaims(

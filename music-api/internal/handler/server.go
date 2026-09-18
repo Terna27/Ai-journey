@@ -7,6 +7,7 @@ type MusicHandler struct {
 	ArtistService            *services.ArtistService
 	UserService              *services.UserService
 	JWTService               *services.JWTService
+	AuthSessionService       *services.AuthSessionService
 	CloudinaryService        *services.CloudinaryService
 	EmailVerificationService *services.EmailVerificationService
 	PasswordResetService     *services.PasswordResetService
@@ -17,6 +18,7 @@ func NewMusicHandler(
 	artistService *services.ArtistService,
 	userService *services.UserService,
 	jwtService *services.JWTService,
+	authSessionService *services.AuthSessionService,
 	cloudinaryService *services.CloudinaryService,
 	emailVerificationService *services.EmailVerificationService,
 	passwordResetService *services.PasswordResetService,
@@ -26,6 +28,7 @@ func NewMusicHandler(
 		ArtistService:            artistService,
 		UserService:              userService,
 		JWTService:               jwtService,
+		AuthSessionService:       authSessionService,
 		CloudinaryService:        cloudinaryService,
 		EmailVerificationService: emailVerificationService,
 		PasswordResetService:     passwordResetService,

@@ -15,6 +15,7 @@ import type {
   User,
   VerifyEmailRequest,
   VerifyEmailResponse,
+  RefreshSessionResponse,
 } from "../types/auth";
 
 import type { SearchOptions, SearchResponse } from "../types/search";
@@ -120,6 +121,11 @@ import type {
   AdminCatalogTrack,
   CreateAdminCatalogTrackInput,
 } from "../types/adminCatalog";
+
+import type {
+  AdminPromotionList,
+  HomePromotion,
+} from "../types/adminPromotion";
 type AdminCatalogCreateReleaseResponse = {
   artist: AdminCatalogArtist;
   release: AdminCatalogRelease;
@@ -178,6 +184,202 @@ export async function updateAdminPlatformLogo(
   );
 }
 
+
+export const ACCESS_TOKEN_KEY =
+  "music_access_token";
+
+export const REFRESH_TOKEN_KEY =
+  "music_refresh_token";
+
+const AUTH_SESSION_EVENT =
+  "music-auth-session-changed";
+
+export function readStoredAccessToken():
+  string | null {
+  return sessionStorage.getItem(
+    ACCESS_TOKEN_KEY,
+  );
+}
+
+export function readStoredRefreshToken():
+  string | null {
+  return sessionStorage.getItem(
+    REFRESH_TOKEN_KEY,
+  );
+}
+
+export function saveStoredAuthSession(
+  accessToken: string,
+  refreshToken: string,
+): void {
+  sessionStorage.setItem(
+    ACCESS_TOKEN_KEY,
+    accessToken,
+  );
+
+  sessionStorage.setItem(
+    REFRESH_TOKEN_KEY,
+    refreshToken,
+  );
+
+  window.dispatchEvent(
+    new Event(AUTH_SESSION_EVENT),
+  );
+}
+
+export function clearStoredAuthSession():
+  void {
+  sessionStorage.removeItem(
+    ACCESS_TOKEN_KEY,
+  );
+
+  sessionStorage.removeItem(
+    REFRESH_TOKEN_KEY,
+  );
+
+  window.dispatchEvent(
+    new Event(AUTH_SESSION_EVENT),
+  );
+}
+
+export function subscribeAuthSession(
+  listener: () => void,
+): () => void {
+  window.addEventListener(
+    AUTH_SESSION_EVENT,
+    listener,
+  );
+
+  return () => {
+    window.removeEventListener(
+      AUTH_SESSION_EVENT,
+      listener,
+    );
+  };
+}
+
+let refreshPromise:
+  Promise<RefreshSessionResponse> | null =
+    null;
+
+async function performSessionRefresh():
+  Promise<RefreshSessionResponse> {
+  const refreshToken =
+    readStoredRefreshToken();
+
+  if (!refreshToken) {
+    throw new APIError(
+      "Your session has expired. Please sign in again.",
+      401,
+      "SESSION_EXPIRED",
+    );
+  }
+
+  const response = await fetch(
+    `${API_BASE_URL}/auth/refresh`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type":
+          "application/json",
+      },
+      body: JSON.stringify({
+        refresh_token:
+          refreshToken,
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    clearStoredAuthSession();
+
+    let message =
+      "Your session has expired. Please sign in again.";
+
+    let code =
+      "SESSION_EXPIRED";
+
+    try {
+      const body =
+        (await response.json()) as
+          APIErrorResponse;
+
+      if (body.error?.message) {
+        message =
+          body.error.message;
+      }
+
+      if (body.error?.code) {
+        code =
+          body.error.code;
+      }
+    } catch {
+      // Non-JSON refresh failure.
+    }
+
+    throw new APIError(
+      message,
+      response.status,
+      code,
+    );
+  }
+
+  const session =
+    (await response.json()) as
+      RefreshSessionResponse;
+
+  if (
+    !session.access_token ||
+    !session.refresh_token
+  ) {
+    clearStoredAuthSession();
+
+    throw new APIError(
+      "The server returned an invalid session.",
+      401,
+      "INVALID_SESSION_RESPONSE",
+    );
+  }
+
+  saveStoredAuthSession(
+    session.access_token,
+    session.refresh_token,
+  );
+
+  return session;
+}
+
+async function refreshSessionSingleFlight():
+  Promise<RefreshSessionResponse> {
+  if (!refreshPromise) {
+    refreshPromise =
+      performSessionRefresh().finally(
+        () => {
+          refreshPromise = null;
+        },
+      );
+  }
+
+  return refreshPromise;
+}
+
+function hasBearerAuthorization(
+  headers?: HeadersInit,
+): boolean {
+  if (!headers) {
+    return false;
+  }
+
+  const normalized =
+    new Headers(headers);
+
+  return Boolean(
+    normalized
+      .get("Authorization")
+      ?.startsWith("Bearer "),
+  );
+}
+
 export class APIError extends Error {
   readonly status: number;
   readonly code: string;
@@ -203,33 +405,87 @@ function requirePositiveIntegerID(value: number, resourceName: string): number {
   return value;
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      ...options.headers,
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  allowRefresh = true,
+): Promise<T> {
+  const response = await fetch(
+    `${API_BASE_URL}${path}`,
+    {
+      ...options,
+      headers: {
+        ...options.headers,
+      },
     },
-  });
+  );
+
+  const shouldRefresh =
+    response.status === 401 &&
+    allowRefresh &&
+    path !== "/auth/login" &&
+    path !== "/auth/refresh" &&
+    hasBearerAuthorization(
+      options.headers,
+    ) &&
+    Boolean(
+      readStoredRefreshToken(),
+    );
+
+  if (shouldRefresh) {
+    const session =
+      await refreshSessionSingleFlight();
+
+    const retryHeaders =
+      new Headers(
+        options.headers,
+      );
+
+    retryHeaders.set(
+      "Authorization",
+      `Bearer ${session.access_token}`,
+    );
+
+    return request<T>(
+      path,
+      {
+        ...options,
+        headers:
+          retryHeaders,
+      },
+      false,
+    );
+  }
 
   if (!response.ok) {
-    let message = "Something went wrong";
+    let message =
+      "Something went wrong";
+
     let code = "";
 
     try {
-      const body = (await response.json()) as APIErrorResponse;
+      const body =
+        (await response.json()) as
+          APIErrorResponse;
 
       if (body.error?.message) {
-        message = body.error.message;
+        message =
+          body.error.message;
       }
 
       if (body.error?.code) {
-        code = body.error.code;
+        code =
+          body.error.code;
       }
     } catch {
       // Response did not contain JSON.
     }
 
-    throw new APIError(message, response.status, code);
+    throw new APIError(
+      message,
+      response.status,
+      code,
+    );
   }
 
   if (response.status === 204) {
@@ -731,6 +987,8 @@ export async function getTrackLyrics(
 }
 
 export type SaveTrackLyricsInput = {
+  lyrics_type: import("../types/lyrics").LyricsType;
+  language_code: string;
   plain_lyrics: string;
   synced_lines: import("../types/lyrics").LyricLine[];
 };
@@ -2159,6 +2417,71 @@ export async function createAdminCatalogTrack(
         Authorization: `Bearer ${token}`,
       },
       body: form,
+    },
+  );
+}
+
+
+// =========================
+// ADMIN HOME PROMOTIONS
+// =========================
+
+export async function getAdminHomePromotions(
+  token: string,
+): Promise<AdminPromotionList> {
+  return request<AdminPromotionList>(
+    "/admin/home-promotions",
+    {
+      headers: authHeaders(token),
+    },
+  );
+}
+
+export async function createAdminHomePromotionWithMedia(
+  token: string,
+  formData: FormData,
+): Promise<HomePromotion> {
+  return request<HomePromotion>(
+    "/admin/home-promotions/media",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+    },
+  );
+}
+
+export async function setAdminHomePromotionActive(
+  token: string,
+  promotionID: number,
+  isActive: boolean,
+): Promise<HomePromotion> {
+  return request<HomePromotion>(
+    `/admin/home-promotions/${promotionID}/active`,
+    {
+      method: "PATCH",
+      headers: {
+        ...authHeaders(token),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        is_active: isActive,
+      }),
+    },
+  );
+}
+
+export async function deleteAdminHomePromotion(
+  token: string,
+  promotionID: number,
+): Promise<void> {
+  return request<void>(
+    `/admin/home-promotions/${promotionID}`,
+    {
+      method: "DELETE",
+      headers: authHeaders(token),
     },
   );
 }

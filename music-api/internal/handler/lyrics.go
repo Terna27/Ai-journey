@@ -47,6 +47,10 @@ func NewLyricsHandler(
 }
 
 type upsertLyricsRequest struct {
+	LyricsType models.LyricsType `json:"lyrics_type"`
+
+	LanguageCode string `json:"language_code"`
+
 	PlainLyrics string `json:"plain_lyrics"`
 
 	SyncedLines []models.LyricLine `json:"synced_lines"`
@@ -184,6 +188,10 @@ func (h *LyricsHandler) UpsertLyrics(
 			musicID,
 			artistID,
 			services.UpsertLyricsInput{
+				LyricsType: req.LyricsType,
+
+				LanguageCode: req.LanguageCode,
+
 				PlainLyrics: req.PlainLyrics,
 
 				SyncedLines: req.SyncedLines,

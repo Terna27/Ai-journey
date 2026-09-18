@@ -18,6 +18,9 @@ import {
 
 import type {
   LyricLine,
+  LyricsSource,
+  LyricsStatus,
+  LyricsType,
   TrackLyrics,
 } from '../../types/lyrics'
 
@@ -38,7 +41,7 @@ type EditableLyricLine = {
   text: string
 }
 
-const SEGMENT_SIZE_MS = 5000
+const SEGMENT_SIZE_MS = 15000
 const MIN_SEGMENT_SIZE_MS = 100
 
 let nextLineID = 1
@@ -180,6 +183,25 @@ function LyricsEditor({
   const syncedSectionRef =
     useRef<HTMLElement | null>(null)
 
+  // SALEM-X LIVE SYNC TIMELINE
+  const liveTimelineRef =
+    useRef<HTMLDivElement | null>(null)
+
+  const [
+    isTimelineScrubbing,
+    setIsTimelineScrubbing,
+  ] = useState(false)
+
+  const [
+    draggingBoundaryIndex,
+    setDraggingBoundaryIndex,
+  ] = useState<number | null>(null)
+
+  const [
+    cutHistory,
+    setCutHistory,
+  ] = useState<number[][]>([])
+
   const lyricInputRefs =
     useRef<
       Map<
@@ -194,6 +216,36 @@ function LyricsEditor({
   ] = useState<number | null>(
     null,
   )
+
+  const [
+    lyricsType,
+    setLyricsType,
+  ] = useState<LyricsType>('PLAIN')
+
+  const [
+    languageCode,
+    setLanguageCode,
+  ] = useState('und')
+
+  const [
+    lyricsStatus,
+    setLyricsStatus,
+  ] = useState<LyricsStatus>('DRAFT')
+
+  const [
+    lyricsSource,
+    setLyricsSource,
+  ] = useState<LyricsSource>('ARTIST')
+
+  const [
+    rightsConfirmed,
+    setRightsConfirmed,
+  ] = useState(false)
+
+  const [
+    publishedAt,
+    setPublishedAt,
+  ] = useState<string | null>(null)
 
   const [
     plainLyrics,
@@ -299,6 +351,30 @@ function LyricsEditor({
           return
         }
 
+        setLyricsType(
+          existing.lyrics_type,
+        )
+
+        setLanguageCode(
+          existing.language_code,
+        )
+
+        setLyricsStatus(
+          existing.status,
+        )
+
+        setLyricsSource(
+          existing.source,
+        )
+
+        setRightsConfirmed(
+          existing.rights_confirmed,
+        )
+
+        setPublishedAt(
+          existing.published_at,
+        )
+
         setPlainLyrics(
           existing.plain_lyrics,
         )
@@ -373,6 +449,12 @@ function LyricsEditor({
     setSelectedLineIDs(
       new Set(),
     )
+    setLyricsType('PLAIN')
+    setLanguageCode('und')
+    setLyricsStatus('DRAFT')
+    setLyricsSource('ARTIST')
+    setRightsConfirmed(false)
+    setPublishedAt(null)
   }, [track.id])
 
   /*
@@ -606,6 +688,69 @@ function LyricsEditor({
     seek,
     selectedSegment,
   ])
+
+  useEffect(() => {
+    function handleLiveSyncKeyDown(
+      event: globalThis.KeyboardEvent,
+    ) {
+      const target =
+        event.target as
+          HTMLElement | null
+
+      const tagName =
+        target?.tagName
+          .toLowerCase()
+
+      if (
+        tagName === 'input' ||
+        tagName === 'textarea' ||
+        tagName === 'select' ||
+        target?.isContentEditable
+      ) {
+        return
+      }
+
+      if (
+        (event.ctrlKey ||
+          event.metaKey) &&
+        event.key.toLowerCase() ===
+          'z'
+      ) {
+        event.preventDefault()
+        undoLastCut()
+        return
+      }
+
+      if (
+        event.key.toLowerCase() ===
+        'c'
+      ) {
+        event.preventDefault()
+        cutAtPlayhead()
+        return
+      }
+
+      if (
+        event.key.toLowerCase() ===
+        'r'
+      ) {
+        event.preventDefault()
+        playSelectedRegion()
+      }
+    }
+
+    window.addEventListener(
+      'keydown',
+      handleLiveSyncKeyDown,
+    )
+
+    return () => {
+      window.removeEventListener(
+        'keydown',
+        handleLiveSyncKeyDown,
+      )
+    }
+  })
 
   const hasSyncedLines =
     lines.length > 0
@@ -984,9 +1129,9 @@ function LyricsEditor({
   /*
    * The effective end of a line: its explicit end time
    * when set, otherwise the nearest of the next line's
-   * start, the next 5-second grid boundary, or the
+   * start, the next 15-second grid boundary, or the
    * track duration. Merging a run of adjacent
-   * 5-second lines therefore produces a range spanning
+   * 15-second lines therefore produces a range spanning
    * all of them (10s + 15s + 20s -> 10s..25s).
    */
   function resolveEffectiveEndMS(
@@ -1293,10 +1438,378 @@ function LyricsEditor({
     }
   }
 
+  function seekTimelineMS(
+    targetMS: number,
+  ) {
+    if (durationMS <= 0) {
+      return
+    }
+
+    const resolvedMS =
+      Math.max(
+        0,
+        Math.min(
+          targetMS,
+          durationMS,
+        ),
+      )
+
+    const seconds =
+      resolvedMS / 1000
+
+    if (isEditingTrackLoaded) {
+      seek(seconds)
+      return
+    }
+
+    setPendingSeekSeconds(seconds)
+
+    playTrack(
+      track,
+      [track],
+    )
+  }
+
+  function timelineClientXToMS(
+    clientX: number,
+  ) {
+    const element =
+      liveTimelineRef.current
+
+    if (
+      !element ||
+      durationMS <= 0
+    ) {
+      return 0
+    }
+
+    const rect =
+      element.getBoundingClientRect()
+
+    if (rect.width <= 0) {
+      return 0
+    }
+
+    const ratio =
+      Math.max(
+        0,
+        Math.min(
+          1,
+          (clientX - rect.left) /
+            rect.width,
+        ),
+      )
+
+    return Math.round(
+      ratio * durationMS,
+    )
+  }
+
+  function handleTimelinePointerDown(
+    event: React.PointerEvent<HTMLDivElement>,
+  ) {
+    if (
+      durationMS <= 0 ||
+      draggingBoundaryIndex !== null
+    ) {
+      return
+    }
+
+    event.currentTarget.setPointerCapture(
+      event.pointerId,
+    )
+
+    setIsTimelineScrubbing(true)
+
+    seekTimelineMS(
+      timelineClientXToMS(
+        event.clientX,
+      ),
+    )
+  }
+
+  function handleTimelinePointerMove(
+    event: React.PointerEvent<HTMLDivElement>,
+  ) {
+    if (
+      !isTimelineScrubbing ||
+      draggingBoundaryIndex !== null
+    ) {
+      return
+    }
+
+    seekTimelineMS(
+      timelineClientXToMS(
+        event.clientX,
+      ),
+    )
+  }
+
+  function handleTimelinePointerUp(
+    event: React.PointerEvent<HTMLDivElement>,
+  ) {
+    if (
+      event.currentTarget.hasPointerCapture(
+        event.pointerId,
+      )
+    ) {
+      event.currentTarget.releasePointerCapture(
+        event.pointerId,
+      )
+    }
+
+    setIsTimelineScrubbing(false)
+  }
+
+  function cutAtMS(
+    requestedMS: number,
+  ) {
+    if (durationMS <= 0) {
+      return
+    }
+
+    const minimumCutMS =
+      MIN_SEGMENT_SIZE_MS
+
+    const maximumCutMS =
+      durationMS -
+      MIN_SEGMENT_SIZE_MS
+
+    if (
+      maximumCutMS <=
+      minimumCutMS
+    ) {
+      return
+    }
+
+    const cutMS =
+      Math.max(
+        minimumCutMS,
+        Math.min(
+          requestedMS,
+          maximumCutMS,
+        ),
+      )
+
+    const duplicateToleranceMS =
+      50
+
+    const alreadyExists =
+      segmentBoundaries.some(
+        (boundary) =>
+          Math.abs(
+            boundary - cutMS,
+          ) <=
+          duplicateToleranceMS,
+      )
+
+    if (alreadyExists) {
+      return
+    }
+
+    setCutHistory(
+      (history) => [
+        ...history,
+        [...segmentBoundaries],
+      ].slice(-50),
+    )
+
+    const nextBoundaries =
+      [
+        ...segmentBoundaries,
+        cutMS,
+      ].sort(
+        (a, b) => a - b,
+      )
+
+    setSegmentBoundaries(
+      nextBoundaries,
+    )
+
+    const newSegmentIndex =
+      Math.max(
+        0,
+        nextBoundaries.findIndex(
+          (boundary) =>
+            boundary === cutMS,
+        ),
+      )
+
+    setSelectedSegmentIndex(
+      Math.max(
+        0,
+        newSegmentIndex - 1,
+      ),
+    )
+
+    setLoopSelectedSegment(false)
+  }
+
+  function cutAtPlayhead() {
+    cutAtMS(currentTimeMS)
+  }
+
+  function undoLastCut() {
+    setCutHistory(
+      (history) => {
+        if (
+          history.length === 0
+        ) {
+          return history
+        }
+
+        const previous =
+          history[
+            history.length - 1
+          ]
+
+        setSegmentBoundaries(
+          previous,
+        )
+
+        setSelectedSegmentIndex(
+          (current) =>
+            Math.min(
+              current,
+              Math.max(
+                0,
+                previous.length - 2,
+              ),
+            ),
+        )
+
+        setLoopSelectedSegment(
+          false,
+        )
+
+        return history.slice(
+          0,
+          -1,
+        )
+      },
+    )
+  }
+
+  function replayPreviousSegment() {
+    if (
+      segments.length === 0
+    ) {
+      return
+    }
+
+    const previousIndex =
+      Math.max(
+        0,
+        selectedSegmentIndex - 1,
+      )
+
+    const previousSegment =
+      segments[previousIndex]
+
+    if (!previousSegment) {
+      return
+    }
+
+    setSelectedSegmentIndex(
+      previousIndex,
+    )
+
+    setLoopSelectedSegment(
+      false,
+    )
+
+    seekTimelineMS(
+      previousSegment.startMS,
+    )
+
+    if (
+      isEditingTrackLoaded &&
+      !isPlaying
+    ) {
+      togglePlay()
+    }
+  }
+
+  function beginBoundaryDrag(
+    event: React.PointerEvent<HTMLButtonElement>,
+    boundaryIndex: number,
+  ) {
+    event.preventDefault()
+    event.stopPropagation()
+
+    setCutHistory(
+      (history) => [
+        ...history,
+        [...segmentBoundaries],
+      ].slice(-50),
+    )
+
+    setDraggingBoundaryIndex(
+      boundaryIndex,
+    )
+
+    event.currentTarget.setPointerCapture(
+      event.pointerId,
+    )
+  }
+
+  function moveBoundaryDrag(
+    event: React.PointerEvent<HTMLButtonElement>,
+    boundaryIndex: number,
+  ) {
+    if (
+      draggingBoundaryIndex !==
+      boundaryIndex
+    ) {
+      return
+    }
+
+    event.preventDefault()
+    event.stopPropagation()
+
+    const requestedMS =
+      timelineClientXToMS(
+        event.clientX,
+      )
+
+    setBoundaryPosition(
+      boundaryIndex,
+      requestedMS,
+    )
+  }
+
+  function endBoundaryDrag(
+    event: React.PointerEvent<HTMLButtonElement>,
+  ) {
+    event.preventDefault()
+    event.stopPropagation()
+
+    if (
+      event.currentTarget.hasPointerCapture(
+        event.pointerId,
+      )
+    ) {
+      event.currentTarget.releasePointerCapture(
+        event.pointerId,
+      )
+    }
+
+    setDraggingBoundaryIndex(
+      null,
+    )
+  }
+
   function resetSegmentGrid() {
     if (durationMS <= 0) {
       return
     }
+
+    setCutHistory(
+      (history) => [
+        ...history,
+        [...segmentBoundaries],
+      ].slice(-50),
+    )
 
     setSegmentBoundaries(
       createDefaultBoundaries(
@@ -1372,6 +1885,72 @@ function LyricsEditor({
 
     setLoopSelectedSegment(
       false,
+    )
+  }
+
+  // SALEM-X ENHANCED DRAGGABLE BOUNDARIES
+  function setBoundaryPosition(
+    boundaryIndex: number,
+    requestedMS: number,
+  ) {
+    let resolvedMS = requestedMS
+
+    setSegmentBoundaries(
+      (current) => {
+        if (
+          boundaryIndex <= 0 ||
+          boundaryIndex >=
+            current.length - 1
+        ) {
+          return current
+        }
+
+        const previous =
+          current[boundaryIndex - 1]
+
+        const next =
+          current[boundaryIndex + 1]
+
+        const minimum =
+          previous +
+          MIN_SEGMENT_SIZE_MS
+
+        const maximum =
+          next -
+          MIN_SEGMENT_SIZE_MS
+
+        resolvedMS = Math.max(
+          minimum,
+          Math.min(
+            requestedMS,
+            maximum,
+          ),
+        )
+
+        const result = [...current]
+
+        result[boundaryIndex] =
+          resolvedMS
+
+        return result
+      },
+    )
+
+    setLoopSelectedSegment(false)
+
+    const seconds =
+      resolvedMS / 1000
+
+    if (isEditingTrackLoaded) {
+      seek(seconds)
+      return
+    }
+
+    setPendingSeekSeconds(seconds)
+
+    playTrack(
+      track,
+      [track],
     )
   }
 
@@ -1537,27 +2116,48 @@ function LyricsEditor({
     setError('')
     setSuccess('')
 
-    const cleanPlainLyrics =
+    const cleanLanguageCode =
+      languageCode.trim() || 'und'
+
+    let cleanPlainLyrics =
       plainLyrics.trim()
 
-    const syncedLines =
-      validateSyncedLines()
+    let syncedLines: LyricLine[] = []
 
-    if (
-      syncedLines === null
-    ) {
-      return
+    if (lyricsType === 'SYNCED') {
+      const validated =
+        validateSyncedLines()
+
+      if (validated === null) {
+        return
+      }
+
+      if (validated.length === 0) {
+        setError(
+          'Add at least one synchronized lyric line before saving.',
+        )
+
+        return
+      }
+
+      syncedLines = validated
     }
 
-    if (
-      !cleanPlainLyrics &&
-      syncedLines.length === 0
-    ) {
-      setError(
-        'Add plain lyrics, synchronized lyrics, or both before saving.',
-      )
+    if (lyricsType === 'PLAIN') {
+      if (!cleanPlainLyrics) {
+        setError(
+          'Add the plain lyrics before saving.',
+        )
 
-      return
+        return
+      }
+
+      syncedLines = []
+    }
+
+    if (lyricsType === 'INSTRUMENTAL') {
+      cleanPlainLyrics = ''
+      syncedLines = []
     }
 
     try {
@@ -1567,6 +2167,12 @@ function LyricsEditor({
         await saveTrackLyrics(
           track.id,
           {
+            lyrics_type:
+              lyricsType,
+
+            language_code:
+              cleanLanguageCode,
+
             plain_lyrics:
               cleanPlainLyrics,
 
@@ -1585,7 +2191,10 @@ function LyricsEditor({
       )
 
       setSuccess(
-        'Lyrics saved successfully.',
+        saved.lyrics_type ===
+          'INSTRUMENTAL'
+          ? 'Track marked as instrumental.'
+          : 'Lyrics saved successfully.',
       )
     } catch (saveError) {
       setError(
@@ -1601,6 +2210,30 @@ function LyricsEditor({
   function applySavedLyrics(
     saved: TrackLyrics,
   ) {
+    setLyricsType(
+      saved.lyrics_type,
+    )
+
+    setLanguageCode(
+      saved.language_code,
+    )
+
+    setLyricsStatus(
+      saved.status,
+    )
+
+    setLyricsSource(
+      saved.source,
+    )
+
+    setRightsConfirmed(
+      saved.rights_confirmed,
+    )
+
+    setPublishedAt(
+      saved.published_at,
+    )
+
     setPlainLyrics(
       saved.plain_lyrics,
     )
@@ -1743,7 +2376,186 @@ function LyricsEditor({
               </div>
             )}
 
-            <section className="lyrics-workstation-player">
+            {/* SALEM-X PROFESSIONAL LYRICS CONFIGURATION */}
+            <section className="lyrics-professional-config">
+              <div className="lyrics-professional-config-heading">
+                <div>
+                  <p className="eyebrow">
+                    LYRICS CONFIGURATION
+                  </p>
+
+                  <h3>
+                    Professional lyrics setup
+                  </h3>
+
+                  <p>
+                    Define the lyric format and language
+                    for this track.
+                  </p>
+                </div>
+
+                <div className="lyrics-lifecycle-badges">
+                  <span
+                    className={[
+                      'lyrics-lifecycle-badge',
+                      lyricsStatus === 'PUBLISHED'
+                        ? 'is-published'
+                        : 'is-draft',
+                    ].join(' ')}
+                  >
+                    {lyricsStatus}
+                  </span>
+
+                  <span className="lyrics-lifecycle-badge">
+                    {lyricsSource}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                className="lyrics-type-selector"
+                role="group"
+                aria-label="Lyrics type"
+              >
+                <button
+                  type="button"
+                  className={
+                    lyricsType === 'PLAIN'
+                      ? 'is-active'
+                      : ''
+                  }
+                  disabled={isBusy}
+                  onClick={() => {
+                    setLyricsType('PLAIN')
+                    setError('')
+                    setSuccess('')
+                  }}
+                >
+                  <strong>Plain</strong>
+                  <span>
+                    Lyrics without timing
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    lyricsType === 'SYNCED'
+                      ? 'is-active'
+                      : ''
+                  }
+                  disabled={isBusy}
+                  onClick={() => {
+                    setLyricsType('SYNCED')
+                    setError('')
+                    setSuccess('')
+                  }}
+                >
+                  <strong>Synced</strong>
+                  <span>
+                    Time-aligned lyrics
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    lyricsType === 'INSTRUMENTAL'
+                      ? 'is-active'
+                      : ''
+                  }
+                  disabled={isBusy}
+                  onClick={() => {
+                    setLyricsType('INSTRUMENTAL')
+                    setError('')
+                    setSuccess('')
+                  }}
+                >
+                  <strong>Instrumental</strong>
+                  <span>
+                    Track intentionally has no lyrics
+                  </span>
+                </button>
+              </div>
+
+              <div className="lyrics-professional-fields">
+                <label className="lyrics-language-field">
+                  <span>Language</span>
+
+                  <input
+                    type="text"
+                    value={languageCode}
+                    maxLength={35}
+                    disabled={isBusy}
+                    placeholder="en"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    onChange={(event) => {
+                      setLanguageCode(
+                        event.target.value,
+                      )
+                      setError('')
+                      setSuccess('')
+                    }}
+                  />
+
+                  <small>
+                    BCP-47 code such as en, tiv, ha or
+                    yo. Use und when unspecified.
+                  </small>
+                </label>
+
+                <div className="lyrics-lifecycle-summary">
+                  <div>
+                    <span>Status</span>
+                    <strong>
+                      {lyricsStatus}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Source</span>
+                    <strong>
+                      {lyricsSource}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Rights</span>
+                    <strong>
+                      {rightsConfirmed
+                        ? 'Confirmed'
+                        : 'Not confirmed'}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Published</span>
+                    <strong>
+                      {publishedAt
+                        ? new Date(
+                            publishedAt,
+                          ).toLocaleDateString()
+                        : 'Not published'}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              <p className="lyrics-lifecycle-note">
+                Artist changes are saved as drafts.
+                Publication, source and rights
+                confirmation remain controlled by the
+                platform lifecycle.
+              </p>
+            </section>
+
+            {/* SALEM-X TYPE-AWARE LYRICS WORKSPACES */}
+
+            {lyricsType === 'SYNCED' && (
+              <>
+                <section className="lyrics-workstation-player">
               <div className="lyrics-workstation-player-top">
                 <div>
                   <strong>
@@ -1906,11 +2718,350 @@ function LyricsEditor({
                 )}
             </section>
 
+            {/* SALEM-X LIVE SYNC TIMELINE */}
+            <section className="lyrics-live-sync">
+              <div className="lyrics-live-sync-heading">
+                <div>
+                  <p className="eyebrow">
+                    LIVE SYNC
+                  </p>
+
+                  <h3>
+                    Timeline cutter
+                  </h3>
+
+                  <p>
+                    Play the song and cut at
+                    natural lyric boundaries.
+                    Every new segment starts
+                    exactly where the previous
+                    one ended.
+                  </p>
+                </div>
+
+                <div className="lyrics-live-time">
+                  <strong>
+                    {millisecondsToTimestamp(
+                      currentTimeMS,
+                    )}
+                  </strong>
+
+                  <span>
+                    /{' '}
+                    {millisecondsToTimestamp(
+                      durationMS,
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              {durationMS <= 0 ? (
+                <div className="lyrics-live-sync-empty">
+                  Play the track once to load
+                  the interactive timeline.
+                </div>
+              ) : (
+                <>
+                  <div
+                    ref={liveTimelineRef}
+                    className={[
+                      'lyrics-live-ruler',
+                      isTimelineScrubbing
+                        ? 'is-scrubbing'
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    onPointerDown={
+                      handleTimelinePointerDown
+                    }
+                    onPointerMove={
+                      handleTimelinePointerMove
+                    }
+                    onPointerUp={
+                      handleTimelinePointerUp
+                    }
+                    onPointerCancel={() =>
+                      setIsTimelineScrubbing(
+                        false,
+                      )
+                    }
+                    role="slider"
+                    aria-label="Song synchronization timeline"
+                    aria-valuemin={0}
+                    aria-valuemax={
+                      durationMS
+                    }
+                    aria-valuenow={
+                      Math.min(
+                        currentTimeMS,
+                        durationMS,
+                      )
+                    }
+                    tabIndex={0}
+                  >
+                    <div className="lyrics-live-ruler-track" />
+
+                    {Array.from(
+                      {
+                        length:
+                          Math.floor(
+                            durationMS /
+                              1000,
+                          ) + 1,
+                      },
+                      (_, second) => {
+                        const position =
+                          durationMS > 0
+                            ? (
+                                second *
+                                1000 /
+                                durationMS
+                              ) * 100
+                            : 0
+
+                        const major =
+                          second % 5 ===
+                          0
+
+                        return (
+                          <div
+                            key={
+                              second
+                            }
+                            className={[
+                              'lyrics-ruler-tick',
+                              major
+                                ? 'is-major'
+                                : '',
+                            ]
+                              .filter(
+                                Boolean,
+                              )
+                              .join(' ')}
+                            style={{
+                              left: `${position}%`,
+                            }}
+                          >
+                            {major && (
+                              <span>
+                                {millisecondsToTimestamp(
+                                  second *
+                                    1000,
+                                ).replace(
+                                  /\.000$/,
+                                  '',
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        )
+                      },
+                    )}
+
+                    {segmentBoundaries
+                      .slice(1, -1)
+                      .map(
+                        (
+                          boundary,
+                          index,
+                        ) => {
+                          const boundaryIndex =
+                            index + 1
+
+                          const position =
+                            durationMS > 0
+                              ? (
+                                  boundary /
+                                  durationMS
+                                ) * 100
+                              : 0
+
+                          return (
+                            <button
+                              type="button"
+                              key={`${boundaryIndex}-${boundary}`}
+                              className="lyrics-live-cut-marker"
+                              style={{
+                                left: `${position}%`,
+                              }}
+                              title={`Cut ${boundaryIndex}: ${millisecondsToTimestamp(
+                                boundary,
+                              )}`}
+                              aria-label={`Cut ${boundaryIndex} at ${millisecondsToTimestamp(
+                                boundary,
+                              )}`}
+                              onClick={(
+                                event,
+                              ) => {
+                                event.stopPropagation()
+
+                                seekTimelineMS(
+                                  boundary,
+                                )
+                              }}
+                              onPointerDown={(
+                                event,
+                              ) =>
+                                beginBoundaryDrag(
+                                  event,
+                                  boundaryIndex,
+                                )
+                              }
+                              onPointerMove={(
+                                event,
+                              ) =>
+                                moveBoundaryDrag(
+                                  event,
+                                  boundaryIndex,
+                                )
+                              }
+                              onPointerUp={
+                                endBoundaryDrag
+                              }
+                              onPointerCancel={
+                                endBoundaryDrag
+                              }
+                            >
+                              <span>
+                                {boundaryIndex}
+                              </span>
+                            </button>
+                          )
+                        },
+                      )}
+
+                    <div
+                      className="lyrics-live-playhead"
+                      style={{
+                        left: `${
+                          durationMS > 0
+                            ? (
+                                Math.min(
+                                  currentTimeMS,
+                                  durationMS,
+                                ) /
+                                durationMS
+                              ) * 100
+                            : 0
+                        }%`,
+                      }}
+                    >
+                      <span>
+                        {millisecondsToTimestamp(
+                          currentTimeMS,
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="lyrics-live-sync-actions">
+                    <button
+                      type="button"
+                      className="lyrics-live-cut-button"
+                      onClick={
+                        cutAtPlayhead
+                      }
+                    >
+                      ✂ Cut at{' '}
+                      {millisecondsToTimestamp(
+                        currentTimeMS,
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={
+                        undoLastCut
+                      }
+                      disabled={
+                        cutHistory.length ===
+                        0
+                      }
+                    >
+                      ↶ Undo cut
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={
+                        replayPreviousSegment
+                      }
+                      disabled={
+                        segments.length ===
+                        0
+                      }
+                    >
+                      ↤ Previous segment
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={
+                        playSelectedRegion
+                      }
+                      disabled={
+                        !selectedSegment
+                      }
+                    >
+                      ▶ Replay selected
+                    </button>
+
+                    <button
+                      type="button"
+                      className={
+                        loopSelectedSegment
+                          ? 'is-active'
+                          : ''
+                      }
+                      onClick={
+                        toggleSegmentLoop
+                      }
+                      disabled={
+                        !selectedSegment
+                      }
+                    >
+                      ↻{' '}
+                      {loopSelectedSegment
+                        ? 'Stop loop'
+                        : 'Loop selected'}
+                    </button>
+                  </div>
+
+                  <div className="lyrics-live-sync-hints">
+                    <span>
+                      <kbd>C</kbd> Cut
+                    </span>
+
+                    <span>
+                      <kbd>R</kbd> Replay
+                    </span>
+
+                    <span>
+                      <kbd>Ctrl</kbd>
+                      <b>+</b>
+                      <kbd>Z</kbd> Undo
+                    </span>
+
+                    <span>
+                      Click/drag ruler to
+                      seek
+                    </span>
+
+                    <span>
+                      Drag numbered cuts to
+                      refine
+                    </span>
+                  </div>
+                </>
+              )}
+            </section>
+
             <section className="lyrics-segment-workspace">
               <div className="lyrics-segment-heading">
                 <div>
                   <h3>
-                    5-second timeline
+                    15-second timeline
                   </h3>
 
                   <p>
@@ -1933,7 +3084,7 @@ function LyricsEditor({
                     durationMS <= 0
                   }
                 >
-                  Reset 5s grid
+                  Reset 15s grid
                 </button>
               </div>
 
@@ -1945,7 +3096,7 @@ function LyricsEditor({
                   </strong>
 
                   <p>
-                    The 5-second timeline
+                    The 15-second timeline
                     will be generated
                     automatically.
                   </p>
@@ -2152,10 +3303,77 @@ function LyricsEditor({
                             </button>
                           </div>
 
+                          <div className="lyrics-boundary-scrubber">
+                            <div className="lyrics-boundary-scrubber-heading">
+                              <span>
+                                Drag start boundary
+                              </span>
+
+                              <strong>
+                                {millisecondsToTimestamp(
+                                  selectedSegment.startMS,
+                                )}
+                              </strong>
+                            </div>
+
+                            <input
+                              type="range"
+                              min={
+                                selectedSegment.index ===
+                                0
+                                  ? 0
+                                  : segments[
+                                      selectedSegment.index -
+                                        1
+                                    ].startMS +
+                                    MIN_SEGMENT_SIZE_MS
+                              }
+                              max={
+                                selectedSegment.endMS -
+                                MIN_SEGMENT_SIZE_MS
+                              }
+                              step="10"
+                              value={
+                                selectedSegment.startMS
+                              }
+                              disabled={
+                                selectedSegment.index ===
+                                0
+                              }
+                              aria-label="Drag start boundary"
+                              onChange={(event) => {
+                                if (
+                                  selectedSegment.index ===
+                                  0
+                                ) {
+                                  return
+                                }
+
+                                setBoundaryPosition(
+                                  selectedSegment.index,
+                                  Number(
+                                    event.target.value,
+                                  ),
+                                )
+                              }}
+                            />
+
+                            <div className="lyrics-boundary-scale">
+                              <span>
+                                Earlier
+                              </span>
+
+                              <span>
+                                Later
+                              </span>
+                            </div>
+                          </div>
+
                           <small>
-                            Adjusts this
-                            segment and the
-                            segment before it.
+                            Drag the bar to move
+                            the start boundary and
+                            audition that position.
+                            Use −/+ for precision.
                           </small>
                         </div>
 
@@ -2214,10 +3432,78 @@ function LyricsEditor({
                             </button>
                           </div>
 
+                          <div className="lyrics-boundary-scrubber">
+                            <div className="lyrics-boundary-scrubber-heading">
+                              <span>
+                                Drag end boundary
+                              </span>
+
+                              <strong>
+                                {millisecondsToTimestamp(
+                                  selectedSegment.endMS,
+                                )}
+                              </strong>
+                            </div>
+
+                            <input
+                              type="range"
+                              min={
+                                selectedSegment.startMS +
+                                MIN_SEGMENT_SIZE_MS
+                              }
+                              max={
+                                selectedSegment.index ===
+                                segments.length - 1
+                                  ? durationMS
+                                  : segments[
+                                      selectedSegment.index +
+                                        1
+                                    ].endMS -
+                                    MIN_SEGMENT_SIZE_MS
+                              }
+                              step="10"
+                              value={
+                                selectedSegment.endMS
+                              }
+                              disabled={
+                                selectedSegment.index ===
+                                segments.length - 1
+                              }
+                              aria-label="Drag end boundary"
+                              onChange={(event) => {
+                                if (
+                                  selectedSegment.index ===
+                                  segments.length - 1
+                                ) {
+                                  return
+                                }
+
+                                setBoundaryPosition(
+                                  selectedSegment.index +
+                                    1,
+                                  Number(
+                                    event.target.value,
+                                  ),
+                                )
+                              }}
+                            />
+
+                            <div className="lyrics-boundary-scale">
+                              <span>
+                                Earlier
+                              </span>
+
+                              <span>
+                                Later
+                              </span>
+                            </div>
+                          </div>
+
                           <small>
-                            Adjusts this
-                            segment and the
-                            segment after it.
+                            Drag the bar to move
+                            the end boundary and
+                            audition that position.
+                            Use −/+ for precision.
                           </small>
                         </div>
                       </div>
@@ -2234,7 +3520,67 @@ function LyricsEditor({
               )}
             </section>
 
+              </>
+            )}
+
+            {lyricsType === 'INSTRUMENTAL' && (
+              <section className="lyrics-instrumental-state">
+                <div className="lyrics-instrumental-state-icon">
+                  <svg
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M9 18V5l11-2v13"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+
+                    <circle
+                      cx="6"
+                      cy="18"
+                      r="3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    />
+
+                    <circle
+                      cx="17"
+                      cy="16"
+                      r="3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    />
+                  </svg>
+                </div>
+
+                <div className="lyrics-instrumental-state-copy">
+                  <p className="eyebrow">
+                    INSTRUMENTAL TRACK
+                  </p>
+
+                  <h3>
+                    No lyrics required
+                  </h3>
+
+                  <p>
+                    This track is intentionally
+                    instrumental. Saving will store an
+                    explicit instrumental lyrics record
+                    with no plain or synchronized lyric
+                    content.
+                  </p>
+                </div>
+              </section>
+            )}
+
             <div className="lyrics-editor-content lyrics-workstation-content">
+              {lyricsType === 'PLAIN' && (
               <section className="lyrics-editor-section">
                 <div className="lyrics-editor-section-heading">
                   <div>
@@ -2276,7 +3622,10 @@ Another road is waiting`}
                   / 100,000 characters
                 </div>
               </section>
+              )}
 
+
+              {lyricsType === 'SYNCED' && (
               <section
                 ref={
                   syncedSectionRef
@@ -2356,7 +3705,7 @@ Another road is waiting`}
                     </strong>
 
                     <p>
-                      Select a 5-second
+                      Select a 15-second
                       section above and press
                       "Add lyric here", or
                       add a line manually.
@@ -2644,6 +3993,7 @@ Another road is waiting`}
                   </p>
                 )}
               </section>
+              )}
             </div>
 
             <footer className="lyrics-editor-actions lyrics-workstation-footer">

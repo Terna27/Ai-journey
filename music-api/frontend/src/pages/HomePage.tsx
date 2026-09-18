@@ -576,11 +576,11 @@ function HomePage() {
     </div>
   )
 
-  function renderMobileDiscoveryFeed() {
+  function renderHomeDiscoveryFeed() {
     if (mobileDiscoveryLoading) {
       return (
-        <section className="mobile-home-discovery">
-          <div className="mobile-home-status">
+        <section className="home-discovery-feed">
+          <div className="home-discovery-status">
             Loading discovery...
           </div>
         </section>
@@ -592,8 +592,8 @@ function HomePage() {
       !mobileDiscovery
     ) {
       return (
-        <section className="mobile-home-discovery">
-          <div className="mobile-home-status is-error">
+        <section className="home-discovery-feed">
+          <div className="home-discovery-status is-error">
             {mobileDiscoveryError ||
               'Discovery is unavailable.'}
           </div>
@@ -602,12 +602,12 @@ function HomePage() {
     }
 
     return (
-      <div className="mobile-home-discovery">
-        <section className="mobile-home-section">
-          <div className="mobile-home-section-heading">
+      <div className="home-discovery-feed">
+        <section className="home-discovery-section">
+          <div className="home-discovery-section-heading">
             <div>
               <span>FRESH MUSIC</span>
-              <h3>New tracks</h3>
+              <h3>New Music</h3>
             </div>
 
             <Link to="/discover">
@@ -615,13 +615,180 @@ function HomePage() {
             </Link>
           </div>
 
-          {renderMobileDiscoveryTracks(
-            mobileDiscovery.new_tracks,
+          {mobileDiscovery.new_tracks.length === 0 ? (
+            <div className="home-discovery-empty">
+              No new music available yet.
+            </div>
+          ) : (
+            <>
+              <div className="music-grid home-new-music-grid">
+                {mobileDiscovery.new_tracks.map(
+                  (
+                    track,
+                    index,
+                  ) => {
+                    const isCurrentTrack =
+                      currentTrack?.id ===
+                      track.id
+
+                    const isThisTrackPlaying =
+                      isCurrentTrack &&
+                      isPlaying
+
+                    const trackIsLiked =
+                      isLiked(track.id)
+
+                    const isLikePending =
+                      pendingLikeTrackID ===
+                      track.id
+
+                    return (
+                      <article
+                        className="music-card"
+                        key={track.id}
+                      >
+                        <div
+                          className={`music-cover cover-${(index %
+                            4) +
+                            1}`}
+                        >
+                          {track.image_url && (
+                            <img
+                              src={
+                                track.image_url
+                              }
+                              alt={`${track.song_title} cover`}
+                            />
+                          )}
+                        </div>
+
+                        <div className="music-card-content">
+                          <div className="music-card-info">
+                            <h4 className="music-card-title">
+                              {
+                                track.song_title
+                              }
+                            </h4>
+
+                            <p className="music-card-artist">
+                              {track.artist_id ? (
+                                <Link
+                                  to={`/artists/${track.artist_id}`}
+                                  className="artist-link"
+                                >
+                                  {
+                                    track.artist_name
+                                  }
+                                </Link>
+                              ) : (
+                                track.artist_name
+                              )}
+                            </p>
+                          </div>
+
+                          <div className="music-card-actions">
+                            <span className="genre-pill">
+                              {
+                                track.genre
+                              }
+                            </span>
+
+                            {track.audio_url && (
+                              <button
+                                type="button"
+                                className="track-play-button"
+                                aria-label={
+                                  isThisTrackPlaying
+                                    ? `Pause ${track.song_title}`
+                                    : `Play ${track.song_title}`
+                                }
+                                onClick={() =>
+                                  handlePlay(
+                                    track,
+                                  )
+                                }
+                              >
+                                {isThisTrackPlaying
+                                  ? '❚❚'
+                                  : '▶'}
+                              </button>
+                            )}
+
+                            {isAuthenticated && (
+                              <AddToQueueButton
+                                track={track}
+                              />
+                            )}
+
+                            {isAuthenticated && (
+                              <AddToPlaylistButton
+                                track={track}
+                              />
+                            )}
+
+                            {isAuthenticated && (
+                              <button
+                                type="button"
+                                className={`music-like-button${trackIsLiked
+                                  ? ' is-liked'
+                                  : ''
+                                }`}
+                                aria-label={
+                                  trackIsLiked
+                                    ? `Unlike ${track.song_title}`
+                                    : `Like ${track.song_title}`
+                                }
+                                aria-pressed={
+                                  trackIsLiked
+                                }
+                                disabled={
+                                  isLikePending
+                                }
+                                onClick={() =>
+                                  void handleLike(
+                                    track,
+                                  )
+                                }
+                              >
+                                <svg
+                                  className="music-like-icon"
+                                  viewBox="0 0 24 24"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M12 21s-7.2-4.35-9.5-8.5C.85 9.5 2.15 5.5 5.75 4.5c2.15-.6 4.15.25 5.25 1.85C12.1 4.75 14.1 3.9 16.25 4.5c3.6 1 4.9 5 3.25 8C17.2 16.65 12 21 12 21Z"
+                                    fill={
+                                      trackIsLiked
+                                        ? 'currentColor'
+                                        : 'none'
+                                    }
+                                    stroke="currentColor"
+                                    strokeWidth="1.8"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  },
+                )}
+              </div>
+
+              <div className="home-mobile-trending">
+                {renderMobileDiscoveryTracks(
+                  mobileDiscovery.new_tracks,
+                )}
+              </div>
+            </>
           )}
         </section>
 
-        <section className="mobile-home-section">
-          <div className="mobile-home-section-heading">
+        <section className="home-discovery-section">
+          <div className="home-discovery-section-heading">
             <div>
               <span>RELEASES</span>
               <h3>New releases</h3>
@@ -634,19 +801,19 @@ function HomePage() {
 
           {mobileDiscovery.new_releases.length ===
           0 ? (
-            <div className="mobile-home-empty">
+            <div className="home-discovery-empty">
               No published releases yet.
             </div>
           ) : (
-            <div className="mobile-home-release-strip">
+            <div className="home-release-grid">
               {mobileDiscovery.new_releases.map(
                 (release) => (
                   <Link
                     key={release.id}
                     to={`/releases/${release.id}`}
-                    className="mobile-home-release-card"
+                    className="home-release-card"
                   >
-                    <span className="mobile-home-release-cover">
+                    <span className="home-release-cover">
                       {release.cover_image_url ? (
                         <img
                           src={
@@ -676,8 +843,8 @@ function HomePage() {
           )}
         </section>
 
-        <section className="mobile-home-section">
-          <div className="mobile-home-section-heading">
+        <section className="home-discovery-section">
+          <div className="home-discovery-section-heading">
             <div>
               <span>ARTISTS</span>
               <h3>Popular artists</h3>
@@ -690,19 +857,19 @@ function HomePage() {
 
           {mobileDiscovery.popular_artists.length ===
           0 ? (
-            <div className="mobile-home-empty">
+            <div className="home-discovery-empty">
               No artists available yet.
             </div>
           ) : (
-            <div className="mobile-home-artist-strip">
+            <div className="home-artist-grid">
               {mobileDiscovery.popular_artists.map(
                 (artist) => (
                   <Link
                     key={artist.id}
                     to={`/artists/${artist.id}`}
-                    className="mobile-home-artist-card"
+                    className="home-artist-card"
                   >
-                    <span className="mobile-home-artist-avatar">
+                    <span className="home-artist-avatar">
                       {artist.name
                         .charAt(0)
                         .toUpperCase()}
@@ -722,8 +889,203 @@ function HomePage() {
           )}
         </section>
 
-        <section className="mobile-home-section">
-          <div className="mobile-home-section-heading">
+        <section className="home-discovery-section">
+          <div className="home-discovery-section-heading">
+            <div>
+              <span>
+                {isAuthenticated
+                  ? 'PERSONALIZED'
+                  : 'DISCOVER MORE'}
+              </span>
+
+              <h3>
+                {isAuthenticated
+                  ? 'Because You Listened To...'
+                  : 'Discover More'}
+              </h3>
+            </div>
+
+            <Link to="/discover">
+              See all
+            </Link>
+          </div>
+
+          {/*
+           * Proper recommendation ranking will later use
+           * listening history/recommendation signals.
+           *
+           * For now, authenticated users get a discovery
+           * continuation from public trending data while
+           * guests see the same content without pretending
+           * it is personalized.
+           */}
+          {mobileDiscovery.trending_tracks.length === 0 ? (
+            <div className="home-discovery-empty">
+              No recommendations available yet.
+            </div>
+          ) : (
+            <div className="music-grid home-recommendation-grid">
+              {mobileDiscovery.trending_tracks.map(
+                (
+                  track,
+                  index,
+                ) => {
+                  const isCurrentTrack =
+                    currentTrack?.id ===
+                    track.id
+
+                  const isThisTrackPlaying =
+                    isCurrentTrack &&
+                    isPlaying
+
+                  const trackIsLiked =
+                    isLiked(track.id)
+
+                  const isLikePending =
+                    pendingLikeTrackID ===
+                    track.id
+
+                  return (
+                    <article
+                      className="music-card"
+                      key={track.id}
+                    >
+                      <div
+                        className={`music-cover cover-${(index %
+                          4) +
+                          1}`}
+                      >
+                        {track.image_url && (
+                          <img
+                            src={
+                              track.image_url
+                            }
+                            alt={`${track.song_title} cover`}
+                            loading="lazy"
+                          />
+                        )}
+                      </div>
+
+                      <div className="music-card-content">
+                        <div className="music-card-info">
+                          <h4 className="music-card-title">
+                            {
+                              track.song_title
+                            }
+                          </h4>
+
+                          <p className="music-card-artist">
+                            {track.artist_id ? (
+                              <Link
+                                to={`/artists/${track.artist_id}`}
+                                className="artist-link"
+                              >
+                                {
+                                  track.artist_name
+                                }
+                              </Link>
+                            ) : (
+                              track.artist_name
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="music-card-actions">
+                          <span className="genre-pill">
+                            {
+                              track.genre
+                            }
+                          </span>
+
+                          {track.audio_url && (
+                            <button
+                              type="button"
+                              className="track-play-button"
+                              aria-label={
+                                isThisTrackPlaying
+                                  ? `Pause ${track.song_title}`
+                                  : `Play ${track.song_title}`
+                              }
+                              onClick={() =>
+                                handlePlay(
+                                  track,
+                                )
+                              }
+                            >
+                              {isThisTrackPlaying
+                                ? '❚❚'
+                                : '▶'}
+                            </button>
+                          )}
+
+                          {isAuthenticated && (
+                            <AddToQueueButton
+                              track={track}
+                            />
+                          )}
+
+                          {isAuthenticated && (
+                            <AddToPlaylistButton
+                              track={track}
+                            />
+                          )}
+
+                          {isAuthenticated && (
+                            <button
+                              type="button"
+                              className={`music-like-button${trackIsLiked
+                                ? ' is-liked'
+                                : ''
+                              }`}
+                              aria-label={
+                                trackIsLiked
+                                  ? `Unlike ${track.song_title}`
+                                  : `Like ${track.song_title}`
+                              }
+                              aria-pressed={
+                                trackIsLiked
+                              }
+                              disabled={
+                                isLikePending
+                              }
+                              onClick={() =>
+                                void handleLike(
+                                  track,
+                                )
+                              }
+                            >
+                              <svg
+                                className="music-like-icon"
+                                viewBox="0 0 24 24"
+                                aria-hidden="true"
+                              >
+                                <path
+                                  d="M12 21s-7.2-4.35-9.5-8.5C.85 9.5 2.15 5.5 5.75 4.5c2.15-.6 4.15.25 5.25 1.85C12.1 4.75 14.1 3.9 16.25 4.5c3.6 1 4.9 5 3.25 8C17.2 16.65 12 21 12 21Z"
+                                  fill={
+                                    trackIsLiked
+                                      ? 'currentColor'
+                                      : 'none'
+                                  }
+                                  stroke="currentColor"
+                                  strokeWidth="1.8"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  )
+                },
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="home-discovery-section">
+          <div className="home-discovery-section-heading">
             <div>
               <span>GENRES</span>
               <h3>Browse by genre</h3>
@@ -736,11 +1098,11 @@ function HomePage() {
 
           {mobileDiscovery.genres.length ===
           0 ? (
-            <div className="mobile-home-empty">
+            <div className="home-discovery-empty">
               No genres available yet.
             </div>
           ) : (
-            <div className="mobile-home-genre-grid">
+            <div className="home-genre-grid">
               {mobileDiscovery.genres.map(
                 (genre) => (
                   <Link
@@ -750,7 +1112,7 @@ function HomePage() {
                     )}&type=track&genre=${encodeURIComponent(
                       genre.name,
                     )}`}
-                    className="mobile-home-genre-card"
+                    className="home-genre-card"
                   >
                     <strong>
                       {genre.name}
@@ -1364,7 +1726,7 @@ function HomePage() {
         {/* END SALEM-X MOBILE TRENDING */}
 </section>
 
-      {renderMobileDiscoveryFeed()}
+      {renderHomeDiscoveryFeed()}
     </>
   )
 }

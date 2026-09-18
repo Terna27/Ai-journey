@@ -12,6 +12,7 @@ import AdminLivePage from "./pages/admin/AdminLivePage";
 import AdminMusicPage from "./pages/admin/AdminMusicPage";
 import AdminOverviewPage from "./pages/admin/AdminOverviewPage";
 import AdminPodcastsPage from "./pages/admin/AdminPodcastsPage";
+import AdminPromotionsPage from "./pages/admin/AdminPromotionsPage";
 import AdminReportsPage from "./pages/admin/AdminReportsPage";
 import AdminUsersPage from "./pages/admin/AdminUsersPage";
 
@@ -136,6 +137,11 @@ function App() {
           <Route path="/admin/music" element={<AdminMusicPage />} />
 
           <Route path="/admin/podcasts" element={<AdminPodcastsPage />} />
+
+          <Route
+            path="/admin/promotions"
+            element={<AdminPromotionsPage />}
+          />
 
           <Route path="/admin/live" element={<AdminLivePage />} />
 

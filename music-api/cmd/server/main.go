@@ -118,6 +118,11 @@ func main() {
 			db.Pool,
 		)
 
+	authSessionRepo :=
+		repository.NewAuthSessionRepository(
+			db.Pool,
+		)
+
 	userMusicLikeRepo :=
 		repository.NewUserMusicLikeRepository(
 			db.Pool,
@@ -143,8 +148,18 @@ func main() {
 			db.Pool,
 		)
 
+	moodRepo :=
+		repository.NewMoodRepository(
+			db.Pool,
+		)
+
 	platformSettingsRepo :=
 		repository.NewPlatformSettingsRepository(
+			db.Pool,
+		)
+
+	homePromotionRepo :=
+		repository.NewHomePromotionRepository(
 			db.Pool,
 		)
 
@@ -223,9 +238,19 @@ func main() {
 			platformSettingsRepo,
 		)
 
+	homePromotionService :=
+		services.NewHomePromotionService(
+			homePromotionRepo,
+		)
+
 	discoveryService :=
 		services.NewDiscoveryService(
 			discoveryRepo,
+		)
+
+	moodService :=
+		services.NewMoodService(
+			moodRepo,
 		)
 
 	artistService :=
@@ -335,6 +360,13 @@ func main() {
 			cfg.JWTSecret,
 		)
 
+	authSessionService :=
+		services.NewAuthSessionService(
+			authSessionRepo,
+			userRepo,
+			jwtService,
+		)
+
 	// =========================
 	// CLOUDINARY
 	// =========================
@@ -398,6 +430,7 @@ func main() {
 			artistService,
 			userService,
 			jwtService,
+			authSessionService,
 			cloudinaryService,
 			emailVerificationService,
 			passwordResetService,
@@ -421,6 +454,11 @@ func main() {
 	discoveryHandler :=
 		handler.NewDiscoveryHandler(
 			discoveryService,
+		)
+
+	moodHandler :=
+		handler.NewMoodHandler(
+			moodService,
 		)
 
 	lyricsHandler :=
@@ -513,6 +551,12 @@ func main() {
 			cloudinaryService,
 		)
 
+	homePromotionHandler :=
+		handler.NewHomePromotionHandler(
+			homePromotionService,
+			cloudinaryService,
+		)
+
 	healthHandler :=
 		handler.NewHealthHandler(
 			db.Pool,
@@ -574,6 +618,34 @@ func main() {
 	mux.HandleFunc(
 		"POST /api/v1/auth/login",
 		musicHandler.LoginUser,
+	)
+
+	// Refresh uses the long-lived refresh credential and therefore
+	// must remain reachable when the short-lived access JWT expires.
+	mux.HandleFunc(
+		"POST /api/v1/auth/refresh",
+		musicHandler.RefreshSession,
+	)
+
+	// Logout revokes the server-side session represented by the
+	// refresh credential. It remains usable after access-token expiry.
+	mux.HandleFunc(
+		"POST /api/v1/auth/logout",
+		musicHandler.Logout,
+	)
+
+	// Logout-all is an account-wide authenticated action.
+	mux.Handle(
+		"POST /api/v1/auth/logout-all",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					musicHandler.LogoutAll,
+				),
+			),
+		),
 	)
 
 	mux.Handle(
@@ -1100,6 +1172,80 @@ func main() {
 	)
 
 	// =========================
+	// HOME PROMOTIONS
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/home/promotions",
+		homePromotionHandler.GetPublic,
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/home-promotions",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.ListAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/home-promotions/media",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.CreateAdminWithMedia,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/home-promotions",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.CreateAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/home-promotions/{id}/active",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.SetActiveAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/admin/home-promotions/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.DeleteAdmin,
+				),
+			),
+		),
+	)
+
+	// =========================
 	// PUBLIC SEARCH
 	// =========================
 
@@ -1120,6 +1266,20 @@ func main() {
 	mux.HandleFunc(
 		"GET /api/v1/discovery/hero-artists",
 		discoveryHandler.HeroArtists,
+	)
+
+	// =========================
+	// PUBLIC MOODS
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/moods",
+		moodHandler.List,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/moods/{slug}",
+		moodHandler.Tracks,
 	)
 
 	// =========================

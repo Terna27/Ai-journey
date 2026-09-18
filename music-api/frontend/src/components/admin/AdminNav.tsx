@@ -81,6 +81,15 @@ function AdminNav() {
 
       {isSuperAdmin && (
         <NavLink
+          to="/admin/promotions"
+          className={tabClass}
+        >
+          Promotions
+        </NavLink>
+      )}
+
+      {isSuperAdmin && (
+        <NavLink
           to="/admin/settings/branding"
           className={tabClass}
         >

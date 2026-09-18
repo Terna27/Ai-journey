@@ -12368,3 +12368,719 @@ body {
     pointer-events: none;
   }
 }
+
+
+/* =========================================================
+   Super Admin — Home Promotions
+   ========================================================= */
+
+.admin-promotions-page {
+  width: 100%;
+}
+
+.admin-promotions-layout {
+  display: grid;
+  grid-template-columns:
+    minmax(320px, 0.9fr)
+    minmax(0, 1.25fr);
+  gap: 24px;
+  margin-top: 24px;
+}
+
+.admin-promotion-panel {
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid
+    rgba(255,255,255,0.08);
+  border-radius: 20px;
+  background:
+    rgba(20,19,22,0.92);
+}
+
+.admin-promotion-panel h2 {
+  margin: 0 0 18px;
+}
+
+.admin-promotion-form {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-promotion-form label {
+  display: grid;
+  gap: 7px;
+  color: var(--ui-text-secondary);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.admin-promotion-form input,
+.admin-promotion-form select,
+.admin-promotion-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid
+    rgba(255,255,255,0.1);
+  border-radius: 12px;
+  outline: none;
+  background: #0f0f11;
+  color: #fff;
+}
+
+.admin-promotion-form textarea {
+  resize: vertical;
+}
+
+.admin-promotion-field-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-promotion-checkbox {
+  display: flex !important;
+  flex-direction: row;
+  align-items: center;
+  align-self: end;
+  min-height: 44px;
+}
+
+.admin-promotion-checkbox input {
+  width: auto;
+}
+
+.admin-promotion-alert {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+
+.admin-promotion-alert.error {
+  border: 1px solid
+    rgba(214,40,40,0.45);
+  background:
+    rgba(214,40,40,0.1);
+}
+
+.admin-promotion-alert.success {
+  border: 1px solid
+    rgba(50,180,110,0.38);
+  background:
+    rgba(50,180,110,0.09);
+}
+
+.admin-promotion-list-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content:
+    space-between;
+  gap: 16px;
+}
+
+.admin-promotion-list-header h2,
+.admin-promotion-list-header p {
+  margin-top: 0;
+}
+
+.admin-promotion-list {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-promotion-card {
+  overflow: hidden;
+  border: 1px solid
+    rgba(255,255,255,0.08);
+  border-radius: 18px;
+  background: #0f0f11;
+}
+
+.admin-promotion-card video,
+.admin-promotion-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  object-fit: cover;
+  background: #000;
+}
+
+.admin-promotion-card-body {
+  padding: 16px;
+}
+
+.admin-promotion-card-heading {
+  display: flex;
+  justify-content:
+    space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.admin-promotion-card-heading span {
+  color: #ff5e3a;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.admin-promotion-card-heading h3 {
+  margin: 5px 0 0;
+}
+
+.admin-promotion-status {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background:
+    rgba(255,255,255,0.08);
+  color:
+    rgba(255,255,255,0.65) !important;
+}
+
+.admin-promotion-status.active {
+  background:
+    rgba(50,180,110,0.12);
+  color:
+    rgb(95,220,145) !important;
+}
+
+.admin-promotion-meta {
+  display: grid;
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.admin-promotion-meta div {
+  min-width: 0;
+  padding: 10px;
+  border-radius: 10px;
+  background:
+    rgba(255,255,255,0.04);
+}
+
+.admin-promotion-meta dt {
+  color:
+    rgba(255,255,255,0.5);
+  font-size: 0.7rem;
+}
+
+.admin-promotion-meta dd {
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+  color: #fff;
+  font-size: 0.82rem;
+}
+
+.admin-promotion-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.admin-primary-button,
+.admin-secondary-button,
+.admin-danger-button {
+  min-height: 40px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.admin-primary-button {
+  border: 0;
+  background: #ff5e3a;
+  color: #fff;
+}
+
+.admin-secondary-button {
+  border: 1px solid
+    rgba(255,255,255,0.12);
+  background:
+    rgba(255,255,255,0.05);
+  color: #fff;
+}
+
+.admin-danger-button {
+  border: 1px solid
+    rgba(214,40,40,0.35);
+  background:
+    rgba(214,40,40,0.08);
+  color: #ff8a78;
+}
+
+.admin-promotion-empty {
+  padding: 32px 16px;
+  text-align: center;
+  color:
+    rgba(255,255,255,0.55);
+}
+
+@media (
+  max-width: 950px
+) {
+  .admin-promotions-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (
+  max-width: 650px
+) {
+  .admin-promotion-field-grid,
+  .admin-promotion-meta {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================
+   SALEM-X SHARED HOME DISCOVERY
+   ========================================================= */
+
+.home-discovery-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 42px;
+  margin-top: 36px;
+}
+
+.home-discovery-section {
+  min-width: 0;
+}
+
+.home-discovery-section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+
+.home-discovery-section-heading span {
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+}
+
+.home-discovery-section-heading h3 {
+  margin: 5px 0 0;
+  color: var(--text);
+  font-size: 25px;
+}
+
+.home-discovery-section-heading a {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.home-discovery-section-heading a:hover {
+  color: var(--text);
+}
+
+.home-discovery-status,
+.home-discovery-empty {
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.home-discovery-status.is-error {
+  color: #ffabab;
+}
+
+/* Releases */
+
+.home-release-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.home-release-card {
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.home-release-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.home-release-cover img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.home-release-card > strong,
+.home-release-card > small {
+  display: block;
+}
+
+.home-release-card > strong {
+  margin-top: 11px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-release-card > small {
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Artists */
+
+.home-artist-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(6, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.home-artist-card {
+  min-width: 0;
+  padding: 18px 12px;
+  border-radius: 18px;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.025);
+  transition:
+    transform 160ms ease,
+    background 160ms ease;
+}
+
+.home-artist-card:hover {
+  transform: translateY(-3px);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.home-artist-avatar {
+  display: grid;
+  width: 78px;
+  height: 78px;
+  margin: 0 auto 11px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text);
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 94, 58, 0.3),
+      rgba(232, 93, 4, 0.08)
+    );
+  font-size: 25px;
+  font-weight: 800;
+}
+
+.home-artist-card strong,
+.home-artist-card small {
+  display: block;
+}
+
+.home-artist-card strong {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-artist-card small {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+/* Genres */
+
+.home-genre-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.home-genre-card {
+  min-height: 88px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: inherit;
+  text-decoration: none;
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 94, 58, 0.16),
+      rgba(232, 93, 4, 0.04)
+    );
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease;
+}
+
+.home-genre-card:hover {
+  transform: translateY(-3px);
+  border-color:
+    rgba(255, 94, 58, 0.4);
+}
+
+.home-genre-card strong {
+  font-size: 17px;
+}
+
+.home-genre-card span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .home-release-grid {
+    grid-template-columns:
+      repeat(3, minmax(0, 1fr));
+  }
+
+  .home-artist-grid {
+    grid-template-columns:
+      repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .home-discovery-feed {
+    gap: 32px;
+    margin-top: 28px;
+  }
+
+  .home-discovery-section-heading h3 {
+    font-size: 21px;
+  }
+
+  .home-release-grid {
+    display: flex;
+    gap: 13px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    scrollbar-width: none;
+  }
+
+  .home-release-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .home-release-card {
+    width: 148px;
+    flex: 0 0 148px;
+  }
+
+  .home-artist-grid {
+    display: flex;
+    gap: 13px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    scrollbar-width: none;
+  }
+
+  .home-artist-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .home-artist-card {
+    width: 126px;
+    flex: 0 0 126px;
+  }
+
+  .home-genre-grid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .home-genre-card {
+    min-height: 76px;
+    padding: 14px;
+  }
+}
+
+/* =========================================================
+   SALEM-X HOME — UNIVERSAL GRID LAYOUT
+   All discovery sections use grids at every breakpoint.
+   ========================================================= */
+
+/* Tracks: Trending, New Music, Recommendations */
+.home-new-music-grid,
+.home-recommendation-grid {
+  display: grid;
+}
+
+/*
+ * The old horizontal/mobile duplicate is no longer needed
+ * for New Music once the proper music grid is available.
+ */
+.home-new-music-grid + .home-mobile-trending {
+  display: none;
+}
+
+/* Releases */
+.home-release-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  overflow: visible;
+}
+
+/* Artists */
+.home-artist-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(6, minmax(0, 1fr));
+  gap: 18px;
+  overflow: visible;
+}
+
+/* Genres */
+.home-genre-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+/* ---------------------------------------------------------
+   TABLET
+   --------------------------------------------------------- */
+
+@media (max-width: 1100px) {
+  .music-grid,
+  .home-new-music-grid,
+  .home-recommendation-grid {
+    grid-template-columns:
+      repeat(3, minmax(0, 1fr));
+  }
+
+  .home-release-grid {
+    grid-template-columns:
+      repeat(3, minmax(0, 1fr));
+  }
+
+  .home-artist-grid {
+    grid-template-columns:
+      repeat(4, minmax(0, 1fr));
+  }
+
+  .home-genre-grid {
+    grid-template-columns:
+      repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------------------------------------------------------
+   MOBILE / SMALL TABLET
+   --------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .music-grid,
+  .home-new-music-grid,
+  .home-recommendation-grid {
+    display: grid;
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .home-release-grid {
+    display: grid;
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    overflow: visible;
+  }
+
+  .home-release-card {
+    width: auto;
+    min-width: 0;
+    flex: none;
+  }
+
+  .home-artist-grid {
+    display: grid;
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    overflow: visible;
+  }
+
+  .home-artist-card {
+    width: auto;
+    min-width: 0;
+    flex: none;
+  }
+
+  .home-genre-grid {
+    display: grid;
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+/* ---------------------------------------------------------
+   VERY SMALL PHONES
+   Keep two columns where practical, just tighten spacing.
+   --------------------------------------------------------- */
+
+@media (max-width: 480px) {
+  .music-grid,
+  .home-new-music-grid,
+  .home-recommendation-grid,
+  .home-release-grid,
+  .home-artist-grid,
+  .home-genre-grid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .home-artist-card {
+    padding: 14px 8px;
+  }
+
+  .home-artist-avatar {
+    width: 64px;
+    height: 64px;
+    font-size: 21px;
+  }
+
+  .home-genre-card {
+    min-height: 76px;
+    padding: 13px;
+  }
+}

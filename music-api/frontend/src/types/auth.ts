@@ -45,8 +45,26 @@ export type LoginRequest = {
 }
 
 export type LoginResponse = {
+  // Compatibility alias returned by the backend.
   token: string
+
+  access_token: string
+  refresh_token: string
+  token_type: string
+
+  access_expires_at: string
+  refresh_expires_at: string
+
   user: User
+}
+
+export type RefreshSessionResponse = {
+  access_token: string
+  refresh_token: string
+  token_type: string
+
+  access_expires_at: string
+  refresh_expires_at: string
 }
 
 export type MeResponse = {

@@ -57,7 +57,10 @@ function LoginPage() {
           password,
         })
 
-      await login(result.token)
+      await login(
+        result.access_token,
+        result.refresh_token,
+      )
 
       navigate(
         locationState?.from ?? '/',

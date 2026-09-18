@@ -5,6 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
+
+	"music-api/internal/middleware"
+	"music-api/internal/services"
 
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -16,7 +20,16 @@ type LoginUserRequest struct {
 }
 
 type LoginUserResponse struct {
+	// Token is a temporary compatibility alias for AccessToken.
+	// Existing web clients can continue using it while native/mobile
+	// clients adopt the production access/refresh-token contract.
 	Token string `json:"token"`
+
+	AccessToken      string    `json:"access_token"`
+	RefreshToken     string    `json:"refresh_token"`
+	TokenType        string    `json:"token_type"`
+	AccessExpiresAt  time.Time `json:"access_expires_at"`
+	RefreshExpiresAt time.Time `json:"refresh_expires_at"`
 
 	User struct {
 		ID    int    `json:"id"`
@@ -106,10 +119,55 @@ func (h *MusicHandler) LoginUser(
 		return
 	}
 
-	token, err := h.JWTService.GenerateUserToken(
-		user.ID,
-		user.Email,
+	if user.IsSuspended {
+		WriteError(
+			w,
+			http.StatusForbidden,
+			"ACCOUNT_SUSPENDED",
+			"account is suspended",
+		)
+		return
+	}
+
+	deviceName := strings.TrimSpace(
+		r.Header.Get("X-Device-Name"),
 	)
+	devicePlatform := strings.TrimSpace(
+		r.Header.Get("X-Device-Platform"),
+	)
+	userAgent := strings.TrimSpace(
+		r.UserAgent(),
+	)
+	clientIP := strings.TrimSpace(
+		middleware.GetClientIP(r),
+	)
+
+	sessionInput := services.CreateSessionInput{
+		UserID: user.ID,
+		Email:  user.Email,
+	}
+
+	if deviceName != "" {
+		sessionInput.DeviceName = &deviceName
+	}
+
+	if devicePlatform != "" {
+		sessionInput.DevicePlatform = &devicePlatform
+	}
+
+	if userAgent != "" {
+		sessionInput.UserAgent = &userAgent
+	}
+
+	if clientIP != "" {
+		sessionInput.IPAddress = &clientIP
+	}
+
+	sessionResult, err :=
+		h.AuthSessionService.CreateSession(
+			r.Context(),
+			sessionInput,
+		)
 	if err != nil {
 		WriteError(
 			w,
@@ -121,7 +179,12 @@ func (h *MusicHandler) LoginUser(
 	}
 
 	response := LoginUserResponse{
-		Token: token,
+		Token:            sessionResult.Tokens.AccessToken,
+		AccessToken:      sessionResult.Tokens.AccessToken,
+		RefreshToken:     sessionResult.Tokens.RefreshToken,
+		TokenType:        sessionResult.Tokens.TokenType,
+		AccessExpiresAt:  sessionResult.Tokens.AccessExpiresAt,
+		RefreshExpiresAt: sessionResult.Tokens.RefreshExpiresAt,
 	}
 
 	response.User.ID = user.ID
