@@ -41,3 +41,8 @@ export type HomePromotion = {
 export type AdminPromotionList = {
   promotions: HomePromotion[];
 };
+
+export type PublicHomePromotions = {
+  after_new_music: HomePromotion[];
+  after_new_releases: HomePromotion[];
+};

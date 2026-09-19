@@ -128,6 +128,7 @@ import type {
 import type {
   AdminPromotionList,
   HomePromotion,
+  PublicHomePromotions,
 } from "../types/adminPromotion";
 type AdminCatalogCreateReleaseResponse = {
   artist: AdminCatalogArtist;
@@ -183,6 +184,10 @@ export async function updateAdminMoodVideo(
 
 export async function getPlatformGenreMedia(): Promise<PlatformGenreMedia> {
   return request<PlatformGenreMedia>("/platform/genre-media");
+}
+
+export async function getHomePromotions(): Promise<PublicHomePromotions> {
+  return request<PublicHomePromotions>("/home/promotions");
 }
 
 export async function updateAdminGenreVideo(

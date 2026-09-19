@@ -12781,6 +12781,144 @@ body {
    All discovery sections use grids at every breakpoint.
    ========================================================= */
 
+/* Public home promotions configured by the super admin. */
+.home-promotion-spotlight {
+  position: relative;
+  min-height: 340px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 24px;
+  background: #141316;
+  isolation: isolate;
+}
+
+.home-promotion-media,
+.home-promotion-overlay,
+.home-promotion-fallback {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.home-promotion-media {
+  object-fit: cover;
+}
+
+.home-promotion-fallback {
+  background:
+    radial-gradient(circle at 78% 28%, rgba(255, 94, 58, 0.34), transparent 32%),
+    linear-gradient(135deg, #24171a, #111114 62%, #221719);
+}
+
+.home-promotion-overlay {
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    rgba(7, 7, 9, 0.94) 0%,
+    rgba(7, 7, 9, 0.68) 48%,
+    rgba(7, 7, 9, 0.18) 100%
+  );
+}
+
+.home-promotion-content {
+  position: relative;
+  z-index: 2;
+  min-height: 340px;
+  max-width: 700px;
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.home-promotion-content > span:first-child {
+  color: #ff7a59;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+}
+
+.home-promotion-content h2 {
+  margin: 8px 0 0;
+  color: #fff;
+  font-size: clamp(32px, 5vw, 58px);
+  line-height: 1;
+}
+
+.home-promotion-content p {
+  max-width: 580px;
+  margin: 14px 0 0;
+  color: rgba(255, 255, 255, 0.75);
+  line-height: 1.55;
+}
+
+.home-promotion-cta {
+  min-height: 46px;
+  margin-top: 20px;
+  padding: 0 19px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 999px;
+  color: #fff;
+  background: #ff5e3a;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.home-promotion-cta span {
+  font-size: 21px;
+  line-height: 1;
+}
+
+.home-promotion-audio {
+  position: absolute;
+  z-index: 3;
+  top: 18px;
+  right: 18px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(8px);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.home-promotion-cta:hover,
+.home-promotion-audio:hover {
+  filter: brightness(1.08);
+}
+
+@media (max-width: 760px) {
+  .home-promotion-spotlight,
+  .home-promotion-content {
+    min-height: 280px;
+  }
+
+  .home-promotion-content {
+    padding: 24px 20px;
+  }
+
+  .home-promotion-content h2 {
+    max-width: 86%;
+    font-size: 32px;
+  }
+
+  .home-promotion-content p {
+    font-size: 13px;
+  }
+}
+
 /* Tracks: Trending, New Music, Recommendations */
 .home-new-music-grid,
 .home-recommendation-grid {

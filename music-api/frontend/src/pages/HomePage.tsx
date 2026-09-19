@@ -9,8 +9,10 @@ import { usePlayer } from "../context/PlayerContext";
 import {
   getDiscovery,
   getHeroArtists,
+  getHomePromotions,
   getMusic,
   getPlatformGenreMedia,
+  getPublicPodcast,
 } from "../lib/api";
 
 import type {
@@ -19,13 +21,23 @@ import type {
 } from "../types/discovery";
 
 import type { Music } from "../types/music";
+import type {
+  HomePromotion,
+  PublicHomePromotions,
+} from "../types/adminPromotion";
 
 import MoodFeatureSection from "../components/discovery/MoodFeatureSection";
 import { HomeGenreCard } from "../components/discovery/HomeGenreCard";
+import HomePromotionSpotlight from "../components/discovery/HomePromotionSpotlight";
 import AddToPlaylistButton from "../components/music/AddToPlaylistButton";
 import AddToQueueButton from "../components/music/AddToQueueButton";
 
 import SaveTrackButton from "../components/music/SaveTrackButton";
+
+const emptyPromotions: PublicHomePromotions = {
+  after_new_music: [],
+  after_new_releases: [],
+};
 function chooseWeightedHeroIndex(
   artists: DiscoveryHeroArtist[],
   currentIndex: number,
@@ -116,6 +128,9 @@ function HomePage() {
 
   const [genreVideoFailed, setGenreVideoFailed] = useState(false);
 
+  const [homePromotions, setHomePromotions] =
+    useState<PublicHomePromotions>(emptyPromotions);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -135,6 +150,31 @@ function HomePage() {
     }
 
     void loadGenreMedia();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadPromotions() {
+      try {
+        const result = await getHomePromotions();
+
+        if (!cancelled) {
+          setHomePromotions(result);
+        }
+      } catch {
+        // Promotions are optional and must never block the home feed.
+        if (!cancelled) {
+          setHomePromotions(emptyPromotions);
+        }
+      }
+    }
+
+    void loadPromotions();
 
     return () => {
       cancelled = true;
@@ -336,6 +376,55 @@ function HomePage() {
       );
     } finally {
       setPendingLikeTrackID(null);
+    }
+  }
+
+  async function openPromotion(promotion: HomePromotion) {
+    const targetURL = promotion.target_url?.trim();
+
+    if (targetURL) {
+      try {
+        const resolved = new URL(targetURL, window.location.origin);
+
+        if (resolved.origin === window.location.origin) {
+          navigate(`${resolved.pathname}${resolved.search}${resolved.hash}`);
+        } else {
+          window.open(resolved.toString(), "_blank", "noopener,noreferrer");
+        }
+      } catch {
+        return;
+      }
+
+      return;
+    }
+
+    if (!promotion.target_id) {
+      return;
+    }
+
+    if (promotion.target_type === "ARTIST") {
+      navigate(`/artists/${promotion.target_id}`);
+      return;
+    }
+
+    if (promotion.target_type === "RELEASE") {
+      navigate(`/releases/${promotion.target_id}`);
+      return;
+    }
+
+    if (
+      promotion.target_type === "PODCAST" ||
+      promotion.target_type === "PODCAST_EPISODE" ||
+      promotion.content_type === "PODCAST" ||
+      promotion.content_type === "UPCOMING_PODCAST" ||
+      promotion.content_type === "LIVE_PODCAST"
+    ) {
+      try {
+        const details = await getPublicPodcast(promotion.target_id);
+        navigate(`/podcasts/${details.podcast.slug}`);
+      } catch {
+        navigate("/podcasts");
+      }
     }
   }
 
@@ -572,6 +661,16 @@ function HomePage() {
           )}
         </section>
 
+        {homePromotions.after_new_music[0] ? (
+          <HomePromotionSpotlight
+            promotion={homePromotions.after_new_music[0]}
+            onActivate={() =>
+              openPromotion(homePromotions.after_new_music[0])
+            }
+            onRequestAudiblePlayback={stopPlayback}
+          />
+        ) : null}
+
         <section className="home-discovery-section">
           <div className="home-discovery-section-heading">
             <div>
@@ -614,6 +713,16 @@ function HomePage() {
             </div>
           )}
         </section>
+
+        {homePromotions.after_new_releases[0] ? (
+          <HomePromotionSpotlight
+            promotion={homePromotions.after_new_releases[0]}
+            onActivate={() =>
+              openPromotion(homePromotions.after_new_releases[0])
+            }
+            onRequestAudiblePlayback={stopPlayback}
+          />
+        ) : null}
 
         <section className="home-discovery-section">
           <div className="home-discovery-section-heading">
