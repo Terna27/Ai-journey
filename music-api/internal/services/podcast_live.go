@@ -313,8 +313,10 @@ func (s *PodcastLiveService) ScheduleLiveEpisode(
 			mapPodcastLiveNotFound(err)
 	}
 
-	// An archived podcast cannot host live broadcasts.
-	if podcast.Status == models.PodcastStatusArchived {
+	// Only a published podcast can host a public live broadcast.
+	// This prevents a host from entering LIVE successfully while the
+	// session remains undiscoverable and unjoinable to listeners.
+	if podcast.Status != models.PodcastStatusPublished {
 		return models.PodcastLiveDetails{},
 			ErrPodcastLivePodcastNotAllowed
 	}
@@ -443,7 +445,7 @@ func (s *PodcastLiveService) GoLiveNowEpisode(
 			mapPodcastLiveNotFound(err)
 	}
 
-	if podcast.Status == models.PodcastStatusArchived {
+	if podcast.Status != models.PodcastStatusPublished {
 		return models.PodcastLiveDetails{},
 			ErrPodcastLivePodcastNotAllowed
 	}
@@ -466,6 +468,139 @@ func (s *PodcastLiveService) GoLiveNowEpisode(
 
 				// Required by the schema. For an immediate
 				// broadcast the scheduled time is "now".
+				ScheduledStartAt: now,
+			},
+		)
+	if err != nil {
+		if errors.Is(
+			err,
+			repository.ErrPodcastLiveEpisodeTaken,
+		) {
+			return models.PodcastLiveDetails{},
+				ErrPodcastLiveAlreadyScheduled
+		}
+
+		if errors.Is(
+			err,
+			repository.ErrPodcastLiveEpisodeInconsistent,
+		) {
+			return models.PodcastLiveDetails{},
+				ErrPodcastLiveEpisodeNotSchedulable
+		}
+
+		return models.PodcastLiveDetails{}, err
+	}
+
+	return s.getOwnedDetails(
+		ctx,
+		session.ID,
+		hostUserID,
+	)
+}
+
+// PrepareLiveNowEpisode creates an immediately-startable live
+// session without marking the broadcast LIVE yet.
+//
+// This is the safe two-phase path for mobile/web realtime clients:
+//
+//  1. DRAFT -> SCHEDULED with scheduled_start_at = now.
+//  2. Client obtains a host token and connects/publishes microphone.
+//  3. Client calls StartLiveEpisode only after the provider connection
+//     and local microphone publication have succeeded.
+//
+// A failed microphone/provider connection therefore leaves the session
+// SCHEDULED rather than falsely advertising it as LIVE. The host can
+// retry or cancel it safely.
+func (s *PodcastLiveService) PrepareLiveNowEpisode(
+	ctx context.Context,
+	hostUserID int,
+	episodeID int64,
+) (models.PodcastLiveDetails, error) {
+	if hostUserID <= 0 {
+		return models.PodcastLiveDetails{},
+			ErrUnauthorized
+	}
+
+	if episodeID <= 0 {
+		return models.PodcastLiveDetails{},
+			repository.ErrPodcastLiveSessionNotFound
+	}
+
+	episode, err :=
+		s.episodeRepo.GetOwnedEpisodeByID(
+			ctx,
+			episodeID,
+			hostUserID,
+		)
+	if err != nil {
+		return models.PodcastLiveDetails{},
+			mapPodcastLiveNotFound(err)
+	}
+
+	existingSession, existingErr :=
+		s.repo.GetLiveSessionByEpisodeID(
+			ctx,
+			episodeID,
+		)
+
+	switch {
+	case existingErr == nil:
+		if existingSession.Status !=
+			models.PodcastLiveStatusCancelled {
+			return models.PodcastLiveDetails{},
+				ErrPodcastLiveAlreadyScheduled
+		}
+
+	case errors.Is(
+		existingErr,
+		repository.ErrPodcastLiveSessionNotFound,
+	):
+		// No active/history session blocks preparation.
+
+	default:
+		return models.PodcastLiveDetails{},
+			existingErr
+	}
+
+	if episode.Status != models.PodcastEpisodeStatusDraft {
+		return models.PodcastLiveDetails{},
+			ErrPodcastLiveEpisodeNotSchedulable
+	}
+
+	podcast, err :=
+		s.episodeRepo.GetOwnedPodcastByID(
+			ctx,
+			episode.PodcastID,
+			hostUserID,
+		)
+	if err != nil {
+		return models.PodcastLiveDetails{},
+			mapPodcastLiveNotFound(err)
+	}
+
+	if podcast.Status != models.PodcastStatusPublished {
+		return models.PodcastLiveDetails{},
+			ErrPodcastLivePodcastNotAllowed
+	}
+
+	now := time.Now().UTC()
+
+	session, err :=
+		s.repo.ScheduleLiveSession(
+			ctx,
+			models.PodcastLiveSession{
+				ID: uuid.NewString(),
+
+				EpisodeID:  episodeID,
+				HostUserID: hostUserID,
+
+				Provider:         "LIVEKIT",
+				ProviderRoomName: newPodcastLiveRoomName(),
+
+				Status: models.PodcastLiveStatusScheduled,
+
+				// "Now" means the normal start endpoint may be called
+				// immediately after the realtime connection succeeds.
 				ScheduledStartAt: now,
 			},
 		)
@@ -795,9 +930,10 @@ func (s *PodcastLiveService) GetListenerToken(
 	}
 
 	// Public visibility check: the broadcast must belong to a
-	// published podcast and be scheduled or live. Cancelled
-	// and invisible sessions are indistinguishable from
-	// missing ones.
+	// published podcast. Scheduled broadcasts stay discoverable
+	// through the Upcoming endpoint, but listeners may not obtain
+	// a room token until the host has successfully connected and
+	// the backend has transitioned the session to LIVE.
 	broadcast, err :=
 		s.repo.GetPublicLiveSessionByID(
 			ctx,
@@ -808,8 +944,7 @@ func (s *PodcastLiveService) GetListenerToken(
 			mapPodcastLiveNotFound(err)
 	}
 
-	if broadcast.LiveSession.Status != models.PodcastLiveStatusScheduled &&
-		broadcast.LiveSession.Status != models.PodcastLiveStatusLive {
+	if broadcast.LiveSession.Status != models.PodcastLiveStatusLive {
 		return LiveAccessToken{},
 			ErrPodcastLiveNotJoinable
 	}

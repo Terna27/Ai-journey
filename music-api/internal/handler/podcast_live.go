@@ -194,6 +194,47 @@ func (h *PodcastLiveHandler) GetLiveByEpisode(
 	)
 }
 
+// PrepareLiveNowEpisode creates an immediately-startable
+// SCHEDULED session but deliberately does not mark it LIVE.
+// The client should obtain a host token, connect to LiveKit,
+// publish its microphone, and only then call /live/start.
+//
+// POST /api/v1/me/podcast-episodes/{id}/live/prepare
+func (h *PodcastLiveHandler) PrepareLiveNowEpisode(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, episodeID, ok :=
+		parsePodcastLiveEpisodeRequest(
+			w,
+			r,
+		)
+	if !ok {
+		return
+	}
+
+	details, err :=
+		h.Service.PrepareLiveNowEpisode(
+			r.Context(),
+			userID,
+			episodeID,
+		)
+	if err != nil {
+		writePodcastLiveError(
+			w,
+			"PrepareLiveNowEpisode",
+			err,
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		details,
+	)
+}
+
 // GoLiveNowEpisode creates and starts a live broadcast
 // immediately from a DRAFT episode.
 //

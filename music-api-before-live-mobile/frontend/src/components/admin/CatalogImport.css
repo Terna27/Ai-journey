@@ -1,0 +1,7 @@
+.catalog-drop { border: 2px dashed #568578; border-radius: 12px; padding: 16px; display: grid; gap: 12px; margin: 8px 0; }
+.catalog-drop:focus-within { outline: 2px solid #36bd8b; outline-offset: 3px; }
+.catalog-drop input { max-width: 100%; }
+.catalog-import { margin: 20px 0; padding: 22px; border: 1px solid #568578; border-radius: 16px; }
+.catalog-import-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+.catalog-import-report { overflow-wrap: anywhere; }
+.catalog-import progress { width: 100%; }

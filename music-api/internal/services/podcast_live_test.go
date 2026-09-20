@@ -690,6 +690,34 @@ func TestScheduleLiveEpisodeRejectsNonDraftEpisode(t *testing.T) {
 	}
 }
 
+func TestScheduleLiveEpisodeRejectsDraftPodcast(t *testing.T) {
+	service, _, episodeRepo, _ :=
+		newPodcastLiveServiceTestKit()
+
+	podcast := episodeRepo.podcasts[1]
+	podcast.Status = models.PodcastStatusDraft
+	episodeRepo.podcasts[1] = podcast
+
+	_, err := service.ScheduleLiveEpisode(
+		context.Background(),
+		7,
+		10,
+		ScheduleLiveEpisodeInput{
+			ScheduledStartAt: futureTime(),
+		},
+	)
+
+	if !errors.Is(
+		err,
+		ErrPodcastLivePodcastNotAllowed,
+	) {
+		t.Fatalf(
+			"expected ErrPodcastLivePodcastNotAllowed, got %v",
+			err,
+		)
+	}
+}
+
 func TestScheduleLiveEpisodeRejectsArchivedPodcast(t *testing.T) {
 	service, _, episodeRepo, _ :=
 		newPodcastLiveServiceTestKit()
@@ -813,6 +841,75 @@ func TestScheduleLiveEpisodeRejectsDuplicate(t *testing.T) {
 		t.Fatalf(
 			"expected ErrPodcastLiveAlreadyScheduled, got %v",
 			err,
+		)
+	}
+}
+
+func TestPrepareLiveNowEpisodeCreatesScheduledSession(t *testing.T) {
+	service, repo, episodeRepo, _ :=
+		newPodcastLiveServiceTestKit()
+
+	before := time.Now().UTC().Add(-time.Second)
+
+	details, err := service.PrepareLiveNowEpisode(
+		context.Background(),
+		7,
+		10,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if details.LiveSession.Status !=
+		models.PodcastLiveStatusScheduled {
+		t.Fatalf(
+			"expected SCHEDULED session, got %s",
+			details.LiveSession.Status,
+		)
+	}
+
+	if details.LiveSession.StartedAt != nil {
+		t.Fatal(
+			"prepared session must not have started_at",
+		)
+	}
+
+	if details.LiveSession.ScheduledStartAt.Before(before) {
+		t.Fatalf(
+			"expected immediate scheduled_start_at, got %s",
+			details.LiveSession.ScheduledStartAt,
+		)
+	}
+
+	episode := episodeRepo.episodes[10]
+
+	if episode.Status != models.PodcastEpisodeStatusScheduled {
+		t.Fatalf(
+			"expected SCHEDULED episode, got %s",
+			episode.Status,
+		)
+	}
+
+	if episode.ScheduledAt == nil {
+		t.Fatal(
+			"expected episode scheduled_at to be set",
+		)
+	}
+
+	if len(repo.started) != 0 {
+		t.Fatalf(
+			"prepared session must not be marked started, got %d starts",
+			len(repo.started),
+		)
+	}
+
+	if len(repo.scheduled) != 1 {
+		t.Fatalf(
+			"expected one prepared scheduling, got %d",
+			len(repo.scheduled),
 		)
 	}
 }
@@ -1299,10 +1396,9 @@ func TestGetListenerTokenAllowsAnonymous(t *testing.T) {
 	service, _, _, provider :=
 		newPodcastLiveServiceTestKit()
 
-	details := scheduleForTest(
+	details := liveSessionForTest(
 		t,
 		service,
-		futureTime(),
 	)
 
 	token, err := service.GetListenerToken(
@@ -1334,10 +1430,9 @@ func TestGetListenerTokenUsesStableIdentityForUsers(t *testing.T) {
 	service, _, _, provider :=
 		newPodcastLiveServiceTestKit()
 
-	details := scheduleForTest(
+	details := liveSessionForTest(
 		t,
 		service,
-		futureTime(),
 	)
 
 	_, err := service.GetListenerToken(
@@ -1376,6 +1471,33 @@ func TestGetListenerTokenRejectsInvalidID(t *testing.T) {
 	) {
 		t.Fatalf(
 			"expected ErrPodcastLiveSessionNotFound, got %v",
+			err,
+		)
+	}
+}
+
+func TestGetListenerTokenRejectsScheduled(t *testing.T) {
+	service, _, _, _ :=
+		newPodcastLiveServiceTestKit()
+
+	details := scheduleForTest(
+		t,
+		service,
+		futureTime(),
+	)
+
+	_, err := service.GetListenerToken(
+		context.Background(),
+		details.LiveSession.ID,
+		42,
+	)
+
+	if !errors.Is(
+		err,
+		ErrPodcastLiveNotJoinable,
+	) {
+		t.Fatalf(
+			"expected ErrPodcastLiveNotJoinable, got %v",
 			err,
 		)
 	}

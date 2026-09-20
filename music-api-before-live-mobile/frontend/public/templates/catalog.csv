@@ -1,0 +1,2 @@
+release_key,release_title,release_type,release_date,description,artwork_filename,track_number,track_title,genre,audio_filename,audio_key
+sample-single,Example Single,SINGLE,,Replace this description,artwork/cover.jpg,1,Example Song,Gospel,audio/track-01.wav,

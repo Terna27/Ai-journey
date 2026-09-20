@@ -1865,6 +1865,19 @@ func main() {
 	)
 
 	mux.Handle(
+		"POST /api/v1/me/podcast-episodes/{id}/live/prepare",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.PrepareLiveNowEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
 		"POST /api/v1/me/podcast-episodes/{id}/live/go-live-now",
 		middleware.JWTAuth(
 			jwtService,
