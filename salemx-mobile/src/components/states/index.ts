@@ -1,15 +1,7 @@
-export {
-  EmptyState,
-} from './EmptyState'
+export { EmptyState } from "./EmptyState";
 
-export {
-  ErrorState,
-} from './ErrorState'
+export { ErrorState } from "./ErrorState";
 
-export {
-  LoadingState,
-} from './LoadingState'
+export { LoadingState } from "./LoadingState";
 
-export {
-  StaleDataNotice,
-} from './StaleDataNotice'
+export { StaleDataNotice } from "./StaleDataNotice";

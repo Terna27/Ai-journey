@@ -1,65 +1,37 @@
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-} from 'react-native'
+import { Pressable, StyleSheet, Text } from "react-native";
 
-import type {
-  SearchRelease,
-} from '../../types/release'
+import type { SearchRelease } from "../../types/release";
 
-import {
-  colors,
-  spacing,
-} from '../../theme'
+import { colors, spacing } from "../../theme";
 
-import { Artwork } from './Artwork'
+import { Artwork } from "./Artwork";
 
 type ReleaseCardProps = {
-  release: SearchRelease
-  onPress?: () => void
-}
+  release: SearchRelease;
+  onPress?: () => void;
+};
 
-export function ReleaseCard({
-  release,
-  onPress,
-}: ReleaseCardProps) {
+export function ReleaseCard({ release, onPress }: ReleaseCardProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        `${release.title} by ${release.artist_name}`
-      }
+      accessibilityLabel={`${release.title} by ${release.artist_name}`}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.card,
-        pressed && styles.pressed,
-      ]}
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
-      <Artwork
-        uri={release.cover_image_url}
-        label={`${release.title} cover`}
-      />
+      <Artwork uri={release.cover_image_url} label={`${release.title} cover`} />
 
-      <Text
-        numberOfLines={1}
-        style={styles.title}
-      >
+      <Text numberOfLines={1} style={styles.title}>
         {release.title}
       </Text>
 
-      <Text
-        numberOfLines={1}
-        style={styles.subtitle}
-      >
+      <Text numberOfLines={1} style={styles.subtitle}>
         {release.artist_name}
       </Text>
 
-      <Text style={styles.meta}>
-        {release.release_type}
-      </Text>
+      <Text style={styles.meta}>{release.release_type}</Text>
     </Pressable>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
@@ -71,7 +43,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     color: colors.textPrimary,
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   subtitle: {
@@ -84,10 +56,10 @@ const styles = StyleSheet.create({
     marginTop: 3,
     color: colors.textMuted,
     fontSize: 9,
-    textTransform: 'capitalize',
+    textTransform: "capitalize",
   },
 
   pressed: {
     opacity: 0.72,
   },
-})
+});

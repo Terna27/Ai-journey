@@ -390,16 +390,14 @@ function requirePositiveIntegerID(value: number, resourceName: string): number {
   return value;
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   options: RequestInit = {},
   allowRefresh = true,
 ): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
-    headers: {
-      ...options.headers,
-    },
+    headers: new Headers(options.headers),
   });
 
   const shouldRefresh =

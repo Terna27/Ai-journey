@@ -1,47 +1,27 @@
-import {
-  ActivityIndicator,
-  StyleSheet,
-  View,
-} from 'react-native'
-import {
-  createNativeStackNavigator,
-} from '@react-navigation/native-stack'
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
-import {
-  useAuth,
-} from '../context/AuthContext'
-import {
-  colors,
-} from '../theme'
-import {
-  AuthNavigator,
-} from './AuthNavigator'
-import {
-  RootNavigator,
-} from './RootNavigator'
+import { useAuth } from "../context/AuthContext";
+import { colors } from "../theme";
+import { AuthNavigator } from "./AuthNavigator";
+import { RootNavigator } from "./RootNavigator";
 
 export type AppStackParamList = {
-  Root: undefined
-  Auth: undefined
-}
+  Root: undefined;
+  Auth: undefined;
+};
 
-const Stack =
-  createNativeStackNavigator<AppStackParamList>()
+const Stack = createNativeStackNavigator<AppStackParamList>();
 
 export function AppNavigator() {
-  const { status } = useAuth()
+  const { status } = useAuth();
 
-  if (status === 'restoring') {
+  if (status === "restoring") {
     return (
       <View style={styles.restoring}>
-        <ActivityIndicator
-          size="large"
-          color={
-            colors.primaryOrange
-          }
-        />
+        <ActivityIndicator size="large" color={colors.primaryOrange} />
       </View>
-    )
+    );
   }
 
   return (
@@ -50,35 +30,29 @@ export function AppNavigator() {
       screenOptions={{
         headerShown: false,
         contentStyle: {
-          backgroundColor:
-            colors.background,
+          backgroundColor: colors.background,
         },
-        animation: 'simple_push',
+        animation: "simple_push",
       }}
     >
-      <Stack.Screen
-        name="Root"
-        component={RootNavigator}
-      />
+      <Stack.Screen name="Root" component={RootNavigator} />
 
       <Stack.Screen
         name="Auth"
         component={AuthNavigator}
         options={{
-          presentation: 'card',
+          presentation: "card",
         }}
       />
     </Stack.Navigator>
-  )
+  );
 }
 
-const styles =
-  StyleSheet.create({
-    restoring: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor:
-        colors.background,
-    },
-  })
+const styles = StyleSheet.create({
+  restoring: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.background,
+  },
+});

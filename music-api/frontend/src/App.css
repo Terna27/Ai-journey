@@ -12902,20 +12902,45 @@ body {
 @media (max-width: 760px) {
   .home-promotion-spotlight,
   .home-promotion-content {
-    min-height: 280px;
+    min-height: 168px;
   }
 
   .home-promotion-content {
-    padding: 24px 20px;
+    padding: 16px;
   }
 
   .home-promotion-content h2 {
     max-width: 86%;
-    font-size: 32px;
+    margin-top: 4px;
+    font-size: 24px;
   }
 
   .home-promotion-content p {
-    font-size: 13px;
+    display: -webkit-box;
+    margin-top: 6px;
+    overflow: hidden;
+    font-size: 11px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .home-promotion-content > span:first-child {
+    font-size: 9px;
+  }
+
+  .home-promotion-cta {
+    min-height: 34px;
+    margin-top: 9px;
+    padding: 0 13px;
+    font-size: 11px;
+  }
+
+  .home-promotion-audio {
+    top: 10px;
+    right: 10px;
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 9px;
   }
 }
 

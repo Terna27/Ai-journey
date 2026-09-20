@@ -162,11 +162,6 @@ func main() {
 		repository.NewPlatformMoodMediaRepository(
 			db.Pool,
 		)
-
-	platformGenreMediaRepo :=
-		repository.NewPlatformGenreMediaRepository(
-			db.Pool,
-		)
 	homePromotionRepo :=
 		repository.NewHomePromotionRepository(
 			db.Pool,
@@ -256,11 +251,6 @@ func main() {
 		services.NewPlatformMoodMediaService(
 			platformMoodMediaRepo,
 		)
-
-	platformGenreMediaService :=
-		services.NewPlatformGenreMediaService(
-			platformGenreMediaRepo,
-		)
 	homePromotionService :=
 		services.NewHomePromotionService(
 			homePromotionRepo,
@@ -327,6 +317,18 @@ func main() {
 			cfg.LiveKitAPIKey,
 			cfg.LiveKitAPISecret,
 		)
+
+	if liveKitService.Configured() {
+		log.Printf(
+			"LiveKit configured: url=%s api_key_length=%d",
+			cfg.LiveKitURL,
+			len(cfg.LiveKitAPIKey),
+		)
+	} else {
+		log.Printf(
+			"LiveKit is not configured; live-room token endpoints are unavailable",
+		)
+	}
 
 	podcastLiveService :=
 		services.NewPodcastLiveService(
@@ -589,12 +591,6 @@ func main() {
 	platformMoodMediaHandler :=
 		handler.NewPlatformMoodMediaHandler(
 			platformMoodMediaService,
-			cloudinaryService,
-		)
-
-	platformGenreMediaHandler :=
-		handler.NewPlatformGenreMediaHandler(
-			platformGenreMediaService,
 			cloudinaryService,
 		)
 	homePromotionHandler :=
@@ -1192,11 +1188,6 @@ func main() {
 		platformMoodMediaHandler.GetPublic,
 	)
 
-	mux.HandleFunc(
-		"GET /api/v1/platform/genre-media",
-		platformGenreMediaHandler.GetPublic,
-	)
-
 	// =========================
 	// SUPER ADMIN PLATFORM SETTINGS
 	// =========================
@@ -1235,19 +1226,6 @@ func main() {
 				userRepo,
 				http.HandlerFunc(
 					platformMoodMediaHandler.UpdateVideoForAdmin,
-				),
-			),
-		),
-	)
-
-	mux.Handle(
-		"PATCH /api/v1/admin/platform/genre-media/video",
-		middleware.JWTAuth(
-			jwtService,
-			middleware.RequireSuperAdmin(
-				userRepo,
-				http.HandlerFunc(
-					platformGenreMediaHandler.UpdateVideoForAdmin,
 				),
 			),
 		),

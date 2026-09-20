@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 
 import { useAuth } from "../../context/AuthContext";
+import CatalogImportPanel from "../../components/admin/CatalogImportPanel";
+import CatalogFileInput from "../../components/admin/CatalogFileInput";
 import MoodPicker from "../../components/music/MoodPicker";
 
 import {
@@ -1168,6 +1170,7 @@ function AdminCatalogPage() {
         </p>
       </header>
 
+      {token && <CatalogImportPanel key={selectedArtist?.id ?? "none"} token={token} artist={selectedArtist} />}
       <div className="admin-catalog-grid">
         <section className="admin-catalog-panel">
           <div className="admin-catalog-heading">
@@ -1316,7 +1319,7 @@ function AdminCatalogPage() {
 
                 <label className="admin-catalog-media-input">
                   Choose replacement
-                  <input
+                  <CatalogFileInput
                     type="file"
                     accept="image/jpeg,image/png,.jpg,.jpeg,.png"
                     disabled={isUpdatingArtistMedia}
@@ -1372,7 +1375,7 @@ function AdminCatalogPage() {
 
                 <label className="admin-catalog-media-input">
                   Choose replacement
-                  <input
+                  <CatalogFileInput
                     type="file"
                     accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
                     disabled={isUpdatingArtistMedia}
@@ -1421,7 +1424,7 @@ function AdminCatalogPage() {
 
                 <label className="admin-catalog-media-input">
                   Choose replacement
-                  <input
+                  <CatalogFileInput
                     type="file"
                     accept="image/jpeg,image/png,.jpg,.jpeg,.png"
                     disabled={isUpdatingArtistMedia}
@@ -1655,7 +1658,7 @@ function AdminCatalogPage() {
               <div className="admin-catalog-artwork-controls">
                 <label>
                   Artwork file
-                  <input
+                  <CatalogFileInput
                     type="file"
                     accept="image/jpeg,image/png"
                     disabled={isUploadingArtwork}
@@ -1811,7 +1814,7 @@ function AdminCatalogPage() {
 
                 <label className="admin-catalog-audio-input">
                   Audio master
-                  <input
+                  <CatalogFileInput
                     key={`${createdRelease.id}-${trackNumber}-${uploadedTracks.length}`}
                     type="file"
                     accept=".mp3,.wav,.flac,audio/mpeg,audio/wav,audio/flac"
@@ -1897,7 +1900,7 @@ function AdminCatalogPage() {
 
                   <label className="admin-catalog-multi-audio-input">
                     Select audio masters
-                    <input
+                    <CatalogFileInput
                       type="file"
                       multiple
                       accept=".mp3,.wav,.flac,audio/mpeg,audio/wav,audio/flac"

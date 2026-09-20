@@ -1,94 +1,70 @@
-type AccessTokenGetter =
-  () => string | null
+type AccessTokenGetter = () => string | null;
 
-type AccessTokenRefresher =
-  () => Promise<string | null>
+type AccessTokenRefresher = () => Promise<string | null>;
 
-type SessionInvalidHandler =
-  () => Promise<void>
+type SessionInvalidHandler = () => Promise<void>;
 
-let getAccessToken:
-  AccessTokenGetter = () => null
+let getAccessToken: AccessTokenGetter = () => null;
 
-let refreshAccessToken:
-  AccessTokenRefresher =
-    async () => null
+let refreshAccessToken: AccessTokenRefresher = async () => null;
 
-let handleInvalidSession:
-  SessionInvalidHandler =
-    async () => {}
+let handleInvalidSession: SessionInvalidHandler = async () => {};
 
-let refreshPromise:
-  Promise<string | null> | null =
-    null
+let refreshPromise: Promise<string | null> | null = null;
 
 // Every explicit session invalidation advances this
 // generation. A refresh that started under an older
 // generation is not allowed to restore authentication.
-let sessionGeneration = 0
+let sessionGeneration = 0;
 
-export function configureSessionManager(
-  options: {
-    getAccessToken: AccessTokenGetter
-    refreshAccessToken:
-      AccessTokenRefresher
-    handleInvalidSession:
-      SessionInvalidHandler
-  },
-) {
-  getAccessToken =
-    options.getAccessToken
+export function configureSessionManager(options: {
+  getAccessToken: AccessTokenGetter;
+  refreshAccessToken: AccessTokenRefresher;
+  handleInvalidSession: SessionInvalidHandler;
+}) {
+  getAccessToken = options.getAccessToken;
 
-  refreshAccessToken =
-    options.refreshAccessToken
+  refreshAccessToken = options.refreshAccessToken;
 
-  handleInvalidSession =
-    options.handleInvalidSession
+  handleInvalidSession = options.handleInvalidSession;
 }
 
 export function readAccessToken() {
-  return getAccessToken()
+  return getAccessToken();
 }
 
 export function invalidateSessionGeneration() {
-  sessionGeneration += 1
+  sessionGeneration += 1;
 }
 
 export async function refreshAccessTokenOnce() {
   if (refreshPromise) {
-    return refreshPromise
+    return refreshPromise;
   }
 
-  const generationAtStart =
-    sessionGeneration
+  const generationAtStart = sessionGeneration;
 
-  refreshPromise = (
-    async () => {
-      try {
-        const token =
-          await refreshAccessToken()
+  refreshPromise = (async () => {
+    try {
+      const token = await refreshAccessToken();
 
-        // Logout or another invalidation occurred
-        // while refresh was in flight.
-        if (
-          generationAtStart !==
-          sessionGeneration
-        ) {
-          return null
-        }
-
-        return token
-      } finally {
-        refreshPromise = null
+      // Logout or another invalidation occurred
+      // while refresh was in flight.
+      if (generationAtStart !== sessionGeneration) {
+        return null;
       }
-    }
-  )()
 
-  return refreshPromise
+      return token;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
 export async function invalidateSession() {
-  invalidateSessionGeneration()
+  invalidateSessionGeneration();
 
-  await handleInvalidSession()
+  await handleInvalidSession();
 }

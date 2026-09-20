@@ -1,0 +1,6 @@
+BEGIN;
+
+DROP TABLE IF EXISTS music_moods;
+DROP TABLE IF EXISTS moods;
+
+COMMIT;

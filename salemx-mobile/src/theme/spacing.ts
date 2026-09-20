@@ -6,4 +6,4 @@ export const spacing = {
   xl: 20,
   xxl: 24,
   xxxl: 32,
-} as const
+} as const;

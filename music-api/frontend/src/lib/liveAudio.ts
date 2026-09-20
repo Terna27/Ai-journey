@@ -1,71 +1,10 @@
-// Live audio room adapter (Phase 4.2).
-//
-// Live media NEVER flows through the app's HTTP API. This
-// module connects a browser participant to a LiveKit/WebRTC
-// room using the short-lived participant tokens minted by the
-// backend (`LiveAccessToken`). Provider credentials never
-// reach this file — only the signed token and the public
-// connection URL do.
-//
-// `livekit-client` is loaded through a runtime dynamic import
-// so the app builds and serves even before the package is
-// installed; connecting then fails with a clear message
-// instead of a broken bundle.
-
-// The minimal livekit-client surface this adapter relies on.
-// Kept local (instead of importing the package types) so the
-// project typechecks without the dependency installed.
-interface LiveKitRemoteAudioTrack {
-  kind: string
-  attach(
-    element?: HTMLAudioElement,
-  ): HTMLAudioElement
-  detach(): HTMLAudioElement[]
-}
-
-interface LiveKitRoomLike {
-  state: string
-  remoteParticipants: Map<string, unknown>
-  connect(
-    url: string,
-    token: string,
-  ): Promise<void>
-  disconnect(): void
-  on(
-    event: string,
-    handler: (...args: unknown[]) => void,
-  ): unknown
-  removeAllListeners?(): void
-  localParticipant: {
-    setMicrophoneEnabled(
-      enabled: boolean,
-    ): Promise<void>
-  }
-}
-
-type LiveKitModule = {
-  Room: new (
-    options?: Record<string, unknown>,
-  ) => LiveKitRoomLike
-  RoomEvent: Record<string, string>
-}
-
-async function loadLiveKit(): Promise<LiveKitModule> {
-  try {
-    // livekit-client is an installed frontend dependency.
-    // Use a normal literal dynamic import so Vite resolves
-    // and bundles the package correctly.
-    const imported = await import('livekit-client')
-
-    return imported as unknown as LiveKitModule
-  } catch (err) {
-    console.error('Failed to load livekit-client:', err)
-
-    throw new Error(
-      'Live audio could not be initialized. Please refresh the page and try again.',
-    )
-  }
-}
+import {
+  ConnectionState,
+  Room,
+  RoomEvent,
+  Track,
+  type RemoteTrack,
+} from 'livekit-client'
 
 export type LiveRoomState =
   | 'idle'
@@ -75,308 +14,242 @@ export type LiveRoomState =
   | 'disconnected'
   | 'failed'
 
-export type LiveRoomError = {
-  message: string
+export type LiveRoomConnection = {
+  connect_url: string
+  token: string
+  expires_at: string
 }
 
-type LiveRoomStateListener = (
-  state: LiveRoomState,
-) => void
+type StateListener = (state: LiveRoomState) => void
+type CountListener = (count: number) => void
 
-type ParticipantCountListener = (
-  count: number,
-) => void
+function decodeTokenExpiration(token: string): number | null {
+  try {
+    const payload = token.split('.')[1]
+    if (!payload) return null
 
-// LiveAudioRoom owns ONE LiveKit room connection bound to a
-// single <audio> element. The element is passed in by the
-// caller so the rest of the app keeps full control of audio
-// playback surfaces.
-export class LiveAudioRoom {
-  private audioElement: HTMLAudioElement
-  private room: LiveKitRoomLike | null = null
-  private listeners = new Set<
-    LiveRoomStateListener
-  >()
+    const normalized = payload
+      .replace(/-/g, '+')
+      .replace(/_/g, '/')
+      .padEnd(Math.ceil(payload.length / 4) * 4, '=')
+    const decoded = JSON.parse(atob(normalized)) as { exp?: number }
 
-  private participantCountListeners = new Set<
-    ParticipantCountListener
-  >()
+    return typeof decoded.exp === 'number' ? decoded.exp * 1000 : null
+  } catch {
+    return null
+  }
+}
 
-  private currentState: LiveRoomState = 'idle'
-  private participantCount = 0
+export function validateLiveConnection(connection: LiveRoomConnection): URL {
+  const connectURL = connection.connect_url.trim()
+  const token = connection.token.trim()
 
-  constructor(
-    audioElement: HTMLAudioElement,
+  if (!connectURL || !token) {
+    throw new Error('The server returned incomplete live-room credentials.')
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(connectURL)
+  } catch {
+    throw new Error('The server returned an invalid LiveKit connection URL.')
+  }
+
+  if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+    throw new Error('The LiveKit connection URL must use ws:// or wss://.')
+  }
+
+  if (window.location.protocol === 'https:' && parsed.protocol !== 'wss:') {
+    throw new Error('A secure page requires a secure wss:// LiveKit connection.')
+  }
+
+  const tokenExpiration = decodeTokenExpiration(token)
+  const declaredExpiration = Date.parse(connection.expires_at)
+
+  if (
+    (tokenExpiration !== null && tokenExpiration <= Date.now() + 5_000) ||
+    (!Number.isNaN(declaredExpiration) && declaredExpiration <= Date.now())
   ) {
+    throw new Error('The live-room credential has expired. Request a new one.')
+  }
+
+  return parsed
+}
+
+export function liveConnectionError(error: unknown, connectURL?: string): string {
+  const original = error instanceof Error ? error.message : 'Unknown connection error'
+  let host = ''
+
+  try {
+    host = connectURL ? new URL(connectURL).host : ''
+  } catch {
+    // The validation error already explains an invalid URL.
+  }
+
+  if (/signal connection|networkerror|failed to fetch|websocket/i.test(original)) {
+    return host
+      ? `Could not reach the live service at ${host}. Check LIVEKIT_URL and this browser's network, then try again.`
+      : 'Could not reach the live service. Check the server LiveKit configuration and try again.'
+  }
+
+  if (/permission|notallowed|denied/i.test(original)) {
+    return 'Microphone permission was denied. Allow microphone access in the browser and try again.'
+  }
+
+  return original
+}
+
+export class LiveAudioRoom {
+  private readonly audioElement: HTMLAudioElement
+  private room: Room | null = null
+  private state: LiveRoomState = 'idle'
+  private stateListeners = new Set<StateListener>()
+  private countListeners = new Set<CountListener>()
+
+  constructor(audioElement: HTMLAudioElement) {
     this.audioElement = audioElement
   }
 
   getState(): LiveRoomState {
-    return this.currentState
+    return this.state
   }
 
-  onStateChange(
-    listener: LiveRoomStateListener,
-  ): () => void {
-    this.listeners.add(listener)
-
-    return () => {
-      this.listeners.delete(listener)
-    }
+  onStateChange(listener: StateListener): () => void {
+    this.stateListeners.add(listener)
+    listener(this.state)
+    return () => this.stateListeners.delete(listener)
   }
 
-  getParticipantCount(): number {
-    return this.participantCount
+  onParticipantCountChange(listener: CountListener): () => void {
+    this.countListeners.add(listener)
+    listener(this.room?.remoteParticipants.size ?? 0)
+    return () => this.countListeners.delete(listener)
   }
 
-  onParticipantCountChange(
-    listener: ParticipantCountListener,
-  ): () => void {
-    this.participantCountListeners.add(listener)
-
-    listener(this.participantCount)
-
-    return () => {
-      this.participantCountListeners.delete(listener)
-    }
-  }
-
-  // connect joins the room. `publish` decides whether the
-  // local microphone is captured: hosts publish, listeners
-  // subscribe only (the server-side token would reject a
-  // listener's publish attempt anyway).
-  async connect(
-    connectURL: string,
-    token: string,
-    publish: boolean,
-  ): Promise<void> {
+  async connect(connection: LiveRoomConnection, publishMicrophone: boolean): Promise<void> {
     if (this.room) {
-      throw new Error(
-        'Live room is already connected',
-      )
+      throw new Error('This live-room connection is already active.')
     }
 
+    const parsedURL = validateLiveConnection(connection)
     this.setState('connecting')
 
+    const room = new Room({
+      adaptiveStream: true,
+      dynacast: publishMicrophone,
+      disconnectOnPageLeave: true,
+    })
+
+    this.room = room
+    this.bindRoomEvents(room)
+
     try {
-      const livekit =
-        await loadLiveKit()
+      await room.connect(parsedURL.toString(), connection.token, {
+        autoSubscribe: true,
+      })
 
-      const room =
-        new livekit.Room({
-          adaptiveStream: true,
-          dynacast: true,
-        })
+      this.attachExistingAudio(room)
+      this.emitParticipantCount()
 
-      this.attachRoomEvents(
-        livekit.RoomEvent,
-        room,
-      )
-
-      await room.connect(
-        connectURL,
-        token,
-      )
-
-      this.room = room
-
-      this.updateParticipantCount(room)
-
-      if (publish) {
-        await room.localParticipant
-          .setMicrophoneEnabled(
-            true,
-          )
+      if (publishMicrophone) {
+        await room.localParticipant.setMicrophoneEnabled(true)
       }
 
       this.setState('connected')
-    } catch (err) {
-      this.room = null
-
+    } catch (error) {
+      await this.closeRoom(room)
       this.setState('failed')
-
-      throw err instanceof Error
-        ? err
-        : new Error(
-            'Failed to connect to the live room',
-          )
+      throw new Error(liveConnectionError(error, connection.connect_url))
     }
   }
 
-  // setMicrophone toggles the host's local microphone.
-  async setMicrophone(
-    enabled: boolean,
-  ): Promise<void> {
-    if (!this.room) {
-      throw new Error(
-        'Live room is not connected',
-      )
+  async setMicrophone(enabled: boolean): Promise<void> {
+    if (!this.room || this.room.state !== ConnectionState.Connected) {
+      throw new Error('Connect to the live room before changing the microphone.')
     }
 
-    await this.room.localParticipant
-      .setMicrophoneEnabled(enabled)
+    await this.room.localParticipant.setMicrophoneEnabled(enabled)
   }
 
-  disconnect(): void {
-    if (!this.room) {
+  async disconnect(): Promise<void> {
+    const room = this.room
+
+    if (!room) {
+      this.clearAudio()
+      this.setState('disconnected')
       return
     }
 
-    try {
-      this.room.disconnect()
-    } finally {
-      this.room = null
-
-      this.detachAudio()
-      this.resetParticipantCount()
-
-      this.setState('disconnected')
-    }
+    await this.closeRoom(room)
+    this.setState('disconnected')
   }
 
-  private attachRoomEvents(
-    roomEvent: Record<string, string>,
-    room: LiveKitRoomLike,
-  ): void {
-    const participantConnected =
-      roomEvent.ParticipantConnected ??
-      'participantConnected'
+  private bindRoomEvents(room: Room): void {
+    room.on(RoomEvent.ParticipantConnected, () => this.emitParticipantCount())
+    room.on(RoomEvent.ParticipantDisconnected, () => this.emitParticipantCount())
 
-    room.on(
-      participantConnected,
-      () => {
-        this.updateParticipantCount(room)
-      },
-    )
+    room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
+      if (track.kind === Track.Kind.Audio) {
+        track.attach(this.audioElement)
+        void this.audioElement.play().catch(() => undefined)
+      }
+    })
 
-    const participantDisconnected =
-      roomEvent.ParticipantDisconnected ??
-      'participantDisconnected'
+    room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
+      if (track.kind === Track.Kind.Audio) {
+        track.detach(this.audioElement)
+      }
+    })
 
-    room.on(
-      participantDisconnected,
-      () => {
-        this.updateParticipantCount(room)
-      },
-    )
-
-    const subscribed =
-      roomEvent.TrackSubscribed ??
-      'trackSubscribed'
-
-    room.on(
-      subscribed,
-      (...args: unknown[]) => {
-        const track =
-          args[0] as
-            | LiveKitRemoteAudioTrack
-            | undefined
-
-        if (track?.kind !== 'audio') {
-          return
-        }
-
-        track.attach(
-          this.audioElement,
-        )
-      },
-    )
-
-    const unsubscribed =
-      roomEvent.TrackUnsubscribed ??
-      'trackUnsubscribed'
-
-    room.on(
-      unsubscribed,
-      (...args: unknown[]) => {
-        const track =
-          args[0] as
-            | LiveKitRemoteAudioTrack
-            | undefined
-
-        if (track?.kind !== 'audio') {
-          return
-        }
-
-        try {
-          track.detach()
-        } catch {
-          // Detaching an already-gone track is harmless.
-        }
-      },
-    )
-
-    room.on(
-      roomEvent.Reconnecting ??
-        'reconnecting',
-      () => {
-        this.setState('reconnecting')
-      },
-    )
-
-    room.on(
-      roomEvent.Reconnected ??
-        'reconnected',
-      () => {
-        this.setState('connected')
-      },
-    )
-
-    room.on(
-      roomEvent.Disconnected ??
-        'disconnected',
-      () => {
+    room.on(RoomEvent.Reconnecting, () => this.setState('reconnecting'))
+    room.on(RoomEvent.Reconnected, () => this.setState('connected'))
+    room.on(RoomEvent.Disconnected, () => {
+      if (this.room === room) {
         this.room = null
-
-        this.detachAudio()
-
+        this.clearAudio()
+        this.emitParticipantCount()
         this.setState('disconnected')
-      },
-    )
+      }
+    })
   }
 
-  private updateParticipantCount(
-    room: LiveKitRoomLike,
-  ): void {
-    const count =
-      room.remoteParticipants?.size ?? 0
-
-    this.participantCount = count
-
-    for (
-      const listener
-      of this.participantCountListeners
-    ) {
-      listener(count)
+  private attachExistingAudio(room: Room): void {
+    for (const participant of room.remoteParticipants.values()) {
+      for (const publication of participant.audioTrackPublications.values()) {
+        publication.track?.attach(this.audioElement)
+      }
     }
   }
 
-  private resetParticipantCount(): void {
-    this.participantCount = 0
+  private async closeRoom(room: Room): Promise<void> {
+    if (this.room === room) {
+      this.room = null
+    }
 
-    for (
-      const listener
-      of this.participantCountListeners
-    ) {
-      listener(0)
+    room.removeAllListeners()
+
+    try {
+      await room.disconnect(true)
+    } finally {
+      this.clearAudio()
+      this.emitParticipantCount()
     }
   }
 
-  private detachAudio(): void {
+  private clearAudio(): void {
+    this.audioElement.pause()
     this.audioElement.srcObject = null
-
-    this.audioElement.removeAttribute(
-      'src',
-    )
+    this.audioElement.removeAttribute('src')
+    this.audioElement.load()
   }
 
-  private setState(
-    state: LiveRoomState,
-  ): void {
-    this.currentState = state
+  private emitParticipantCount(): void {
+    const count = this.room?.remoteParticipants.size ?? 0
+    for (const listener of this.countListeners) listener(count)
+  }
 
-    for (const listener of this.listeners) {
-      listener(state)
-    }
+  private setState(state: LiveRoomState): void {
+    this.state = state
+    for (const listener of this.stateListeners) listener(state)
   }
 }

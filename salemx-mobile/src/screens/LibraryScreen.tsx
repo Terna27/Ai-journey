@@ -1,103 +1,93 @@
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
-import { Screen } from '../components/layout/Screen'
-import {
-  colors,
-  radius,
-  spacing,
-} from '../theme'
+import { Screen } from "../components/layout/Screen";
+import type { RootStackParamList } from "../navigation/types";
+import { colors, radius, spacing } from "../theme";
 
 const sections = [
   {
-    symbol: '♥',
-    title: 'Liked songs',
-    subtitle: 'Music you saved',
+    symbol: "♥",
+    title: "Liked songs",
+    subtitle: "Music you saved",
+    route: "LikedSongs" as const,
   },
   {
-    symbol: '≡',
-    title: 'Playlists',
-    subtitle: 'Your collections',
+    symbol: "≡",
+    title: "Playlists",
+    subtitle: "Your collections",
+    route: "Playlists" as const,
   },
   {
-    symbol: '↺',
-    title: 'Recently played',
-    subtitle: 'Continue listening',
+    symbol: "↺",
+    title: "Recently played",
+    subtitle: "Continue listening",
+    route: "RecentlyPlayed" as const,
   },
   {
-    symbol: '◉',
-    title: 'Podcast history',
-    subtitle: 'Episodes you played',
+    symbol: "◉",
+    title: "Podcast history",
+    subtitle: "Episodes and listening progress",
+    route: "PodcastHistory" as const,
   },
-]
+];
 
 export function LibraryScreen() {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+
   return (
     <Screen>
-      <Text style={styles.eyebrow}>
-        YOUR MUSIC
-      </Text>
+      <Text style={styles.eyebrow}>YOUR MUSIC</Text>
 
-      <Text style={styles.title}>
-        Library
-      </Text>
+      <Text style={styles.title}>Library</Text>
 
       <Text style={styles.subtitle}>
-        Everything you save,
-        follow and listen to.
+        Everything you save, follow and listen to.
       </Text>
 
       <View style={styles.list}>
         {sections.map((item) => (
           <Pressable
             key={item.title}
+            accessibilityRole="button"
+            accessibilityLabel={item.title}
+            disabled={!item.route}
+            onPress={() => {
+              if (item.route) {
+                navigation.navigate(item.route);
+              }
+            }}
             style={({ pressed }) => [
               styles.row,
-              pressed &&
-                styles.pressed,
+              !item.route && styles.disabled,
+              pressed && styles.pressed,
             ]}
           >
             <View style={styles.iconBox}>
-              <Text style={styles.icon}>
-                {item.symbol}
-              </Text>
+              <Text style={styles.icon}>{item.symbol}</Text>
             </View>
 
             <View style={styles.copy}>
-              <Text
-                style={styles.rowTitle}
-              >
-                {item.title}
-              </Text>
+              <Text style={styles.rowTitle}>{item.title}</Text>
 
-              <Text
-                style={
-                  styles.rowSubtitle
-                }
-              >
-                {item.subtitle}
-              </Text>
+              <Text style={styles.rowSubtitle}>{item.subtitle}</Text>
             </View>
 
-            <Text style={styles.arrow}>
-              ›
-            </Text>
+            <Text style={styles.arrow}>›</Text>
           </Pressable>
         ))}
       </View>
     </Screen>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
   eyebrow: {
     color: colors.primaryOrange,
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 1.4,
   },
 
@@ -105,7 +95,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     color: colors.textPrimary,
     fontSize: 30,
-    fontWeight: '900',
+    fontWeight: "900",
     letterSpacing: -0.8,
   },
 
@@ -122,31 +112,29 @@ const styles = StyleSheet.create({
 
   row: {
     minHeight: 74,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.md,
     padding: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
-    backgroundColor:
-      colors.surface,
+    backgroundColor: colors.surface,
   },
 
   iconBox: {
     width: 44,
     height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderRadius: radius.md,
-    backgroundColor:
-      'rgba(255,94,58,0.10)',
+    backgroundColor: "rgba(255,94,58,0.10)",
   },
 
   icon: {
     color: colors.primaryOrange,
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   copy: {
@@ -156,7 +144,7 @@ const styles = StyleSheet.create({
   rowTitle: {
     color: colors.textPrimary,
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   rowSubtitle: {
@@ -173,4 +161,8 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.72,
   },
-})
+
+  disabled: {
+    opacity: 0.5,
+  },
+});

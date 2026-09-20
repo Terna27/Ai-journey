@@ -1,83 +1,61 @@
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
-import {
-  colors,
-  radius,
-  spacing,
-} from '../../theme'
+import { colors, radius, spacing } from "../../theme";
 
 type LoadingStateProps = {
-  title?: string
-  message?: string
-  compact?: boolean
-}
+  title?: string;
+  message?: string;
+  compact?: boolean;
+};
 
 export function LoadingState({
-  title = 'Loading',
+  title = "Loading",
   message,
   compact = false,
 }: LoadingStateProps) {
   return (
     <View
       accessibilityRole="progressbar"
-      style={[
-        styles.container,
-        compact && styles.compact,
-      ]}
+      style={[styles.container, compact && styles.compact]}
     >
-      <ActivityIndicator
-        size="small"
-        color={colors.primaryOrange}
-      />
+      <ActivityIndicator size="small" color={colors.primaryOrange} />
 
       <View style={styles.copy}>
-        <Text style={styles.title}>
-          {title}
-        </Text>
+        <Text style={styles.title}>{title}</Text>
 
-        {message ? (
-          <Text style={styles.message}>
-            {message}
-          </Text>
-        ) : null}
+        {message ? <Text style={styles.message}>{message}</Text> : null}
       </View>
     </View>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
   container: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     paddingVertical: spacing.xxxl,
     paddingHorizontal: spacing.xl,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.lg,
-    backgroundColor:
-      colors.surface,
+    backgroundColor: colors.surface,
   },
 
   compact: {
-    flexDirection: 'row',
+    flexDirection: "row",
     paddingVertical: spacing.lg,
   },
 
   copy: {
-    alignItems: 'center',
+    alignItems: "center",
     marginTop: spacing.md,
   },
 
   title: {
     color: colors.textPrimary,
     fontSize: 14,
-    fontWeight: '800',
-    textAlign: 'center',
+    fontWeight: "800",
+    textAlign: "center",
   },
 
   message: {
@@ -86,6 +64,6 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 10,
     lineHeight: 15,
-    textAlign: 'center',
+    textAlign: "center",
   },
-})
+});

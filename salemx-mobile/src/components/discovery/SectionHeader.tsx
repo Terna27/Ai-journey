@@ -1,21 +1,13 @@
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import {
-  colors,
-  spacing,
-} from '../../theme'
+import { colors, spacing } from "../../theme";
 
 type SectionHeaderProps = {
-  title: string
-  subtitle?: string
-  actionLabel?: string
-  onActionPress?: () => void
-}
+  title: string;
+  subtitle?: string;
+  actionLabel?: string;
+  onActionPress?: () => void;
+};
 
 export function SectionHeader({
   title,
@@ -26,15 +18,9 @@ export function SectionHeader({
   return (
     <View style={styles.header}>
       <View style={styles.copy}>
-        <Text style={styles.title}>
-          {title}
-        </Text>
+        <Text style={styles.title}>{title}</Text>
 
-        {subtitle ? (
-          <Text style={styles.subtitle}>
-            {subtitle}
-          </Text>
-        ) : null}
+        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
 
       {actionLabel && onActionPress ? (
@@ -42,24 +28,20 @@ export function SectionHeader({
           accessibilityRole="button"
           onPress={onActionPress}
           hitSlop={8}
-          style={({ pressed }) => [
-            pressed && styles.pressed,
-          ]}
+          style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <Text style={styles.action}>
-            {actionLabel}
-          </Text>
+          <Text style={styles.action}>{actionLabel}</Text>
         </Pressable>
       ) : null}
     </View>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
   header: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
     gap: spacing.md,
     marginTop: spacing.xxxl,
     marginBottom: spacing.md,
@@ -72,7 +54,7 @@ const styles = StyleSheet.create({
   title: {
     color: colors.textPrimary,
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: -0.3,
   },
 
@@ -85,10 +67,10 @@ const styles = StyleSheet.create({
   action: {
     color: colors.primaryOrange,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 
   pressed: {
     opacity: 0.65,
   },
-})
+});

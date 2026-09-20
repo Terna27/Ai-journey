@@ -1,4 +1,4 @@
 export type PlatformSettings = {
-  platform_name: string
-  logo_url: string | null
-}
+  platform_name: string;
+  logo_url: string | null;
+};

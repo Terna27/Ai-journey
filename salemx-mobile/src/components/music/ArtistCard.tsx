@@ -1,53 +1,27 @@
-import {
-  Image,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
-import type {
-  SearchArtist,
-} from '../../types/artist'
+import type { SearchArtist } from "../../types/artist";
 
-import {
-  colors,
-  radius,
-  spacing,
-} from '../../theme'
+import { colors, radius, spacing } from "../../theme";
 
 type ArtistCardProps = {
-  artist: SearchArtist
-  onPress?: () => void
-}
+  artist: SearchArtist;
+  onPress?: () => void;
+};
 
-export function ArtistCard({
-  artist,
-  onPress,
-}: ArtistCardProps) {
-  const initial =
-    artist.name
-      .trim()
-      .charAt(0)
-      .toUpperCase() || 'A'
+export function ArtistCard({ artist, onPress }: ArtistCardProps) {
+  const initial = artist.name.trim().charAt(0).toUpperCase() || "A";
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        `Open ${artist.name}`
-      }
+      accessibilityLabel={`Open ${artist.name}`}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.card,
-        pressed && styles.pressed,
-      ]}
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
       {artist.profile_image_url ? (
         <Image
-          accessibilityLabel={
-            `${artist.name} profile`
-          }
+          accessibilityLabel={`${artist.name} profile`}
           source={{
             uri: artist.profile_image_url,
           }}
@@ -55,51 +29,36 @@ export function ArtistCard({
           style={styles.image}
         />
       ) : (
-        <View
-          style={[
-            styles.image,
-            styles.fallback,
-          ]}
-        >
-          <Text
-            style={styles.fallbackText}
-          >
-            {initial}
-          </Text>
+        <View style={[styles.image, styles.fallback]}>
+          <Text style={styles.fallbackText}>{initial}</Text>
         </View>
       )}
 
-      <Text
-        numberOfLines={1}
-        style={styles.name}
-      >
+      <Text numberOfLines={1} style={styles.name}>
         {artist.name}
       </Text>
 
-      <Text style={styles.label}>
-        Artist
-      </Text>
+      <Text style={styles.label}>Artist</Text>
     </Pressable>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
   card: {
     width: 112,
-    alignItems: 'center',
+    alignItems: "center",
   },
 
   image: {
     width: 104,
     height: 104,
     borderRadius: radius.pill,
-    backgroundColor:
-      colors.surfaceElevated,
+    backgroundColor: colors.surfaceElevated,
   },
 
   fallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
@@ -107,16 +66,16 @@ const styles = StyleSheet.create({
   fallbackText: {
     color: colors.primaryOrange,
     fontSize: 28,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   name: {
-    width: '100%',
+    width: "100%",
     marginTop: spacing.sm,
     color: colors.textPrimary,
     fontSize: 11,
-    fontWeight: '800',
-    textAlign: 'center',
+    fontWeight: "800",
+    textAlign: "center",
   },
 
   label: {
@@ -128,4 +87,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.72,
   },
-})
+});

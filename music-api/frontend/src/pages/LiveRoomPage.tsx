@@ -247,7 +247,7 @@ function LiveRoomPage() {
       unsubscribeStateRef
         .current?.()
 
-      roomRef.current?.disconnect()
+      void roomRef.current?.disconnect()
 
       roomRef.current = null
     },
@@ -267,6 +267,11 @@ function LiveRoomPage() {
       setJoinError('')
 
       try {
+        if (roomRef.current) {
+          await roomRef.current.disconnect()
+          roomRef.current = null
+        }
+
         // The identity and permissions come from the
         // backend token, never from this client. Anonymous
         // listeners are welcome; the token is only sent to
@@ -299,11 +304,7 @@ function LiveRoomPage() {
 
         // Listeners NEVER publish. The subscribe-only
         // token enforces this server-side too.
-        await room.connect(
-          accessToken.connect_url,
-          accessToken.token,
-          false,
-        )
+        await room.connect(accessToken, false)
 
         setHasJoined(true)
 
@@ -322,7 +323,7 @@ function LiveRoomPage() {
         unsubscribeStateRef.current =
           null
 
-        roomRef.current?.disconnect()
+        await roomRef.current?.disconnect()
 
         roomRef.current = null
 
@@ -348,14 +349,14 @@ function LiveRoomPage() {
   )
 
   const handleLeave = useCallback(
-    () => {
+    async () => {
       unsubscribeStateRef
         .current?.()
 
       unsubscribeStateRef.current =
         null
 
-      roomRef.current?.disconnect()
+      await roomRef.current?.disconnect()
 
       roomRef.current = null
 
@@ -523,7 +524,9 @@ function LiveRoomPage() {
                   <button
                     type="button"
                     onClick={
-                      handleLeave
+                      () => {
+                        void handleLeave()
+                      }
                     }
                   >
                     Leave live room

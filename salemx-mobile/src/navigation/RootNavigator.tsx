@@ -1,187 +1,168 @@
-import {
-  createBottomTabNavigator,
-} from '@react-navigation/bottom-tabs'
-import {
-  StyleSheet,
-  View,
-} from 'react-native'
+import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
 import {
   createNativeStackNavigator,
   type NativeStackNavigationProp,
-} from '@react-navigation/native-stack'
-import {
-  useNavigation,
-} from '@react-navigation/native'
+} from "@react-navigation/native-stack";
+import { useNavigation } from "@react-navigation/native";
 
-import { TabIcon } from '../components/layout/TabIcon'
-import { MiniPlayer } from '../components/playback/MiniPlayer'
-import { useAuth } from '../context/AuthContext'
-import { ArtistDetailsScreen } from '../screens/details/ArtistDetailsScreen'
-import { GenreBrowseScreen } from '../screens/details/GenreBrowseScreen'
-import { ReleaseDetailsScreen } from '../screens/details/ReleaseDetailsScreen'
-import { HomeScreen } from '../screens/HomeScreen'
-import { LibraryScreen } from '../screens/LibraryScreen'
-import { LoginGateScreen } from '../screens/auth/LoginGateScreen'
-import { NowPlayingScreen } from '../screens/playback/NowPlayingScreen'
-import { ProfileScreen } from '../screens/ProfileScreen'
-import { SearchScreen } from '../screens/SearchScreen'
-import { colors } from '../theme'
-import type {
-  RootStackParamList,
-  RootTabParamList,
-} from './types'
+import { TabIcon } from "../components/layout/TabIcon";
+import { MiniPlayer } from "../components/playback/MiniPlayer";
+import { useAuth } from "../context/AuthContext";
+import { ArtistDetailsScreen } from "../screens/details/ArtistDetailsScreen";
+import { GenreBrowseScreen } from "../screens/details/GenreBrowseScreen";
+import { MoodDetailsScreen } from "../screens/details/MoodDetailsScreen";
+import { MoodsScreen } from "../screens/details/MoodsScreen";
+import { ReleaseDetailsScreen } from "../screens/details/ReleaseDetailsScreen";
+import { HomeScreen } from "../screens/HomeScreen";
+import { LibraryScreen } from "../screens/LibraryScreen";
+import { LoginGateScreen } from "../screens/auth/LoginGateScreen";
+import { NowPlayingScreen } from "../screens/playback/NowPlayingScreen";
+import { ProfileScreen } from "../screens/ProfileScreen";
+import { PodcastsScreen } from "../screens/PodcastsScreen";
+import { SearchScreen } from "../screens/SearchScreen";
+import { LikedSongsScreen } from "../screens/library/LikedSongsScreen";
+import { PlaylistDetailsScreen } from "../screens/library/PlaylistDetailsScreen";
+import { PlaylistsScreen } from "../screens/library/PlaylistsScreen";
+import { RecentlyPlayedScreen } from "../screens/library/RecentlyPlayedScreen";
+import { PodcastHistoryScreen } from "../screens/library/PodcastHistoryScreen";
+import { PodcastDetailsScreen } from "../screens/details/PodcastDetailsScreen";
+import { LiveRoomScreen } from "../screens/details/LiveRoomScreen";
+import { GoLiveScreen } from "../screens/GoLiveScreen";
+import { MenuScreen, MenuSheet } from "../screens/MenuScreen";
+import { StartLiveScreen } from "../screens/StartLiveScreen";
+import { colors } from "../theme";
+import type { RootStackParamList, RootTabParamList } from "./types";
 
-const Tab =
-  createBottomTabNavigator<RootTabParamList>()
+const Tab = createBottomTabNavigator<RootTabParamList>();
 
-const Stack =
-  createNativeStackNavigator<RootStackParamList>()
+const Stack = createNativeStackNavigator<RootStackParamList>();
 
 function MainTabs() {
-  const {
-    status,
-  } = useAuth()
+  const { status } = useAuth();
+  const [menuVisible, setMenuVisible] = useState(false);
 
   const navigation =
-    useNavigation<
-      NativeStackNavigationProp<
-        RootStackParamList
-      >
-    >()
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   return (
     <View style={styles.tabsShell}>
       <Tab.Navigator
-      initialRouteName="Home"
-      screenOptions={{
-        headerShown: false,
+        initialRouteName="Home"
+        screenOptions={{
+          headerShown: false,
 
-        sceneStyle: {
-          backgroundColor:
-            colors.background,
-        },
+          sceneStyle: {
+            backgroundColor: colors.background,
+          },
 
-        tabBarHideOnKeyboard: true,
+          tabBarHideOnKeyboard: true,
 
-        tabBarActiveTintColor:
-          colors.primaryOrange,
+          tabBarActiveTintColor: colors.primaryOrange,
 
-        tabBarInactiveTintColor:
-          colors.textMuted,
+          tabBarInactiveTintColor: colors.textMuted,
 
-        tabBarStyle: {
-          height: 68,
-          paddingTop: 6,
-          paddingBottom: 7,
-          borderTopWidth: 1,
-          borderTopColor:
-            colors.border,
-          backgroundColor:
-            colors.surface,
-          elevation: 0,
-        },
+          tabBarStyle: {
+            height: 68,
+            paddingTop: 6,
+            paddingBottom: 7,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            backgroundColor: colors.surface,
+            elevation: 0,
+          },
 
-        tabBarLabelStyle: {
-          fontSize: 9,
-          fontWeight: '700',
-        },
-      }}
-    >
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{
-          tabBarIcon: ({
-            focused,
-          }) => (
-            <TabIcon
-              name="home"
-              focused={focused}
-            />
-          ),
-        }}
-      />
-
-      <Tab.Screen
-        name="Search"
-        component={SearchScreen}
-        options={{
-          tabBarIcon: ({
-            focused,
-          }) => (
-            <TabIcon
-              name="search"
-              focused={focused}
-            />
-          ),
-        }}
-      />
-
-      <Tab.Screen
-        name="Library"
-        component={LibraryScreen}
-        listeners={{
-          tabPress: event => {
-            if (
-              status !==
-              'authenticated'
-            ) {
-              event.preventDefault()
-
-              navigation.navigate(
-                'LoginGate',
-                {
-                  message:
-                    'Sign in to access your liked songs, playlists and listening history.',
-                },
-              )
-            }
+          tabBarLabelStyle: {
+            fontSize: 9,
+            fontWeight: "700",
           },
         }}
-        options={{
-          tabBarIcon: ({
-            focused,
-          }) => (
-            <TabIcon
-              name="library"
-              focused={focused}
-            />
-          ),
-        }}
-      />
+      >
+        <Tab.Screen
+          name="Home"
+          component={HomeScreen}
+          options={{
+            tabBarIcon: ({ focused }) => (
+              <TabIcon name="home" focused={focused} />
+            ),
+          }}
+        />
 
-      <Tab.Screen
-        name="Profile"
-        component={ProfileScreen}
-        options={{
-          title: 'Me',
+        <Tab.Screen
+          name="Search"
+          component={SearchScreen}
+          options={{
+            tabBarIcon: ({ focused }) => (
+              <TabIcon name="search" focused={focused} />
+            ),
+          }}
+        />
 
-          tabBarIcon: ({
-            focused,
-          }) => (
-            <TabIcon
-              name="profile"
-              focused={focused}
-            />
-          ),
-        }}
-      />
+        <Tab.Screen
+          name="GoLive"
+          component={GoLiveScreen}
+          options={{
+            title: "Go Live",
+            tabBarIcon: ({ focused }) => (
+              <TabIcon name="live" focused={focused} />
+            ),
+          }}
+        />
+
+        <Tab.Screen
+          name="Library"
+          component={LibraryScreen}
+          listeners={{
+            tabPress: (event) => {
+              if (status !== "authenticated") {
+                event.preventDefault();
+
+                navigation.navigate("LoginGate", {
+                  message:
+                    "Sign in to access your liked songs, playlists and listening history.",
+                });
+              }
+            },
+          }}
+          options={{
+            tabBarIcon: ({ focused }) => (
+              <TabIcon name="library" focused={focused} />
+            ),
+          }}
+        />
+
+        <Tab.Screen
+          name="Menu"
+          component={MenuScreen}
+          listeners={{
+            tabPress: (event) => {
+              event.preventDefault();
+              setMenuVisible(true);
+            },
+          }}
+          options={{
+            tabBarIcon: ({ focused }) => (
+              <TabIcon name="menu" focused={focused} />
+            ),
+          }}
+        />
       </Tab.Navigator>
 
-      <View
-        pointerEvents="box-none"
-        style={styles.miniPlayerLayer}
-      >
+      <MenuSheet
+        visible={menuVisible}
+        onClose={() => setMenuVisible(false)}
+      />
+
+      <View pointerEvents="box-none" style={styles.miniPlayerLayer}>
         <MiniPlayer
           onPress={() => {
-            navigation.navigate(
-              'NowPlaying',
-            )
+            navigation.navigate("NowPlaying");
           }}
         />
       </View>
     </View>
-  )
+  );
 }
 
 export function RootNavigator() {
@@ -189,15 +170,12 @@ export function RootNavigator() {
     <Stack.Navigator
       screenOptions={{
         headerStyle: {
-          backgroundColor:
-            colors.background,
+          backgroundColor: colors.background,
         },
-        headerTintColor:
-          colors.textPrimary,
+        headerTintColor: colors.textPrimary,
         headerShadowVisible: false,
         contentStyle: {
-          backgroundColor:
-            colors.background,
+          backgroundColor: colors.background,
         },
 
         /*
@@ -212,10 +190,9 @@ export function RootNavigator() {
          * outgoing Salem-X screen remains an opaque surface
          * while the previous screen is revealed underneath.
          */
-        animation: 'simple_push',
-        presentation: 'card',
-        navigationBarColor:
-          colors.background,
+        animation: "simple_push",
+        presentation: "card",
+        navigationBarColor: colors.background,
       }}
     >
       <Stack.Screen
@@ -230,7 +207,7 @@ export function RootNavigator() {
         name="LoginGate"
         component={LoginGateScreen}
         options={{
-          title: 'Sign in',
+          title: "Sign in",
         }}
       />
 
@@ -238,15 +215,75 @@ export function RootNavigator() {
         name="NowPlaying"
         component={NowPlayingScreen}
         options={{
-          title: 'Now Playing',
+          title: "Now Playing",
         }}
+      />
+
+      <Stack.Screen
+        name="LikedSongs"
+        component={LikedSongsScreen}
+        options={{ title: "Liked Songs" }}
+      />
+
+      <Stack.Screen
+        name="Playlists"
+        component={PlaylistsScreen}
+        options={{ title: "Playlists" }}
+      />
+
+      <Stack.Screen
+        name="PlaylistDetails"
+        component={PlaylistDetailsScreen}
+        options={{ title: "Playlist" }}
+      />
+
+      <Stack.Screen
+        name="RecentlyPlayed"
+        component={RecentlyPlayedScreen}
+        options={{ title: "Recently Played" }}
+      />
+
+      <Stack.Screen
+        name="PodcastHistory"
+        component={PodcastHistoryScreen}
+        options={{ title: "Podcast History" }}
+      />
+
+      <Stack.Screen
+        name="PodcastDetails"
+        component={PodcastDetailsScreen}
+        options={{ title: "Podcast" }}
+      />
+
+      <Stack.Screen
+        name="Podcasts"
+        component={PodcastsScreen}
+        options={{ title: "Podcasts" }}
+      />
+
+      <Stack.Screen
+        name="Profile"
+        component={ProfileScreen}
+        options={{ title: "Profile" }}
+      />
+
+      <Stack.Screen
+        name="LiveRoom"
+        component={LiveRoomScreen}
+        options={{ title: "Live Room" }}
+      />
+
+      <Stack.Screen
+        name="StartLive"
+        component={StartLiveScreen}
+        options={{ title: "Go Live" }}
       />
 
       <Stack.Screen
         name="ArtistDetails"
         component={ArtistDetailsScreen}
         options={{
-          title: 'Artist',
+          title: "Artist",
         }}
       />
 
@@ -254,7 +291,7 @@ export function RootNavigator() {
         name="ReleaseDetails"
         component={ReleaseDetailsScreen}
         options={{
-          title: 'Release',
+          title: "Release",
         }}
       />
 
@@ -265,23 +302,36 @@ export function RootNavigator() {
           title: route.params.genre,
         })}
       />
+
+      <Stack.Screen
+        name="Moods"
+        component={MoodsScreen}
+        options={{
+          title: "Moods",
+        }}
+      />
+
+      <Stack.Screen
+        name="MoodDetails"
+        component={MoodDetailsScreen}
+        options={({ route }) => ({
+          title: route.params.name,
+        })}
+      />
     </Stack.Navigator>
-  )
+  );
 }
 
+const styles = StyleSheet.create({
+  tabsShell: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
 
-const styles =
-  StyleSheet.create({
-    tabsShell: {
-      flex: 1,
-      backgroundColor:
-        colors.background,
-    },
-
-    miniPlayerLayer: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      bottom: 68,
-    },
-  })
+  miniPlayerLayer: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 68,
+  },
+});

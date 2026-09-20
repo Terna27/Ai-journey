@@ -8,6 +8,7 @@ import {
 import { usePlayer } from '../../context/PlayerContext'
 
 import {
+  APIError,
   cancelPodcastLive,
   endPodcastLive,
   getOwnedPodcastLive,
@@ -174,9 +175,20 @@ function PodcastLiveControlPanel({
           )
 
         setDetails(response)
-      } catch {
-        // No live session for this episode (yet).
-        setDetails(null)
+        setError('')
+      } catch (err) {
+        if (
+          err instanceof APIError &&
+          err.status === 404
+        ) {
+          setDetails(null)
+        } else {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load the live broadcast.',
+          )
+        }
       } finally {
         setLiveChecked(true)
       }
@@ -256,7 +268,7 @@ function PodcastLiveControlPanel({
       unsubscribeParticipantCountRef
         .current?.()
 
-      roomRef.current?.disconnect()
+      void roomRef.current?.disconnect()
 
       roomRef.current = null
     },
@@ -314,6 +326,11 @@ function PodcastLiveControlPanel({
       }
 
       try {
+        if (roomRef.current) {
+          await roomRef.current.disconnect()
+          roomRef.current = null
+        }
+
         // Host token: publish + subscribe, short-lived,
         // identity derived server-side.
         const accessToken =
@@ -343,11 +360,7 @@ function PodcastLiveControlPanel({
         // music/podcast replay.
         stopPlayback()
 
-        await room.connect(
-          accessToken.connect_url,
-          accessToken.token,
-          true,
-        )
+        await room.connect(accessToken, true)
 
         setMicEnabled(true)
       } catch (err) {
@@ -363,7 +376,7 @@ function PodcastLiveControlPanel({
         unsubscribeParticipantCountRef.current =
           null
 
-        roomRef.current?.disconnect()
+        await roomRef.current?.disconnect()
 
         roomRef.current = null
 
@@ -488,7 +501,7 @@ function PodcastLiveControlPanel({
 
   const handleEnd = useCallback(
     async () => {
-      roomRef.current?.disconnect()
+      await roomRef.current?.disconnect()
 
       roomRef.current = null
 

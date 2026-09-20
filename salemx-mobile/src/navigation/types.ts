@@ -1,39 +1,61 @@
 export type AuthStackParamList = {
-  Login: undefined
-  Register: undefined
+  Login: undefined;
+  Register: undefined;
   VerifyEmail: {
-    email: string
-  }
-  ForgotPassword: undefined
+    email: string;
+  };
+  ForgotPassword: undefined;
   ResetPassword: {
-    token: string
-  }
-}
+    token: string;
+  };
+};
 
 export type RootTabParamList = {
-  Home: undefined
+  Home: undefined;
   Search:
     | {
-        genre?: string
+        genre?: string;
       }
-    | undefined
-  Library: undefined
-  Profile: undefined
-}
+    | undefined;
+  GoLive: undefined;
+  Library: undefined;
+  Menu: undefined;
+};
 
 export type RootStackParamList = {
   LoginGate: {
-    message?: string
-  }
-  MainTabs: undefined
-  NowPlaying: undefined
+    message?: string;
+  };
+  MainTabs: undefined;
+  NowPlaying: undefined;
   ArtistDetails: {
-    artistID: number
-  }
+    artistID: number;
+  };
   ReleaseDetails: {
-    releaseID: number
-  }
+    releaseID: number;
+  };
   GenreBrowse: {
-    genre: string
-  }
-}
+    genre: string;
+  };
+  Moods: undefined;
+  MoodDetails: {
+    slug: string;
+    name: string;
+  };
+  LikedSongs: undefined;
+  Playlists: undefined;
+  PlaylistDetails: {
+    playlistID: number;
+  };
+  RecentlyPlayed: undefined;
+  PodcastDetails: {
+    slug: string;
+  };
+  PodcastHistory: undefined;
+  Podcasts: undefined;
+  Profile: undefined;
+  LiveRoom: {
+    sessionID: string;
+  };
+  StartLive: undefined;
+};

@@ -1,127 +1,85 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  useNavigation,
-} from '@react-navigation/native'
+import { useNavigation } from "@react-navigation/native";
 
-import type {
-  NativeStackNavigationProp,
-} from '@react-navigation/native-stack'
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import {
   ActivityIndicator,
   Image,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-} from 'react-native'
+} from "react-native";
 
-import {
-  getDiscovery,
-} from '../api/discovery'
+import { getDiscovery } from "../api/discovery";
 
-import {
-  getAPIErrorMessage,
-} from '../api/errorMessages'
+import { getAPIErrorMessage } from "../api/errorMessages";
 
-import {
-  searchCatalog,
-} from '../api/search'
+import { searchCatalog } from "../api/search";
 
-import {
-  Screen,
-} from '../components/layout/Screen'
+import { Screen } from "../components/layout/Screen";
 
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-} from '../components/states'
+import { MoodFeatureCard } from "../components/discovery/MoodFeatureCard";
 
-import {
-  colors,
-  radius,
-  spacing,
-} from '../theme'
+import { ReleaseCard } from "../components/music/ReleaseCard";
+
+import { TrackCard } from "../components/music/TrackCard";
+
+import { EmptyState, ErrorState, LoadingState } from "../components/states";
+
+import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
+
+import { colors, radius, spacing } from "../theme";
 
 import {
   addRecentSearch,
   clearRecentSearches,
   getRecentSearches,
   removeRecentSearch,
-} from '../storage/recentSearches'
+} from "../storage/recentSearches";
 
-import type {
-  RootStackParamList,
-} from '../navigation/types'
+import type { RootStackParamList } from "../navigation/types";
 
-import type {
-  SearchArtist,
-} from '../types/artist'
+import type { SearchArtist } from "../types/artist";
 
-import type {
-  DiscoveryGenre,
-} from '../types/discovery'
+import type { DiscoveryResult } from "../types/discovery";
 
-import type {
-  MusicTrack,
-} from '../types/music'
+import type { MusicTrack } from "../types/music";
 
-import type {
-  SearchRelease,
-} from '../types/release'
+import type { SearchRelease } from "../types/release";
 
-import type {
-  SearchResult,
-} from '../types/search'
+import type { SearchResult } from "../types/search";
 
-type SearchState =
-  | 'idle'
-  | 'searching'
-  | 'ready'
-  | 'error'
+type SearchState = "idle" | "searching" | "ready" | "error";
 
-const MIN_QUERY_LENGTH = 2
-const SEARCH_DEBOUNCE_MS = 350
+const MIN_QUERY_LENGTH = 2;
+const SEARCH_DEBOUNCE_MS = 350;
 
-function Artwork({
-  uri,
-  label,
-}: {
-  uri?: string | null
-  label: string
-}) {
-  const [
-    failed,
-    setFailed,
-  ] = useState(false)
+const emptyDiscovery: DiscoveryResult = {
+  trending_tracks: [],
+  new_tracks: [],
+  new_releases: [],
+  popular_artists: [],
+  genres: [],
+};
+
+function Artwork({ uri, label }: { uri?: string | null; label: string }) {
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setFailed(false)
-  }, [uri])
+    setFailed(false);
+  }, [uri]);
 
   if (!uri || failed) {
     return (
-      <View
-        style={[
-          styles.resultArtwork,
-          styles.artworkFallback,
-        ]}
-      >
-        <Text
-          style={styles.artworkFallbackText}
-        >
-          ♪
-        </Text>
+      <View style={[styles.resultArtwork, styles.artworkFallback]}>
+        <Text style={styles.artworkFallbackText}>♪</Text>
       </View>
-    )
+    );
   }
 
   return (
@@ -130,118 +88,88 @@ function Artwork({
       source={{ uri }}
       resizeMode="cover"
       onError={() => {
-        setFailed(true)
+        setFailed(true);
       }}
       style={styles.resultArtwork}
     />
-  )
+  );
 }
 
 function ResultSectionHeader({
   title,
   count,
 }: {
-  title: string
-  count: number
+  title: string;
+  count: number;
 }) {
   return (
     <View style={styles.resultSectionHeader}>
-      <Text style={styles.resultSectionTitle}>
-        {title}
-      </Text>
+      <Text style={styles.resultSectionTitle}>{title}</Text>
 
-      <Text style={styles.resultCount}>
-        {count}
-      </Text>
+      <Text style={styles.resultCount}>{count}</Text>
     </View>
-  )
+  );
 }
 
 function TrackResult({
   track,
+  onPress,
 }: {
-  track: MusicTrack
+  track: MusicTrack;
+  onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        `${track.song_title} by ${track.artist_name}`
-      }
-      style={({ pressed }) => [
-        styles.resultRow,
-        pressed && styles.pressed,
-      ]}
+      accessibilityLabel={`Play ${track.song_title} by ${track.artist_name}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.resultRow, pressed && styles.pressed]}
     >
-      <Artwork
-        uri={track.image_url}
-        label={`${track.song_title} artwork`}
-      />
+      <Artwork uri={track.image_url} label={`${track.song_title} artwork`} />
 
       <View style={styles.resultCopy}>
-        <Text
-          numberOfLines={1}
-          style={styles.resultTitle}
-        >
+        <Text numberOfLines={1} style={styles.resultTitle}>
           {track.song_title}
         </Text>
 
-        <Text
-          numberOfLines={1}
-          style={styles.resultSubtitle}
-        >
+        <Text numberOfLines={1} style={styles.resultSubtitle}>
           {track.artist_name}
         </Text>
 
         {track.genre ? (
-          <Text
-            numberOfLines={1}
-            style={styles.resultMeta}
-          >
+          <Text numberOfLines={1} style={styles.resultMeta}>
             {track.genre}
           </Text>
         ) : null}
       </View>
 
-      <Text style={styles.resultChevron}>
-        ›
-      </Text>
+      <Text style={styles.resultChevron}>›</Text>
     </Pressable>
-  )
+  );
 }
 
 function ArtistResult({
   artist,
   onPress,
 }: {
-  artist: SearchArtist
-  onPress: () => void
+  artist: SearchArtist;
+  onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        `Open ${artist.name}`
-      }
+      accessibilityLabel={`Open ${artist.name}`}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.resultRow,
-        pressed && styles.pressed,
-      ]}
+      style={({ pressed }) => [styles.resultRow, pressed && styles.pressed]}
     >
       {artist.profile_image_url ? (
         <Image
-          accessibilityLabel={
-            `${artist.name} profile`
-          }
+          accessibilityLabel={`${artist.name} profile`}
           source={{
             uri: artist.profile_image_url,
           }}
           resizeMode="cover"
-          style={[
-            styles.resultArtwork,
-            styles.artistArtwork,
-          ]}
+          style={[styles.resultArtwork, styles.artistArtwork]}
         />
       ) : (
         <View
@@ -251,432 +179,255 @@ function ArtistResult({
             styles.artistFallback,
           ]}
         >
-          <Text
-            style={styles.artistFallbackText}
-          >
-            {artist.name
-              .trim()
-              .charAt(0)
-              .toUpperCase() || 'A'}
+          <Text style={styles.artistFallbackText}>
+            {artist.name.trim().charAt(0).toUpperCase() || "A"}
           </Text>
         </View>
       )}
 
       <View style={styles.resultCopy}>
-        <Text
-          numberOfLines={1}
-          style={styles.resultTitle}
-        >
+        <Text numberOfLines={1} style={styles.resultTitle}>
           {artist.name}
         </Text>
 
-        <Text style={styles.resultSubtitle}>
-          Artist
-        </Text>
+        <Text style={styles.resultSubtitle}>Artist</Text>
       </View>
 
-      <Text style={styles.resultChevron}>
-        ›
-      </Text>
+      <Text style={styles.resultChevron}>›</Text>
     </Pressable>
-  )
+  );
 }
 
 function ReleaseResult({
   release,
   onPress,
 }: {
-  release: SearchRelease
-  onPress: () => void
+  release: SearchRelease;
+  onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        `${release.title} by ${release.artist_name}`
-      }
+      accessibilityLabel={`${release.title} by ${release.artist_name}`}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.resultRow,
-        pressed && styles.pressed,
-      ]}
+      style={({ pressed }) => [styles.resultRow, pressed && styles.pressed]}
     >
-      <Artwork
-        uri={release.cover_image_url}
-        label={`${release.title} cover`}
-      />
+      <Artwork uri={release.cover_image_url} label={`${release.title} cover`} />
 
       <View style={styles.resultCopy}>
-        <Text
-          numberOfLines={1}
-          style={styles.resultTitle}
-        >
+        <Text numberOfLines={1} style={styles.resultTitle}>
           {release.title}
         </Text>
 
-        <Text
-          numberOfLines={1}
-          style={styles.resultSubtitle}
-        >
+        <Text numberOfLines={1} style={styles.resultSubtitle}>
           {release.artist_name}
         </Text>
 
-        <Text style={styles.resultMeta}>
-          {release.release_type}
-        </Text>
+        <Text style={styles.resultMeta}>{release.release_type}</Text>
       </View>
 
-      <Text style={styles.resultChevron}>
-        ›
-      </Text>
+      <Text style={styles.resultChevron}>›</Text>
     </Pressable>
-  )
+  );
 }
 
 export function SearchScreen() {
   const navigation =
-    useNavigation<
-      NativeStackNavigationProp<
-        RootStackParamList
-      >
-    >()
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
-  const [
-    query,
-    setQuery,
-  ] = useState('')
+  const playTrackQueue = usePlayTrackQueue();
 
-  const [
-    selectedGenre,
-    setSelectedGenre,
-  ] = useState<string | null>(
-    null,
-  )
+  const [query, setQuery] = useState("");
 
-  const [
-    genres,
-    setGenres,
-  ] = useState<DiscoveryGenre[]>(
-    [],
-  )
+  const [discovery, setDiscovery] = useState<DiscoveryResult>(emptyDiscovery);
 
-  const [
-    searchState,
-    setSearchState,
-  ] = useState<SearchState>(
-    'idle',
-  )
+  const [searchState, setSearchState] = useState<SearchState>("idle");
 
-  const [
-    result,
-    setResult,
-  ] = useState<SearchResult | null>(
-    null,
-  )
+  const [result, setResult] = useState<SearchResult | null>(null);
 
-  const [
-    errorMessage,
-    setErrorMessage,
-  ] = useState('')
+  const [errorMessage, setErrorMessage] = useState("");
 
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
-  const [
-    recentSearches,
-    setRecentSearches,
-  ] = useState<string[]>([])
+  const requestSequence = useRef(0);
 
-  const requestSequence =
-    useRef(0)
+  const searchAbortController = useRef<AbortController | null>(null);
 
+  const loadDiscovery = useCallback(async () => {
+    try {
+      setDiscovery(await getDiscovery());
+    } catch {
+      // Discovery is supplementary.
+      // Search itself remains available
+      // if discovery cannot be loaded.
+    }
+  }, []);
 
-  const searchAbortController =
-    useRef<AbortController | null>(
-      null,
-    )
+  useEffect(() => {
+    void loadDiscovery();
+  }, [loadDiscovery]);
 
-  const loadGenres =
-    useCallback(async () => {
-      try {
-        const discovery =
-          await getDiscovery()
+  useEffect(() => {
+    let active = true;
 
-        setGenres(
-          discovery.genres,
-        )
-      } catch {
-        // Genre browsing is supplementary.
-        // Search itself remains available
-        // if discovery cannot be loaded.
+    void getRecentSearches().then((searches) => {
+      if (active) {
+        setRecentSearches(searches);
       }
-    }, [])
-
-  useEffect(() => {
-    void loadGenres()
-  }, [loadGenres])
-
-
-  useEffect(() => {
-    let active = true
-
-    void getRecentSearches().then(
-      (searches) => {
-        if (active) {
-          setRecentSearches(searches)
-        }
-      },
-    )
+    });
 
     return () => {
-      active = false
-    }
-  }, [])
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
-      searchAbortController.current?.abort()
-      searchAbortController.current = null
-      requestSequence.current += 1
-    }
-  }, [])
+      searchAbortController.current?.abort();
+      searchAbortController.current = null;
+      requestSequence.current += 1;
+    };
+  }, []);
 
-  const performSearch =
-    useCallback(
-      async (
-        searchQuery: string,
-        genre: string | null,
-      ) => {
-        const trimmedQuery =
-          searchQuery.trim()
+  const performSearch = useCallback(async (searchQuery: string) => {
+    const trimmedQuery = searchQuery.trim();
 
-        if (
-          trimmedQuery.length <
-          MIN_QUERY_LENGTH
-        ) {
-          searchAbortController.current?.abort()
-          searchAbortController.current = null
-          requestSequence.current += 1
-          setSearchState('idle')
-          setResult(null)
-          setErrorMessage('')
-          return
-        }
-
-        searchAbortController.current?.abort()
-
-        const controller =
-          new AbortController()
-
-        searchAbortController.current =
-          controller
-
-        const requestID =
-          ++requestSequence.current
-
-        setSearchState(
-          'searching',
-        )
-
-        setErrorMessage('')
-
-        try {
-          const response =
-            await searchCatalog({
-              q: trimmedQuery,
-              type: 'all',
-              sort: 'relevance',
-              genre:
-                genre ?? undefined,
-              page: 1,
-              limit: 20,
-            },
-            controller.signal,
-          )
-
-          if (
-            requestID !==
-            requestSequence.current
-          ) {
-            return
-          }
-
-          setResult(response)
-          setSearchState('ready')
-
-          const hasSearchResults =
-            response.tracks.length > 0 ||
-            response.artists.length > 0 ||
-            response.releases.length > 0
-
-          if (hasSearchResults) {
-            void addRecentSearch(
-              trimmedQuery,
-            ).then(
-              setRecentSearches,
-            )
-          }
-        } catch (error) {
-          if (
-            controller.signal.aborted ||
-            (
-              error instanceof Error &&
-              error.name === 'AbortError'
-            ) ||
-            requestID !==
-              requestSequence.current
-          ) {
-            return
-          }
-
-          setSearchState('error')
-
-          setErrorMessage(
-            getAPIErrorMessage(
-              error,
-              {
-                network:
-                  'Cannot reach the music service. Check your connection and try again.',
-                fallback:
-                  'Search failed.',
-              },
-            ),
-          )
-        } finally {
-          if (
-            searchAbortController.current ===
-            controller
-          ) {
-            searchAbortController.current =
-              null
-          }
-        }
-      },
-      [],
-    )
-
-  useEffect(() => {
-    const trimmedQuery =
-      query.trim()
-
-    if (
-      trimmedQuery.length <
-      MIN_QUERY_LENGTH
-    ) {
-      searchAbortController.current?.abort()
-      searchAbortController.current = null
-      requestSequence.current += 1
-      setSearchState('idle')
-      setResult(null)
-      setErrorMessage('')
-      return
+    if (trimmedQuery.length < MIN_QUERY_LENGTH) {
+      searchAbortController.current?.abort();
+      searchAbortController.current = null;
+      requestSequence.current += 1;
+      setSearchState("idle");
+      setResult(null);
+      setErrorMessage("");
+      return;
     }
 
-    const timer = setTimeout(
-      () => {
-        void performSearch(
-          trimmedQuery,
-          selectedGenre,
-        )
-      },
-      SEARCH_DEBOUNCE_MS,
-    )
+    searchAbortController.current?.abort();
 
-    return () => {
-      clearTimeout(timer)
-    }
-  }, [
-    query,
-    selectedGenre,
-    performSearch,
-  ])
+    const controller = new AbortController();
 
-  const submitSearch =
-    useCallback(() => {
+    searchAbortController.current = controller;
+
+    const requestID = ++requestSequence.current;
+
+    setSearchState("searching");
+
+    setErrorMessage("");
+
+    try {
+      const response = await searchCatalog(
+        {
+          q: trimmedQuery,
+          type: "all",
+          sort: "relevance",
+          page: 1,
+          limit: 20,
+        },
+        controller.signal,
+      );
+
+      if (requestID !== requestSequence.current) {
+        return;
+      }
+
+      setResult(response);
+      setSearchState("ready");
+
+      const hasSearchResults =
+        response.tracks.length > 0 ||
+        response.artists.length > 0 ||
+        response.releases.length > 0;
+
+      if (hasSearchResults) {
+        void addRecentSearch(trimmedQuery).then(setRecentSearches);
+      }
+    } catch (error) {
       if (
-        query.trim().length <
-        MIN_QUERY_LENGTH
+        controller.signal.aborted ||
+        (error instanceof Error && error.name === "AbortError") ||
+        requestID !== requestSequence.current
       ) {
-        return
+        return;
       }
 
-      void performSearch(
-        query,
-        selectedGenre,
-      )
-    }, [
-      query,
-      selectedGenre,
-      performSearch,
-    ])
+      setSearchState("error");
 
-  const clearSearch =
-    useCallback(() => {
-      searchAbortController.current?.abort()
-      searchAbortController.current = null
-      requestSequence.current += 1
-      setQuery('')
-      setResult(null)
-      setSearchState('idle')
-      setErrorMessage('')
-    }, [])
+      setErrorMessage(
+        getAPIErrorMessage(error, {
+          network:
+            "Cannot reach the music service. Check your connection and try again.",
+          fallback: "Search failed.",
+        }),
+      );
+    } finally {
+      if (searchAbortController.current === controller) {
+        searchAbortController.current = null;
+      }
+    }
+  }, []);
 
-  const handleGenrePress =
-    useCallback(
-      (genre: string) => {
-        if (query.trim().length === 0) {
-          navigation.navigate(
-            'GenreBrowse',
-            {
-              genre,
-            },
-          )
+  useEffect(() => {
+    const trimmedQuery = query.trim();
 
-          return
-        }
+    if (trimmedQuery.length < MIN_QUERY_LENGTH) {
+      searchAbortController.current?.abort();
+      searchAbortController.current = null;
+      requestSequence.current += 1;
+      setSearchState("idle");
+      setResult(null);
+      setErrorMessage("");
+      return;
+    }
 
-        setSelectedGenre(
-          (current) =>
-            current === genre
-              ? null
-              : genre,
-        )
-      },
-      [
-        navigation,
-        query,
-      ],
-    )
+    const timer = setTimeout(() => {
+      void performSearch(trimmedQuery);
+    }, SEARCH_DEBOUNCE_MS);
 
-  const hasResults =
-    Boolean(
-      result &&
-        (
-          result.tracks.length > 0 ||
-          result.artists.length > 0 ||
-          result.releases.length > 0
-        ),
-    )
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [query, performSearch]);
 
-  const totalResults =
-    result
-      ? result.pagination.track_total +
-        result.pagination.artist_total +
-        result.pagination.release_total
-      : 0
+  const submitSearch = useCallback(() => {
+    if (query.trim().length < MIN_QUERY_LENGTH) {
+      return;
+    }
+
+    void performSearch(query);
+  }, [query, performSearch]);
+
+  const clearSearch = useCallback(() => {
+    searchAbortController.current?.abort();
+    searchAbortController.current = null;
+    requestSequence.current += 1;
+    setQuery("");
+    setResult(null);
+    setSearchState("idle");
+    setErrorMessage("");
+  }, []);
+
+  const hasResults = Boolean(
+    result &&
+    (result.tracks.length > 0 ||
+      result.artists.length > 0 ||
+      result.releases.length > 0),
+  );
+
+  const totalResults = result
+    ? result.pagination.track_total +
+      result.pagination.artist_total +
+      result.pagination.release_total
+    : 0;
 
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={styles.eyebrow}>
-          EXPLORE
-        </Text>
+        <Text style={styles.eyebrow}>EXPLORE</Text>
 
-        <Text style={styles.title}>
-          Search
-        </Text>
+        <Text style={styles.title}>Search</Text>
 
         <Text style={styles.subtitle}>
-          Find music, artists and
-          releases across the catalog.
+          Find music, artists and releases across the catalog.
         </Text>
       </View>
 
@@ -684,43 +435,27 @@ export function SearchScreen() {
         style={[
           styles.searchBox,
 
-          searchState ===
-            'searching' &&
-            styles.searchBoxActive,
+          searchState === "searching" && styles.searchBoxActive,
         ]}
       >
-        <Text style={styles.searchIcon}>
-          ⌕
-        </Text>
+        <Text style={styles.searchIcon}>⌕</Text>
 
         <TextInput
           accessibilityLabel="Search music catalog"
           value={query}
           onChangeText={setQuery}
-          onSubmitEditing={
-            submitSearch
-          }
+          onSubmitEditing={submitSearch}
           autoCapitalize="none"
           autoCorrect={false}
           placeholder="What do you want to hear?"
-          placeholderTextColor={
-            colors.textMuted
-          }
+          placeholderTextColor={colors.textMuted}
           style={styles.input}
-          selectionColor={
-            colors.primaryOrange
-          }
+          selectionColor={colors.primaryOrange}
           returnKeyType="search"
         />
 
-        {searchState ===
-        'searching' ? (
-          <ActivityIndicator
-            size="small"
-            color={
-              colors.primaryOrange
-            }
-          />
+        {searchState === "searching" ? (
+          <ActivityIndicator size="small" color={colors.primaryOrange} />
         ) : query.length > 0 ? (
           <Pressable
             accessibilityRole="button"
@@ -728,23 +463,18 @@ export function SearchScreen() {
             onPress={clearSearch}
             hitSlop={10}
           >
-            <Text style={styles.clearText}>
-              ×
-            </Text>
+            <Text style={styles.clearText}>×</Text>
           </Pressable>
         ) : null}
       </View>
 
       {query.trim().length === 1 ? (
         <Text style={styles.searchHint}>
-          Enter at least 2 characters
-          to search.
+          Enter at least 2 characters to search.
         </Text>
       ) : null}
 
-      {searchState ===
-        'searching' &&
-      !result ? (
+      {searchState === "searching" && !result ? (
         <View style={styles.stateSpacing}>
           <LoadingState
             title="Searching"
@@ -753,8 +483,7 @@ export function SearchScreen() {
         </View>
       ) : null}
 
-      {searchState ===
-      'error' ? (
+      {searchState === "error" ? (
         <View style={styles.stateSpacing}>
           <ErrorState
             title="Search unavailable"
@@ -764,79 +493,21 @@ export function SearchScreen() {
         </View>
       ) : null}
 
-      {searchState ===
-        'ready' &&
-      result ? (
+      {searchState === "ready" && result ? (
         <>
-          <View
-            style={
-              styles.resultsSummary
-            }
-          >
+          <View style={styles.resultsSummary}>
             <View>
-              <Text
-                style={
-                  styles.resultsLabel
-                }
-              >
-                RESULTS
-              </Text>
+              <Text style={styles.resultsLabel}>RESULTS</Text>
 
-              <Text
-                numberOfLines={1}
-                style={
-                  styles.resultsQuery
-                }
-              >
+              <Text numberOfLines={1} style={styles.resultsQuery}>
                 “{result.query}”
               </Text>
             </View>
 
-            <View
-              style={
-                styles.totalBadge
-              }
-            >
-              <Text
-                style={
-                  styles.totalBadgeText
-                }
-              >
-                {totalResults}
-              </Text>
+            <View style={styles.totalBadge}>
+              <Text style={styles.totalBadgeText}>{totalResults}</Text>
             </View>
           </View>
-
-          {selectedGenre ? (
-            <View
-              style={
-                styles.activeFilter
-              }
-            >
-              <Text
-                style={
-                  styles.activeFilterText
-                }
-              >
-                Genre: {selectedGenre}
-              </Text>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setSelectedGenre(null)
-                }}
-              >
-                <Text
-                  style={
-                    styles.activeFilterRemove
-                  }
-                >
-                  ×
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
 
           {!hasResults ? (
             <View style={styles.stateSpacing}>
@@ -848,129 +519,83 @@ export function SearchScreen() {
             </View>
           ) : null}
 
-          {result.tracks.length >
-          0 ? (
-            <View
-              style={
-                styles.resultSection
-              }
-            >
+          {result.tracks.length > 0 ? (
+            <View style={styles.resultSection}>
               <ResultSectionHeader
                 title="Tracks"
-                count={
-                  result.pagination
-                    .track_total
-                }
+                count={result.pagination.track_total}
               />
 
-              {result.tracks.map(
-                (track) => (
-                  <TrackResult
-                    key={track.id}
-                    track={track}
-                  />
-                ),
-              )}
+              {result.tracks.map((track) => (
+                <TrackResult
+                  key={track.id}
+                  track={track}
+                  onPress={() => {
+                    playTrackQueue({
+                      track,
+                      queue: result.tracks,
+                      source: {
+                        type: "search",
+                        id: query.trim(),
+                        title: `Search: ${query.trim()}`,
+                      },
+                    });
+                  }}
+                />
+              ))}
 
-              {result.pagination
-                .track_has_more ? (
-                <Text
-                  style={
-                    styles.moreAvailable
-                  }
-                >
-                  More tracks available
-                </Text>
+              {result.pagination.track_has_more ? (
+                <Text style={styles.moreAvailable}>More tracks available</Text>
               ) : null}
             </View>
           ) : null}
 
-          {result.artists.length >
-          0 ? (
-            <View
-              style={
-                styles.resultSection
-              }
-            >
+          {result.artists.length > 0 ? (
+            <View style={styles.resultSection}>
               <ResultSectionHeader
                 title="Artists"
-                count={
-                  result.pagination
-                    .artist_total
-                }
+                count={result.pagination.artist_total}
               />
 
-              {result.artists.map(
-                (artist) => (
-                  <ArtistResult
-                    key={artist.id}
-                    artist={artist}
-                    onPress={() => {
-                      navigation.navigate(
-                        'ArtistDetails',
-                        {
-                          artistID:
-                            artist.id,
-                        },
-                      )
-                    }}
-                  />
-                ),
-              )}
+              {result.artists.map((artist) => (
+                <ArtistResult
+                  key={artist.id}
+                  artist={artist}
+                  onPress={() => {
+                    navigation.navigate("ArtistDetails", {
+                      artistID: artist.id,
+                    });
+                  }}
+                />
+              ))}
 
-              {result.pagination
-                .artist_has_more ? (
-                <Text
-                  style={
-                    styles.moreAvailable
-                  }
-                >
-                  More artists available
-                </Text>
+              {result.pagination.artist_has_more ? (
+                <Text style={styles.moreAvailable}>More artists available</Text>
               ) : null}
             </View>
           ) : null}
 
-          {result.releases.length >
-          0 ? (
-            <View
-              style={
-                styles.resultSection
-              }
-            >
+          {result.releases.length > 0 ? (
+            <View style={styles.resultSection}>
               <ResultSectionHeader
                 title="Releases"
-                count={
-                  result.pagination
-                    .release_total
-                }
+                count={result.pagination.release_total}
               />
 
-              {result.releases.map(
-                (release) => (
-                  <ReleaseResult
-                    key={release.id}
-                    release={release}
-                    onPress={() => {
-                      navigation.navigate(
-                        'ReleaseDetails',
-                        {
-                          releaseID:
-                            release.id,
-                        },
-                      )
-                    }}
-                  />
-                ),
-              )}
+              {result.releases.map((release) => (
+                <ReleaseResult
+                  key={release.id}
+                  release={release}
+                  onPress={() => {
+                    navigation.navigate("ReleaseDetails", {
+                      releaseID: release.id,
+                    });
+                  }}
+                />
+              ))}
 
-              {result.pagination
-                .release_has_more ? (
-                <Text
-                  style={
-                    styles.moreAvailable
-                  }
-                >
+              {result.pagination.release_has_more ? (
+                <Text style={styles.moreAvailable}>
                   More releases available
                 </Text>
               ) : null}
@@ -979,233 +604,143 @@ export function SearchScreen() {
         </>
       ) : null}
 
-      {genres.length > 0 ? (
-        <>
-          <View style={styles.genreHeader}>
-            <Text
-              style={styles.sectionTitle}
-            >
-              Browse genres
-            </Text>
+      {query.trim().length === 0 ? (
+        <View style={styles.discoverySections}>
+          {discovery.trending_tracks.length > 0 ? (
+            <View>
+              <Text style={styles.sectionTitle}>Trending now</Text>
 
-            {selectedGenre ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setSelectedGenre(null)
-                }}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.horizontalList}
               >
-                <Text
-                  style={styles.clearGenre}
-                >
-                  Clear
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          <View style={styles.genreGrid}>
-            {genres.map(
-              (genre) => {
-                const selected =
-                  selectedGenre ===
-                  genre.name
-
-                return (
-                  <Pressable
-                    key={genre.name}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      selected,
-                    }}
-                    accessibilityLabel={
-                      query.trim().length === 0
-                        ? `Browse ${genre.name}`
-                        : `Filter search by ${genre.name}`
-                    }
+                {discovery.trending_tracks.map((track) => (
+                  <TrackCard
+                    key={track.id}
+                    track={track}
                     onPress={() => {
-                      handleGenrePress(
-                        genre.name,
-                      )
+                      playTrackQueue({
+                        track,
+                        queue: discovery.trending_tracks,
+                        source: {
+                          type: "search",
+                          id: "trending",
+                          title: "Trending now",
+                        },
+                      });
                     }}
-                    style={({ pressed }) => [
-                      styles.genreCard,
-                      selected &&
-                        styles.genreSelected,
-                      pressed &&
-                        styles.pressed,
-                    ]}
-                  >
-                    <View
-                      style={
-                        styles.genreGlow
-                      }
-                    />
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
 
-                    <Text
-                      numberOfLines={1}
-                      style={
-                        styles.genreTitle
-                      }
-                    >
-                      {genre.name}
-                    </Text>
+          {discovery.new_releases.length > 0 ? (
+            <View>
+              <Text style={styles.sectionTitle}>New releases</Text>
 
-                    <Text
-                      style={
-                        styles.genreCount
-                      }
-                    >
-                      {genre.track_count ===
-                      1
-                        ? '1 track'
-                        : `${genre.track_count} tracks`}
-                    </Text>
-                  </Pressable>
-                )
-              },
-            )}
-          </View>
-        </>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.horizontalList}
+              >
+                {discovery.new_releases.map((release) => (
+                  <ReleaseCard
+                    key={release.id}
+                    release={release}
+                    onPress={() => {
+                      navigation.navigate("ReleaseDetails", {
+                        releaseID: release.id,
+                      });
+                    }}
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          <MoodFeatureCard
+            onPress={() => {
+              navigation.navigate("Moods");
+            }}
+          />
+        </View>
       ) : null}
 
-
-      {query.trim().length === 0 &&
-      recentSearches.length > 0 ? (
-        <View
-          style={styles.recentSearchSection}
-        >
-          <View
-            style={styles.recentSearchHeader}
-          >
-            <Text
-              style={styles.sectionTitle}
-            >
-              Recent searches
-            </Text>
+      {query.trim().length === 0 && recentSearches.length > 0 ? (
+        <View style={styles.recentSearchSection}>
+          <View style={styles.recentSearchHeader}>
+            <Text style={styles.sectionTitle}>Recent searches</Text>
 
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Clear recent searches"
               onPress={() => {
-                setRecentSearches([])
+                setRecentSearches([]);
 
-                void clearRecentSearches()
+                void clearRecentSearches();
               }}
             >
-              <Text
-                style={styles.clearGenre}
-              >
-                Clear all
-              </Text>
+              <Text style={styles.clearAction}>Clear all</Text>
             </Pressable>
           </View>
 
-          <View
-            style={styles.recentSearchList}
-          >
-            {recentSearches.map(
-              (recentQuery) => (
-                <View
-                  key={
-                    recentQuery
-                      .toLocaleLowerCase()
-                  }
-                  style={
-                    styles.recentSearchRow
-                  }
+          <View style={styles.recentSearchList}>
+            {recentSearches.map((recentQuery) => (
+              <View
+                key={recentQuery.toLocaleLowerCase()}
+                style={styles.recentSearchRow}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Search again for ${recentQuery}`}
+                  onPress={() => {
+                    setQuery(recentQuery);
+                  }}
+                  style={({ pressed }) => [
+                    styles.recentSearchMain,
+                    pressed && styles.pressed,
+                  ]}
                 >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      `Search again for ${recentQuery}`
-                    }
-                    onPress={() => {
-                      setQuery(recentQuery)
-                    }}
-                    style={({ pressed }) => [
-                      styles.recentSearchMain,
-                      pressed &&
-                        styles.pressed,
-                    ]}
-                  >
-                    <Text
-                      style={
-                        styles.recentSearchIcon
-                      }
-                    >
-                      ↻
-                    </Text>
+                  <Text style={styles.recentSearchIcon}>↻</Text>
 
-                    <Text
-                      numberOfLines={1}
-                      style={
-                        styles.recentSearchText
-                      }
-                    >
-                      {recentQuery}
-                    </Text>
-                  </Pressable>
+                  <Text numberOfLines={1} style={styles.recentSearchText}>
+                    {recentQuery}
+                  </Text>
+                </Pressable>
 
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      `Remove ${recentQuery} from recent searches`
-                    }
-                    hitSlop={8}
-                    onPress={() => {
-                      setRecentSearches(
-                        (current) =>
-                          current.filter(
-                            (item) =>
-                              item
-                                .toLocaleLowerCase() !==
-                              recentQuery
-                                .toLocaleLowerCase(),
-                          ),
-                      )
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${recentQuery} from recent searches`}
+                  hitSlop={8}
+                  onPress={() => {
+                    setRecentSearches((current) =>
+                      current.filter(
+                        (item) =>
+                          item.toLocaleLowerCase() !==
+                          recentQuery.toLocaleLowerCase(),
+                      ),
+                    );
 
-                      void removeRecentSearch(
-                        recentQuery,
-                      ).then(
-                        setRecentSearches,
-                      )
-                    }}
-                    style={({ pressed }) => [
-                      styles.recentSearchRemove,
-                      pressed &&
-                        styles.pressed,
-                    ]}
-                  >
-                    <Text
-                      style={
-                        styles.recentSearchRemoveText
-                      }
-                    >
-                      ×
-                    </Text>
-                  </Pressable>
-                </View>
-              ),
-            )}
+                    void removeRecentSearch(recentQuery).then(
+                      setRecentSearches,
+                    );
+                  }}
+                  style={({ pressed }) => [
+                    styles.recentSearchRemove,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.recentSearchRemoveText}>×</Text>
+                </Pressable>
+              </View>
+            ))}
           </View>
         </View>
       ) : null}
-
-      {searchState ===
-        'idle' &&
-      query.trim().length === 0 &&
-      recentSearches.length === 0 ? (
-        <View style={styles.stateSpacing}>
-          <EmptyState
-            title="Explore the catalog"
-            message="Search for a track, artist or release, or choose a genre above."
-            symbol="♪"
-          />
-        </View>
-      ) : null}
     </Screen>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
@@ -1216,7 +751,7 @@ const styles = StyleSheet.create({
   eyebrow: {
     color: colors.primaryOrange,
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 1.4,
   },
 
@@ -1224,7 +759,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     color: colors.textPrimary,
     fontSize: 30,
-    fontWeight: '900',
+    fontWeight: "900",
     letterSpacing: -0.8,
   },
 
@@ -1237,20 +772,18 @@ const styles = StyleSheet.create({
 
   searchBox: {
     minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     borderWidth: 1,
     borderColor: colors.borderStrong,
     borderRadius: radius.md,
-    backgroundColor:
-      colors.surface,
+    backgroundColor: colors.surface,
   },
 
   searchBoxActive: {
-    borderColor:
-      'rgba(255,94,58,0.42)',
+    borderColor: "rgba(255,94,58,0.42)",
   },
 
   searchIcon: {
@@ -1280,37 +813,45 @@ const styles = StyleSheet.create({
     marginTop: spacing.xxxl,
   },
 
+  discoverySections: {
+    gap: spacing.xxxl,
+    marginTop: spacing.xxxl,
+  },
+
+  horizontalList: {
+    gap: spacing.md,
+    paddingTop: spacing.md,
+    paddingRight: spacing.lg,
+  },
+
   recentSearchHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent:
-      'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginBottom: spacing.md,
   },
 
   recentSearchList: {
-    overflow: 'hidden',
+    overflow: "hidden",
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
-    backgroundColor:
-      colors.surface,
+    backgroundColor: colors.surface,
   },
 
   recentSearchRow: {
     minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     borderBottomWidth: 1,
-    borderBottomColor:
-      colors.border,
+    borderBottomColor: colors.border,
   },
 
   recentSearchMain: {
     minHeight: 50,
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.md,
     paddingLeft: spacing.md,
   },
@@ -1324,14 +865,14 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.textPrimary,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
   },
 
   recentSearchRemove: {
     minWidth: 48,
     minHeight: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   recentSearchRemoveText: {
@@ -1340,76 +881,16 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
 
-  genreHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent:
-      'space-between',
-    marginTop: spacing.xxxl,
-    marginBottom: spacing.md,
-  },
-
   sectionTitle: {
     color: colors.textPrimary,
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
-  clearGenre: {
+  clearAction: {
     color: colors.primaryOrange,
     fontSize: 10,
-    fontWeight: '800',
-  },
-
-  genreGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-  },
-
-  genreCard: {
-    position: 'relative',
-    overflow: 'hidden',
-    width: '48%',
-    minHeight: 96,
-    justifyContent: 'flex-end',
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    backgroundColor:
-      colors.surfaceSoft,
-  },
-
-  genreSelected: {
-    borderColor:
-      'rgba(255,94,58,0.62)',
-    backgroundColor:
-      'rgba(232,93,4,0.16)',
-  },
-
-  genreGlow: {
-    position: 'absolute',
-    top: -24,
-    right: -24,
-    width: 78,
-    height: 78,
-    borderRadius: radius.pill,
-    backgroundColor:
-      'rgba(255,94,58,0.12)',
-  },
-
-  genreTitle: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-    textTransform: 'capitalize',
-  },
-
-  genreCount: {
-    marginTop: 4,
-    color: colors.textMuted,
-    fontSize: 9,
+    fontWeight: "800",
   },
 
   stateSpacing: {
@@ -1417,22 +898,20 @@ const styles = StyleSheet.create({
   },
 
   resultsSummary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent:
-      'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: spacing.md,
     marginTop: spacing.xxxl,
     paddingBottom: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor:
-      colors.border,
+    borderBottomColor: colors.border,
   },
 
   resultsLabel: {
     color: colors.primaryOrange,
     fontSize: 9,
-    fontWeight: '900',
+    fontWeight: "900",
     letterSpacing: 1.2,
   },
 
@@ -1441,52 +920,23 @@ const styles = StyleSheet.create({
     marginTop: 3,
     color: colors.textPrimary,
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   totalBadge: {
     minWidth: 34,
     height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: spacing.sm,
     borderRadius: radius.pill,
-    backgroundColor:
-      colors.surfaceElevated,
+    backgroundColor: colors.surfaceElevated,
   },
 
   totalBadgeText: {
     color: colors.primaryOrange,
     fontSize: 11,
-    fontWeight: '900',
-  },
-
-  activeFilter: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderWidth: 1,
-    borderColor:
-      'rgba(255,94,58,0.32)',
-    borderRadius: radius.pill,
-    backgroundColor:
-      'rgba(255,94,58,0.09)',
-  },
-
-  activeFilterText: {
-    color: colors.primaryOrange,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-
-  activeFilterRemove: {
-    color: colors.textSecondary,
-    fontSize: 16,
-    lineHeight: 17,
+    fontWeight: "900",
   },
 
   resultSection: {
@@ -1494,47 +944,44 @@ const styles = StyleSheet.create({
   },
 
   resultSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent:
-      'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginBottom: spacing.sm,
   },
 
   resultSectionTitle: {
     color: colors.textPrimary,
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   resultCount: {
     color: colors.textMuted,
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 
   resultRow: {
     minHeight: 76,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.md,
     paddingVertical: spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor:
-      colors.border,
+    borderBottomColor: colors.border,
   },
 
   resultArtwork: {
     width: 58,
     height: 58,
     borderRadius: radius.sm,
-    backgroundColor:
-      colors.surfaceElevated,
+    backgroundColor: colors.surfaceElevated,
   },
 
   artworkFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -1542,7 +989,7 @@ const styles = StyleSheet.create({
   artworkFallbackText: {
     color: colors.primaryOrange,
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   artistArtwork: {
@@ -1550,17 +997,16 @@ const styles = StyleSheet.create({
   },
 
   artistFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
-    borderColor:
-      colors.borderStrong,
+    borderColor: colors.borderStrong,
   },
 
   artistFallbackText: {
     color: colors.primaryOrange,
     fontSize: 18,
-    fontWeight: '900',
+    fontWeight: "900",
   },
 
   resultCopy: {
@@ -1571,7 +1017,7 @@ const styles = StyleSheet.create({
   resultTitle: {
     color: colors.textPrimary,
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   resultSubtitle: {
@@ -1584,23 +1030,23 @@ const styles = StyleSheet.create({
     marginTop: 3,
     color: colors.textMuted,
     fontSize: 9,
-    textTransform: 'capitalize',
+    textTransform: "capitalize",
   },
 
   resultChevron: {
     color: colors.textMuted,
     fontSize: 24,
-    fontWeight: '300',
+    fontWeight: "300",
   },
 
   moreAvailable: {
     marginTop: spacing.sm,
     color: colors.textMuted,
     fontSize: 9,
-    textAlign: 'right',
+    textAlign: "right",
   },
 
   pressed: {
     opacity: 0.72,
   },
-})
+});

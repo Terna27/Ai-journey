@@ -1,27 +1,16 @@
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import type {
-  MusicTrack,
-} from '../../types/music'
-import {
-  colors,
-  radius,
-  spacing,
-} from '../../theme'
-import { Artwork } from './Artwork'
+import type { MusicTrack } from "../../types/music";
+import { colors, radius, spacing } from "../../theme";
+import { Artwork } from "./Artwork";
 
 type Props = {
-  track: MusicTrack
-  index?: number
-  showArtist?: boolean
-  onPress?: () => void
-  onMorePress?: () => void
-}
+  track: MusicTrack;
+  index?: number;
+  showArtist?: boolean;
+  onPress?: () => void;
+  onMorePress?: () => void;
+};
 
 export function CatalogTrackRow({
   track,
@@ -30,22 +19,13 @@ export function CatalogTrackRow({
   onPress,
   onMorePress,
 }: Props) {
-  const trackNumber =
-    track.track_number ?? index
+  const trackNumber = track.track_number ?? index;
 
   return (
     <View style={styles.container}>
       {trackNumber !== undefined ? (
-        <View
-          style={styles.trackNumber}
-        >
-          <Text
-            style={
-              styles.trackNumberText
-            }
-          >
-            {trackNumber}
-          </Text>
+        <View style={styles.trackNumber}>
+          <Text style={styles.trackNumberText}>{trackNumber}</Text>
         </View>
       ) : null}
 
@@ -60,42 +40,29 @@ export function CatalogTrackRow({
         onPress={onPress}
         style={({ pressed }) => [
           styles.main,
-          pressed &&
-            onPress &&
-            styles.pressed,
+          pressed && onPress && styles.pressed,
         ]}
       >
         <Artwork
           uri={track.image_url}
-          label={
-            `${track.song_title} artwork`
-          }
+          label={`${track.song_title} artwork`}
           size={52}
           radiusValue={radius.sm}
         />
 
         <View style={styles.copy}>
-          <Text
-            numberOfLines={1}
-            style={styles.title}
-          >
+          <Text numberOfLines={1} style={styles.title}>
             {track.song_title}
           </Text>
 
           {showArtist ? (
-            <Text
-              numberOfLines={1}
-              style={styles.artist}
-            >
+            <Text numberOfLines={1} style={styles.artist}>
               {track.artist_name}
             </Text>
           ) : null}
 
           {track.genre ? (
-            <Text
-              numberOfLines={1}
-              style={styles.meta}
-            >
+            <Text numberOfLines={1} style={styles.meta}>
               {track.genre}
             </Text>
           ) : null}
@@ -105,53 +72,47 @@ export function CatalogTrackRow({
       {onMorePress ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={
-            `More options for ${track.song_title}`
-          }
+          accessibilityLabel={`More options for ${track.song_title}`}
           hitSlop={8}
           onPress={onMorePress}
           style={({ pressed }) => [
             styles.moreButton,
-            pressed &&
-              styles.pressed,
+            pressed && styles.pressed,
           ]}
         >
-          <Text style={styles.moreText}>
-            •••
-          </Text>
+          <Text style={styles.moreText}>•••</Text>
         </Pressable>
       ) : null}
     </View>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
   container: {
     minHeight: 68,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     borderBottomWidth: 1,
-    borderBottomColor:
-      colors.border,
+    borderBottomColor: colors.border,
   },
 
   trackNumber: {
     width: 28,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
+    alignItems: "flex-start",
+    justifyContent: "center",
   },
 
   trackNumberText: {
     color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 
   main: {
     minHeight: 68,
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.md,
     paddingVertical: spacing.sm,
   },
@@ -164,7 +125,7 @@ const styles = StyleSheet.create({
   title: {
     color: colors.textPrimary,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 
   artist: {
@@ -182,18 +143,18 @@ const styles = StyleSheet.create({
   moreButton: {
     width: 42,
     minHeight: 52,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
+    alignItems: "flex-end",
+    justifyContent: "center",
   },
 
   moreText: {
     color: colors.textSecondary,
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 1,
   },
 
   pressed: {
     opacity: 0.62,
   },
-})
+});

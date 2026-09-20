@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -174,6 +175,37 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf(
 			"JWT_SECRET is not set",
 		)
+	}
+
+	liveKitValues := []string{
+		cfg.LiveKitURL,
+		cfg.LiveKitAPIKey,
+		cfg.LiveKitAPISecret,
+	}
+
+	liveKitConfigured := 0
+	for _, value := range liveKitValues {
+		if value != "" {
+			liveKitConfigured++
+		}
+	}
+
+	if liveKitConfigured != 0 && liveKitConfigured != len(liveKitValues) {
+		return nil, fmt.Errorf(
+			"LiveKit configuration is incomplete: LIVEKIT_URL, " +
+				"LIVEKIT_API_KEY, and LIVEKIT_API_SECRET must either all be set or all be unset",
+		)
+	}
+
+	if liveKitConfigured == len(liveKitValues) {
+		parsedLiveKitURL, err := url.Parse(cfg.LiveKitURL)
+		if err != nil ||
+			(parsedLiveKitURL.Scheme != "ws" && parsedLiveKitURL.Scheme != "wss") ||
+			parsedLiveKitURL.Host == "" {
+			return nil, fmt.Errorf(
+				"LIVEKIT_URL must be an absolute ws:// or wss:// URL",
+			)
+		}
 	}
 
 	privateStorageValues := []string{

@@ -1,26 +1,15 @@
-import {
-  useEffect,
-  useState,
-} from 'react'
+import { useEffect, useState } from "react";
 
-import {
-  Image,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+import { Image, StyleSheet, Text, View } from "react-native";
 
-import {
-  colors,
-  radius,
-} from '../../theme'
+import { colors, radius } from "../../theme";
 
 type ArtworkProps = {
-  uri?: string | null
-  label: string
-  size?: number
-  radiusValue?: number
-}
+  uri?: string | null;
+  label: string;
+  size?: number;
+  radiusValue?: number;
+};
 
 export function Artwork({
   uri,
@@ -28,33 +17,24 @@ export function Artwork({
   size = 150,
   radiusValue = radius.md,
 }: ArtworkProps) {
-  const [failed, setFailed] =
-    useState(false)
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setFailed(false)
-  }, [uri])
+    setFailed(false);
+  }, [uri]);
 
   const dimensions = {
     width: size,
     height: size,
     borderRadius: radiusValue,
-  }
+  };
 
   if (!uri || failed) {
     return (
-      <View
-        style={[
-          styles.artwork,
-          styles.fallback,
-          dimensions,
-        ]}
-      >
-        <Text style={styles.fallbackMark}>
-          ♪
-        </Text>
+      <View style={[styles.artwork, styles.fallback, dimensions]}>
+        <Text style={styles.fallbackMark}>♪</Text>
       </View>
-    )
+    );
   }
 
   return (
@@ -63,25 +43,21 @@ export function Artwork({
       source={{ uri }}
       resizeMode="cover"
       onError={() => {
-        setFailed(true)
+        setFailed(true);
       }}
-      style={[
-        styles.artwork,
-        dimensions,
-      ]}
+      style={[styles.artwork, dimensions]}
     />
-  )
+  );
 }
 
 const styles = StyleSheet.create({
   artwork: {
-    backgroundColor:
-      colors.surfaceElevated,
+    backgroundColor: colors.surfaceElevated,
   },
 
   fallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -89,6 +65,6 @@ const styles = StyleSheet.create({
   fallbackMark: {
     color: colors.primaryOrange,
     fontSize: 30,
-    fontWeight: '800',
+    fontWeight: "800",
   },
-})
+});

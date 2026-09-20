@@ -1,9 +1,5 @@
-import {
-  useState,
-} from 'react'
-import type {
-  NativeStackScreenProps,
-} from '@react-navigation/native-stack'
+import { useState } from "react";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -13,134 +9,85 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native'
+} from "react-native";
 
-import { APIError } from '../../api/errors'
-import { PlatformBrand } from '../../components/layout/PlatformBrand'
+import { APIError } from "../../api/errors";
+import { PlatformBrand } from "../../components/layout/PlatformBrand";
 import {
   EmailVerificationRequiredError,
   useAuth,
-} from '../../context/AuthContext'
-import type {
-  AuthStackParamList,
-} from '../../navigation/types'
-import {
-  colors,
-  radius,
-  spacing,
-} from '../../theme'
+} from "../../context/AuthContext";
+import type { AuthStackParamList } from "../../navigation/types";
+import { colors, radius, spacing } from "../../theme";
 
-type Props =
-  NativeStackScreenProps<
-    AuthStackParamList,
-    'Login'
-  >
+type Props = NativeStackScreenProps<AuthStackParamList, "Login">;
 
-export function LoginScreen({
-  navigation,
-}: Props) {
-  const { signIn } = useAuth()
+export function LoginScreen({ navigation }: Props) {
+  const { signIn } = useAuth();
 
-  const [email, setEmail] =
-    useState('')
+  const [email, setEmail] = useState("");
 
-  const [password, setPassword] =
-    useState('')
+  const [password, setPassword] = useState("");
 
-  const [
-    passwordVisible,
-    setPasswordVisible,
-  ] = useState(false)
+  const [passwordVisible, setPasswordVisible] = useState(false);
 
-  const [submitting, setSubmitting] =
-    useState(false)
+  const [submitting, setSubmitting] = useState(false);
 
-  const [error, setError] =
-    useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null);
 
   async function handleLogin() {
-    const normalizedEmail =
-      email.trim().toLowerCase()
+    const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail) {
-      setError(
-        'Enter your email address.',
-      )
-      return
+      setError("Enter your email address.");
+      return;
     }
 
     if (!password) {
-      setError(
-        'Enter your password.',
-      )
-      return
+      setError("Enter your password.");
+      return;
     }
 
-    setSubmitting(true)
-    setError(null)
+    setSubmitting(true);
+    setError(null);
 
     try {
       await signIn({
         email: normalizedEmail,
         password,
-      })
+      });
     } catch (caught) {
-      if (
-        caught instanceof
-          EmailVerificationRequiredError
-      ) {
-        navigation.navigate(
-          'VerifyEmail',
-          {
-            email: caught.email,
-          },
-        )
-        return
+      if (caught instanceof EmailVerificationRequiredError) {
+        navigation.navigate("VerifyEmail", {
+          email: caught.email,
+        });
+        return;
       }
 
       if (caught instanceof APIError) {
-        if (
-          caught.code ===
-          'INVALID_CREDENTIALS'
-        ) {
+        if (caught.code === "INVALID_CREDENTIALS") {
+          setError("The email or password is incorrect.");
+        } else if (caught.code === "ACCOUNT_SUSPENDED") {
+          setError("This account is currently suspended.");
+        } else if (caught.code === "NETWORK_ERROR") {
           setError(
-            'The email or password is incorrect.',
-          )
-        } else if (
-          caught.code ===
-          'ACCOUNT_SUSPENDED'
-        ) {
-          setError(
-            'This account is currently suspended.',
-          )
-        } else if (
-          caught.code ===
-          'NETWORK_ERROR'
-        ) {
-          setError(
-            'Unable to reach Salem-X. Check your connection and try again.',
-          )
+            "Unable to reach Salem-X. Check your connection and try again.",
+          );
         } else {
-          setError(caught.message)
+          setError(caught.message);
         }
       } else {
-        setError(
-          'Unable to sign in. Please try again.',
-        )
+        setError("Unable to sign in. Please try again.");
       }
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
   }
 
   return (
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={
-        Platform.OS === 'ios'
-          ? 'padding'
-          : undefined
-      }
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={styles.content}>
         <View style={styles.brand}>
@@ -148,28 +95,20 @@ export function LoginScreen({
         </View>
 
         <View style={styles.heading}>
-          <Text style={styles.title}>
-            Welcome back
-          </Text>
+          <Text style={styles.title}>Welcome back</Text>
 
-          <Text style={styles.subtitle}>
-            Sign in to continue listening.
-          </Text>
+          <Text style={styles.subtitle}>Sign in to continue listening.</Text>
         </View>
 
         <View style={styles.form}>
           <View>
-            <Text style={styles.label}>
-              Email
-            </Text>
+            <Text style={styles.label}>Email</Text>
 
             <TextInput
               value={email}
               onChangeText={setEmail}
               placeholder="you@example.com"
-              placeholderTextColor={
-                colors.textMuted
-              }
+              placeholderTextColor={colors.textMuted}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -182,23 +121,15 @@ export function LoginScreen({
           </View>
 
           <View>
-            <Text style={styles.label}>
-              Password
-            </Text>
+            <Text style={styles.label}>Password</Text>
 
-            <View
-              style={styles.passwordField}
-            >
+            <View style={styles.passwordField}>
               <TextInput
                 value={password}
                 onChangeText={setPassword}
                 placeholder="Password"
-                placeholderTextColor={
-                  colors.textMuted
-                }
-                secureTextEntry={
-                  !passwordVisible
-                }
+                placeholderTextColor={colors.textMuted}
+                secureTextEntry={!passwordVisible}
                 autoCapitalize="none"
                 autoCorrect={false}
                 autoComplete="current-password"
@@ -206,49 +137,31 @@ export function LoginScreen({
                 editable={!submitting}
                 returnKeyType="done"
                 onSubmitEditing={() => {
-                  void handleLogin()
+                  void handleLogin();
                 }}
-                style={
-                  styles.passwordInput
-                }
+                style={styles.passwordInput}
               />
 
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  passwordVisible
-                    ? 'Hide password'
-                    : 'Show password'
+                  passwordVisible ? "Hide password" : "Show password"
                 }
                 disabled={submitting}
-                onPress={() =>
-                  setPasswordVisible(
-                    value => !value,
-                  )
-                }
+                onPress={() => setPasswordVisible((value) => !value)}
                 hitSlop={8}
                 style={styles.showButton}
               >
-                <Text
-                  style={styles.showText}
-                >
-                  {passwordVisible
-                    ? 'Hide'
-                    : 'Show'}
+                <Text style={styles.showText}>
+                  {passwordVisible ? "Hide" : "Show"}
                 </Text>
               </Pressable>
             </View>
           </View>
 
           {error ? (
-            <View
-              style={styles.errorBox}
-            >
-              <Text
-                style={styles.errorText}
-              >
-                {error}
-              </Text>
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{error}</Text>
             </View>
           ) : null}
 
@@ -256,112 +169,72 @@ export function LoginScreen({
             accessibilityRole="button"
             disabled={submitting}
             onPress={() => {
-              void handleLogin()
+              void handleLogin();
             }}
             style={({ pressed }) => [
               styles.loginButton,
-              pressed &&
-                !submitting &&
-                styles.loginButtonPressed,
-              submitting &&
-                styles.loginButtonDisabled,
+              pressed && !submitting && styles.loginButtonPressed,
+              submitting && styles.loginButtonDisabled,
             ]}
           >
             {submitting ? (
-              <ActivityIndicator
-                color={
-                  colors.textPrimary
-                }
-              />
+              <ActivityIndicator color={colors.textPrimary} />
             ) : (
-              <Text
-                style={
-                  styles.loginButtonText
-                }
-              >
-                Sign in
-              </Text>
+              <Text style={styles.loginButtonText}>Sign in</Text>
             )}
           </Pressable>
 
-          <View
-            style={styles.futureActions}
-          >
+          <View style={styles.futureActions}>
             <Pressable
               accessibilityRole="button"
               disabled={submitting}
-              onPress={() =>
-                navigation.navigate(
-                  'ForgotPassword',
-                )
-              }
+              onPress={() => navigation.navigate("ForgotPassword")}
               hitSlop={8}
             >
-              <Text
-                style={
-                  styles.futureText
-                }
-              >
-                Forgot password?
-              </Text>
+              <Text style={styles.futureText}>Forgot password?</Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
               disabled={submitting}
-              onPress={() =>
-                navigation.navigate(
-                  'Register',
-                )
-              }
+              onPress={() => navigation.navigate("Register")}
               hitSlop={8}
             >
-              <Text
-                style={
-                  styles.futureLink
-                }
-              >
-                Create account
-              </Text>
+              <Text style={styles.futureLink}>Create account</Text>
             </Pressable>
           </View>
         </View>
       </View>
     </KeyboardAvoidingView>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor:
-      colors.background,
+    backgroundColor: colors.background,
   },
 
   content: {
     flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal:
-      spacing.xxl,
-    paddingVertical:
-      spacing.xxxl,
+    justifyContent: "center",
+    paddingHorizontal: spacing.xxl,
+    paddingVertical: spacing.xxxl,
   },
 
   brand: {
-    marginBottom:
-      spacing.xxxl,
+    marginBottom: spacing.xxxl,
   },
 
   heading: {
-    marginBottom:
-      spacing.xxl,
+    marginBottom: spacing.xxl,
   },
 
   title: {
     color: colors.textPrimary,
     fontSize: 32,
     lineHeight: 38,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   subtitle: {
@@ -379,66 +252,56 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
     color: colors.textSecondary,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 
   input: {
     minHeight: 54,
-    paddingHorizontal:
-      spacing.lg,
+    paddingHorizontal: spacing.lg,
     borderWidth: 1,
-    borderColor:
-      colors.borderStrong,
+    borderColor: colors.borderStrong,
     borderRadius: radius.md,
-    backgroundColor:
-      colors.surface,
+    backgroundColor: colors.surface,
     color: colors.textPrimary,
     fontSize: 16,
   },
 
   passwordField: {
     minHeight: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     borderWidth: 1,
-    borderColor:
-      colors.borderStrong,
+    borderColor: colors.borderStrong,
     borderRadius: radius.md,
-    backgroundColor:
-      colors.surface,
+    backgroundColor: colors.surface,
   },
 
   passwordInput: {
     flex: 1,
     minHeight: 52,
-    paddingHorizontal:
-      spacing.lg,
+    paddingHorizontal: spacing.lg,
     color: colors.textPrimary,
     fontSize: 16,
   },
 
   showButton: {
-    alignSelf: 'stretch',
-    justifyContent: 'center',
-    paddingHorizontal:
-      spacing.lg,
+    alignSelf: "stretch",
+    justifyContent: "center",
+    paddingHorizontal: spacing.lg,
   },
 
   showText: {
-    color:
-      colors.primaryOrange,
+    color: colors.primaryOrange,
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   errorBox: {
     padding: spacing.md,
     borderRadius: radius.md,
-    backgroundColor:
-      'rgba(240,68,56,0.10)',
+    backgroundColor: "rgba(240,68,56,0.10)",
     borderWidth: 1,
-    borderColor:
-      'rgba(240,68,56,0.25)',
+    borderColor: "rgba(240,68,56,0.25)",
   },
 
   errorText: {
@@ -449,11 +312,10 @@ const styles = StyleSheet.create({
 
   loginButton: {
     minHeight: 54,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderRadius: radius.md,
-    backgroundColor:
-      colors.primaryOrange,
+    backgroundColor: colors.primaryOrange,
   },
 
   loginButtonPressed: {
@@ -467,25 +329,24 @@ const styles = StyleSheet.create({
   loginButtonText: {
     color: colors.textPrimary,
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 
   futureActions: {
-    flexDirection: 'row',
-    justifyContent:
-      'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
 
   futureText: {
     color: colors.textMuted,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
   },
 
   futureLink: {
     color: colors.primaryOrange,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
-})
+});
