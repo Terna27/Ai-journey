@@ -1,0 +1,18 @@
+--- src/components/layout/TabIcon.tsx
++++ src/components/layout/TabIcon.tsx
+@@ -10,6 +10,7 @@ export type TabIconName =
+   | 'home'
+   | 'search'
+   | 'library'
++  | 'live'
+   | 'profile'
+ 
+ type Props = {
+@@ -24,6 +25,7 @@ const symbols: Record<
+   home: '⌂',
+   search: '⌕',
+   library: '▥',
++  live: '◉',
+   profile: '○',
+ }
+ 

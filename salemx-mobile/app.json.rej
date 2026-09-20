@@ -1,0 +1,43 @@
+--- app.json
++++ app.json
+@@ -30,11 +30,38 @@
+         {
+           "enableBackgroundPlayback": true,
+           "enableBackgroundRecording": false,
+-          "recordAudioAndroid": false
++          "recordAudioAndroid": true,
++          "microphonePermission": "Allow Salem-X to use your microphone when you host a live podcast."
+         }
+       ],
+       "expo-asset",
+-      "expo-video"
++      "expo-video",
++      [
++        "expo-image-picker",
++        {
++          "photosPermission": "Allow Salem-X to access your photos so you can choose podcast artwork.",
++          "cameraPermission": false,
++          "microphonePermission": false
++        }
++      ],
++      [
++        "@livekit/react-native-expo-plugin",
++        {
++          "android": {
++            "audioType": "communication"
++          },
++          "ios": {
++            "enableMultitaskingCameraAccess": false
++          }
++        }
++      ],
++      [
++        "@config-plugins/react-native-webrtc",
++        {
++          "cameraPermission": "Salem-X does not use the camera for live audio.",
++          "microphonePermission": "Allow Salem-X to use your microphone when you host a live podcast."
++        }
++      ]
+     ]
+   }
+ }

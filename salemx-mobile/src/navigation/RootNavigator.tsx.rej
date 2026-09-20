@@ -1,0 +1,37 @@
+--- src/navigation/RootNavigator.tsx
++++ src/navigation/RootNavigator.tsx
+@@ -22,9 +22,11 @@ import { MoodDetailsScreen } from '../screens/details/MoodDetailsScreen'
+ import { MoodsScreen } from '../screens/details/MoodsScreen'
+ import { ReleaseDetailsScreen } from '../screens/details/ReleaseDetailsScreen'
+ import { HomeScreen } from '../screens/HomeScreen'
++import { GoLiveScreen } from '../screens/GoLiveScreen'
+ import { LibraryScreen } from '../screens/LibraryScreen'
+ import { LoginGateScreen } from '../screens/auth/LoginGateScreen'
+ import { NowPlayingScreen } from '../screens/playback/NowPlayingScreen'
++import { LiveRoomScreen } from '../screens/LiveRoomScreen'
+ import { ProfileScreen } from '../screens/ProfileScreen'
+ import { SearchScreen } from '../screens/SearchScreen'
+ import { colors } from '../theme'
+@@ -119,6 +121,22 @@ function MainTabs() {
+         }}
+       />
+ 
++      <Tab.Screen
++        name="GoLive"
++        component={GoLiveScreen}
++        options={{
++          title: 'Go Live',
++          tabBarIcon: ({
++            focused,
++          }) => (
++            <TabIcon
++              name="live"
++              focused={focused}
++            />
++          ),
++        }}
++      />
++
+       <Tab.Screen
+         name="Library"
+         component={LibraryScreen}

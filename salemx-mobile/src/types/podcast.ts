@@ -1,7 +1,7 @@
 export type PodcastStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 
 export type PodcastEpisodeStatus =
-  "DRAFT" | "PUBLISHED" | "ARCHIVED" | "SCHEDULED" | "LIVE" | "ENDED";
+  "DRAFT" | "SCHEDULED" | "PUBLISHED" | "LIVE" | "ENDED" | "ARCHIVED";
 
 export type PodcastEpisodeType = "FULL" | "TRAILER" | "BONUS";
 
@@ -45,6 +45,64 @@ export type PodcastDetails = {
   episodes: PodcastEpisode[];
 };
 
+export type PodcastLiveSessionStatus =
+  "SCHEDULED" | "LIVE" | "ENDED" | "CANCELLED";
+
+export type PodcastLiveRecordingStatus =
+  "NONE" | "STARTING" | "RECORDING" | "PROCESSING" | "READY" | "FAILED";
+
+export type PodcastLiveSessionPublic = {
+  id: string;
+  episode_id: number;
+  status: PodcastLiveSessionStatus;
+  scheduled_start_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  recording_status: PodcastLiveRecordingStatus;
+};
+
+export type PodcastLiveSession = PodcastLiveSessionPublic & {
+  recording_url: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PodcastLiveBroadcast = {
+  live_session: PodcastLiveSessionPublic;
+  episode: PodcastEpisode;
+  podcast: Podcast;
+};
+
+export type PodcastLiveDetails = {
+  live_session: PodcastLiveSession;
+  episode: PodcastEpisode;
+  podcast: Podcast;
+};
+
+export type LiveAccessToken = {
+  token: string;
+  connect_url: string;
+  expires_at: string;
+};
+
+export type CreatePodcastInput = {
+  title: string;
+  description: string;
+  category: string;
+  is_explicit: boolean;
+};
+
+export type CreatePodcastEpisodeInput = {
+  title: string;
+  description: string;
+  season_number: number;
+  episode_number: number | null;
+  episode_type: PodcastEpisodeType;
+  duration_ms: number;
+  status: "DRAFT";
+  is_explicit: boolean;
+};
+
 export type PodcastQueueItem = {
   podcast: Podcast;
   episode: PodcastEpisode;
@@ -77,4 +135,18 @@ export type PodcastListeningHistoryItem = {
   completed_at: string | null;
   last_played_at: string;
   last_qualified_at: string | null;
+};
+
+export type PodcastContinueListeningItem = PodcastListeningHistoryItem;
+
+export type CreatePodcastPlaybackSessionInput = {
+  episode_id: number;
+  duration_ms: number;
+  position_ms: number;
+};
+
+export type UpdatePodcastPlaybackProgressInput = {
+  position_ms: number;
+  duration_ms: number;
+  listened_ms: number;
 };

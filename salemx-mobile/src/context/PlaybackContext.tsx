@@ -34,6 +34,7 @@ import type {
 } from "../types/podcast";
 import type { PlaybackRequest, PlaybackSource } from "../types/playback";
 import { useAuth } from "./AuthContext";
+import { adjacentQueueIndex, buildQueueOrder, type RepeatMode } from "../utils/queueOrder";
 
 type PlaybackContextValue = {
   currentTrack: MusicTrack | null;
@@ -54,6 +55,10 @@ type PlaybackContextValue = {
 
   hasPrevious: boolean;
   hasNext: boolean;
+  shuffleEnabled: boolean;
+  repeatMode: RepeatMode;
+  toggleShuffle: () => void;
+  cycleRepeatMode: () => void;
 
   play: (request: PlaybackRequest) => void;
   playPodcastEpisode: (
@@ -199,6 +204,16 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const [queue, setQueue] = useState<MusicTrack[]>([]);
 
   const [currentIndex, setCurrentIndex] = useState(-1);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>("off");
+  const toggleShuffle = useCallback(() => setShuffleEnabled(value => !value), []);
+  const cycleRepeatMode = useCallback(() => setRepeatMode(value => value === "off" ? "all" : value === "all" ? "one" : "off"), []);
+  const queueIndexRef = useRef(currentIndex);
+  queueIndexRef.current = currentIndex;
+  const queueOrder = useMemo(() => buildQueueOrder(
+    playableKind === "podcast" ? podcastQueue.length : queue.length,
+    queueIndexRef.current, shuffleEnabled,
+  ), [queue, podcastQueue, playableKind, shuffleEnabled]);
 
   const [source, setSource] = useState<PlaybackSource | null>(null);
 
@@ -556,29 +571,28 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   );
 
   const previous = useCallback(() => {
-    if (currentIndex <= 0) {
+    const target = adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode);
+    if (target < 0) {
       return;
     }
 
     if (playableKind === "podcast") {
-      playPodcastQueueIndex(currentIndex - 1);
+      playPodcastQueueIndex(target);
     } else {
-      playQueueIndex(currentIndex - 1);
+      playQueueIndex(target);
     }
-  }, [currentIndex, playableKind, playPodcastQueueIndex, playQueueIndex]);
+  }, [currentIndex, playableKind, playPodcastQueueIndex, playQueueIndex, queueOrder, repeatMode]);
 
   const next = useCallback(() => {
-    const activeQueueLength =
-      playableKind === "podcast" ? podcastQueue.length : queue.length;
-
-    if (currentIndex < 0 || currentIndex >= activeQueueLength - 1) {
+    const target = adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
+    if (target < 0) {
       return;
     }
 
     if (playableKind === "podcast") {
-      playPodcastQueueIndex(currentIndex + 1);
+      playPodcastQueueIndex(target);
     } else {
-      playQueueIndex(currentIndex + 1);
+      playQueueIndex(target);
     }
   }, [
     currentIndex,
@@ -587,6 +601,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     playQueueIndex,
     podcastQueue.length,
     queue.length,
+    queueOrder,
+    repeatMode,
   ]);
 
   const retry = useCallback(() => {
@@ -609,6 +625,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   ]);
 
   const clear = useCallback(() => {
+    setShuffleEnabled(false);
+    setRepeatMode("off");
     previousDidJustFinishRef.current = false;
 
     trackingGenerationRef.current += 1;
@@ -737,7 +755,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    const nextIndex = currentIndex + 1;
+    const nextIndex = repeatMode === "one" ? currentIndex : adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
 
     const activeQueueLength =
       playableKind === "podcast" ? podcastQueue.length : queue.length;
@@ -759,16 +777,15 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     playerStatus.didJustFinish,
     queue.length,
     podcastQueue.length,
+    queueOrder,
+    repeatMode,
   ]);
 
   const playbackError = localPlaybackError ?? playerStatus.error ?? null;
 
-  const hasPrevious = currentIndex > 0;
+  const hasPrevious = adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode) >= 0;
 
-  const activeQueueLength =
-    playableKind === "podcast" ? podcastQueue.length : queue.length;
-
-  const hasNext = currentIndex >= 0 && currentIndex < activeQueueLength - 1;
+  const hasNext = adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0;
 
   const positionSeconds = Number.isFinite(playerStatus.currentTime)
     ? Math.max(0, playerStatus.currentTime)
@@ -820,6 +837,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
       hasPrevious,
       hasNext,
+      shuffleEnabled,
+      repeatMode,
+      toggleShuffle,
+      cycleRepeatMode,
 
       play,
       playPodcastEpisode,
@@ -849,6 +870,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       progress,
       hasPrevious,
       hasNext,
+      shuffleEnabled,
+      repeatMode,
+      toggleShuffle,
+      cycleRepeatMode,
       play,
       playPodcastEpisode,
       resume,

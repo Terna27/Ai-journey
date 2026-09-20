@@ -23,6 +23,10 @@ export type RootTabParamList = {
 };
 
 export type RootStackParamList = {
+  HomeMix: { mix: "afromix" | "partyjam" };
+  HomeCollection: {
+    collection: "releases" | "music" | "trending";
+  };
   LoginGate: {
     message?: string;
   };
@@ -55,7 +59,13 @@ export type RootStackParamList = {
   Podcasts: undefined;
   Profile: undefined;
   LiveRoom: {
+    mode: "host" | "listener";
     sessionID: string;
+    episodeID: number;
+    episodeTitle: string;
+    podcastTitle: string;
+    artworkURL?: string;
+    sessionStatus: "SCHEDULED" | "LIVE";
   };
   StartLive: undefined;
 };

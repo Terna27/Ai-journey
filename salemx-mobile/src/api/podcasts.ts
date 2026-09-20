@@ -1,30 +1,19 @@
 import { api, authApi } from "./client";
+
 import type {
+  CreatePodcastEpisodeInput,
+  CreatePodcastInput,
+  LiveAccessToken,
   Podcast,
   PodcastDetails,
+  PodcastEpisode,
+  PodcastLiveBroadcast,
+  PodcastLiveDetails,
   PodcastListeningHistoryItem,
   PodcastPlaybackSession,
+  CreatePodcastPlaybackSessionInput,
+  UpdatePodcastPlaybackProgressInput,
 } from "../types/podcast";
-
-type ProgressInput = {
-  duration_ms: number;
-  position_ms: number;
-  listened_ms: number;
-};
-
-export function getPublishedPodcasts(limit = 20, offset = 0) {
-  return api.get<Podcast[]>(`/api/v1/podcasts?limit=${limit}&offset=${offset}`);
-}
-
-export function getPodcastBySlug(slug: string) {
-  return api.get<PodcastDetails>(
-    `/api/v1/podcasts/slug/${encodeURIComponent(slug)}`,
-  );
-}
-
-export function getPodcastByID(podcastID: number) {
-  return api.get<PodcastDetails>(`/api/v1/podcasts/${podcastID}`);
-}
 
 export function getMyPodcasts() {
   return authApi.get<Podcast[]>("/api/v1/me/podcasts");
@@ -34,45 +23,178 @@ export function getMyPodcast(podcastID: number) {
   return authApi.get<PodcastDetails>(`/api/v1/me/podcasts/${podcastID}`);
 }
 
-export function createPodcastPlaybackSession(input: {
-  episode_id: number;
-  duration_ms: number;
-  position_ms: number;
-}) {
+export function createPodcast(input: CreatePodcastInput) {
+  return authApi.post<Podcast>("/api/v1/podcasts", input);
+}
+
+export function updatePodcast(
+  podcastID: number,
+  input: Partial<{
+    title: string;
+    description: string;
+    category: string;
+    status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+    is_explicit: boolean;
+  }>,
+) {
+  return authApi.patch<Podcast>(`/api/v1/me/podcasts/${podcastID}`, input);
+}
+
+export function uploadPodcastArtwork(podcastID: number, formData: FormData) {
+  return authApi.patch<Podcast>(
+    `/api/v1/me/podcasts/${podcastID}/artwork`,
+    formData,
+  );
+}
+
+export function createPodcastEpisode(
+  podcastID: number,
+  input: CreatePodcastEpisodeInput,
+) {
+  return authApi.post<PodcastEpisode>(
+    `/api/v1/me/podcasts/${podcastID}/episodes`,
+    input,
+  );
+}
+
+export function deletePodcastEpisode(episodeID: number) {
+  return authApi.delete<void>(`/api/v1/me/podcast-episodes/${episodeID}`);
+}
+
+export function schedulePodcastLive(
+  episodeID: number,
+  scheduledStartAt: string,
+) {
+  return authApi.post<PodcastLiveDetails>(
+    `/api/v1/me/podcast-episodes/${episodeID}/live/schedule`,
+    {
+      scheduled_start_at: scheduledStartAt,
+    },
+  );
+}
+
+export function preparePodcastLiveNow(episodeID: number) {
+  return authApi.post<PodcastLiveDetails>(
+    `/api/v1/me/podcast-episodes/${episodeID}/live/prepare`,
+  );
+}
+
+export function getOwnedPodcastLive(episodeID: number) {
+  return authApi.get<PodcastLiveDetails>(
+    `/api/v1/me/podcast-episodes/${episodeID}/live`,
+  );
+}
+
+export function startPodcastLive(episodeID: number) {
+  return authApi.post<PodcastLiveDetails>(
+    `/api/v1/me/podcast-episodes/${episodeID}/live/start`,
+  );
+}
+
+export function endPodcastLive(episodeID: number) {
+  return authApi.post<PodcastLiveDetails>(
+    `/api/v1/me/podcast-episodes/${episodeID}/live/end`,
+  );
+}
+
+export function cancelPodcastLive(episodeID: number) {
+  return authApi.post<PodcastLiveDetails>(
+    `/api/v1/me/podcast-episodes/${episodeID}/live/cancel`,
+  );
+}
+
+export function getPodcastHostToken(sessionID: string) {
+  return authApi.post<LiveAccessToken>(
+    `/api/v1/podcast-live-sessions/${sessionID}/host-token`,
+  );
+}
+
+export function getPodcastListenerToken(
+  sessionID: string,
+  authenticated = false,
+) {
+  const path = `/api/v1/podcast-live-sessions/${sessionID}/listener-token`;
+
+  if (authenticated) {
+    return authApi.post<LiveAccessToken>(path);
+  }
+
+  return api.post<LiveAccessToken>(path);
+}
+
+export function getCurrentPodcastLive() {
+  return api.get<PodcastLiveBroadcast[]>(
+    "/api/v1/podcast-live/current?limit=50&offset=0",
+  );
+}
+
+export function getUpcomingPodcastLive() {
+  return api.get<PodcastLiveBroadcast[]>(
+    "/api/v1/podcast-live/upcoming?limit=50&offset=0",
+  );
+}
+
+export function getPublicPodcastLive(sessionID: string) {
+  return api.get<PodcastLiveBroadcast>(`/api/v1/podcast-live/${sessionID}`);
+}
+
+// ==========================================================
+// PUBLIC PODCAST DISCOVERY
+// ==========================================================
+
+export function getPublishedPodcasts(limit = 20, offset = 0) {
+  return api.get<Podcast[]>(`/api/v1/podcasts?limit=${limit}&offset=${offset}`);
+}
+
+export function getPodcastByID(podcastID: number) {
+  return api.get<PodcastDetails>(`/api/v1/podcasts/${podcastID}`);
+}
+
+export function getPodcastBySlug(slug: string) {
+  return api.get<PodcastDetails>(
+    `/api/v1/podcasts/slug/${encodeURIComponent(slug)}`,
+  );
+}
+
+// ==========================================================
+// PODCAST PLAYBACK TRACKING
+// ==========================================================
+
+export function createPodcastPlaybackSession(
+  payload: CreatePodcastPlaybackSessionInput,
+  _token?: string,
+) {
   return authApi.post<PodcastPlaybackSession>(
     "/api/v1/podcast-playback/sessions",
-    input,
+    payload,
   );
 }
 
 export function updatePodcastPlaybackProgress(
   sessionID: string,
-  input: ProgressInput,
+  payload: UpdatePodcastPlaybackProgressInput,
+  _token?: string,
 ) {
   return authApi.patch<PodcastPlaybackSession>(
     `/api/v1/podcast-playback/sessions/${sessionID}`,
-    input,
+    payload,
   );
 }
 
 export function completePodcastPlaybackSession(
   sessionID: string,
-  input: ProgressInput,
+  payload: UpdatePodcastPlaybackProgressInput,
+  _token?: string,
+  _keepalive = false,
 ) {
   return authApi.post<PodcastPlaybackSession>(
     `/api/v1/podcast-playback/sessions/${sessionID}/complete`,
-    input,
+    payload,
   );
 }
 
 export function getPodcastListeningHistory(limit = 20, offset = 0) {
   return authApi.get<PodcastListeningHistoryItem[]>(
     `/api/v1/me/podcast-listening-history?limit=${limit}&offset=${offset}`,
-  );
-}
-
-export function getPodcastContinueListening(limit = 20, offset = 0) {
-  return authApi.get<PodcastListeningHistoryItem[]>(
-    `/api/v1/me/podcast-continue-listening?limit=${limit}&offset=${offset}`,
   );
 }

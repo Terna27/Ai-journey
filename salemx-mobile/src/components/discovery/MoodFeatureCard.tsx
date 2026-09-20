@@ -115,7 +115,7 @@ export function MoodFeatureCard({ onPress }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    minHeight: 250,
+    minHeight: 162.5,
     marginTop: spacing.xxxl,
     overflow: "hidden",
     borderRadius: radius.xl,
@@ -146,9 +146,9 @@ const styles = StyleSheet.create({
 
   copy: {
     flex: 1,
-    minHeight: 250,
+    minHeight: 162.5,
     justifyContent: "flex-end",
-    padding: spacing.xl,
+    padding: 12,
   },
 
   eyebrow: {
@@ -159,7 +159,7 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    marginTop: spacing.sm,
+    marginTop: 4,
     color: colors.textPrimary,
     fontSize: 30,
     lineHeight: 34,
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
 
   subtitle: {
     maxWidth: 240,
-    marginTop: spacing.sm,
+    marginTop: 4,
     color: colors.textSecondary,
     fontSize: 13,
     lineHeight: 19,
@@ -179,9 +179,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    marginTop: spacing.lg,
+    marginTop: 8,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: 6,
     borderRadius: radius.pill,
     backgroundColor: colors.primaryOrange,
   },

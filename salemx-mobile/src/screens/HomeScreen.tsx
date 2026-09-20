@@ -41,7 +41,8 @@ import { ArtistCard } from "../components/music/ArtistCard";
 
 import { GenreCard } from "../components/music/GenreCard";
 
-import { ReleaseCard } from "../components/music/ReleaseCard";
+import { HomeCollectionCards } from "../components/discovery/HomeCollectionCards";
+import { PersonalHomeCards } from "../components/discovery/PersonalHomeCards";
 
 import { TrackCard } from "../components/music/TrackCard";
 
@@ -297,7 +298,12 @@ export function HomeScreen() {
 
         if (liveMatch) {
           navigation.navigate("LiveRoom", {
+            mode: "listener",
             sessionID: decodeURIComponent(liveMatch[1]),
+            episodeID: 0,
+            episodeTitle: "Live podcast",
+            podcastTitle: "Salem-X Live",
+            sessionStatus: "LIVE",
           });
           return;
         }
@@ -392,6 +398,35 @@ export function HomeScreen() {
         </View>
       )}
 
+      <HomeCollectionCards
+        onOpen={(collection) =>
+          navigation.navigate("HomeCollection", { collection })
+        }
+        onLikedSongs={() => {
+          if (authStatus !== "authenticated") {
+            navigation.navigate("LoginGate", {
+              message: "Sign in to see your liked songs.",
+            });
+            return;
+          }
+          navigation.navigate("LikedSongs");
+        }}
+      />
+
+      {homePromotions.after_new_music[0] ? (
+        <HomePromoVideo
+          promotion={homePromotions.after_new_music[0]}
+          onPress={() => {
+            void openPromotion(homePromotions.after_new_music[0]);
+          }}
+          onRequestAudiblePlayback={() => {
+            pauseMusicForPromotion();
+          }}
+        />
+      ) : null}
+
+      <PersonalHomeCards />
+
       {discoveryState === "loading" && !hasDiscovery ? (
         <View style={styles.stateSpacing}>
           <LoadingState
@@ -447,111 +482,6 @@ export function HomeScreen() {
                       id: "recently-played",
                       title: "Recently played",
                     },
-                  });
-                }}
-              />
-            ))}
-          </ScrollView>
-        </>
-      ) : null}
-
-      {discovery.trending_tracks.length > 0 ? (
-        <>
-          <SectionHeader
-            title="Trending now"
-            subtitle="What listeners are playing"
-          />
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}
-          >
-            {discovery.trending_tracks.map((track) => (
-              <TrackCard
-                key={track.id}
-                track={track}
-                onPress={() => {
-                  playTrackQueue({
-                    track,
-                    queue: discovery.trending_tracks,
-                    source: {
-                      type: "home",
-                      id: "trending",
-                      title: "Trending now",
-                    },
-                  });
-                }}
-              />
-            ))}
-          </ScrollView>
-        </>
-      ) : null}
-
-      {discovery.new_tracks.length > 0 ? (
-        <>
-          <SectionHeader
-            title="New music"
-            subtitle="Fresh tracks from artists"
-          />
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}
-          >
-            {discovery.new_tracks.map((track) => (
-              <TrackCard
-                key={track.id}
-                track={track}
-                onPress={() => {
-                  playTrackQueue({
-                    track,
-                    queue: discovery.new_tracks,
-                    source: {
-                      type: "home",
-                      id: "new-music",
-                      title: "New music",
-                    },
-                  });
-                }}
-              />
-            ))}
-          </ScrollView>
-        </>
-      ) : null}
-
-      {homePromotions.after_new_music[0] ? (
-        <HomePromoVideo
-          promotion={homePromotions.after_new_music[0]}
-          onPress={() => {
-            void openPromotion(homePromotions.after_new_music[0]);
-          }}
-          onRequestAudiblePlayback={() => {
-            pauseMusicForPromotion();
-          }}
-        />
-      ) : null}
-
-      {discovery.new_releases.length > 0 ? (
-        <>
-          <SectionHeader
-            title="New releases"
-            subtitle="Singles, EPs and albums"
-          />
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}
-          >
-            {discovery.new_releases.map((release) => (
-              <ReleaseCard
-                key={release.id}
-                release={release}
-                onPress={() => {
-                  navigation.navigate("ReleaseDetails", {
-                    releaseID: release.id,
                   });
                 }}
               />

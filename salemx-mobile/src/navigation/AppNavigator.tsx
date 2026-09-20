@@ -35,15 +35,23 @@ export function AppNavigator() {
         animation: "simple_push",
       }}
     >
-      <Stack.Screen name="Root" component={RootNavigator} />
-
+      {/* Reset nested tabs and login gates when the session changes.
+          The new Root starts on Home and cannot return to the old auth flow. */}
       <Stack.Screen
-        name="Auth"
-        component={AuthNavigator}
-        options={{
-          presentation: "card",
-        }}
+        name="Root"
+        component={RootNavigator}
+        navigationKey={status === "authenticated" ? "member" : "guest"}
       />
+
+      {status === "unauthenticated" && (
+        <Stack.Screen
+          name="Auth"
+          component={AuthNavigator}
+          options={{
+            presentation: "card",
+          }}
+        />
+      )}
     </Stack.Navigator>
   );
 }

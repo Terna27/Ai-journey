@@ -9,6 +9,8 @@ import { useNavigation } from "@react-navigation/native";
 
 import { TabIcon } from "../components/layout/TabIcon";
 import { MiniPlayer } from "../components/playback/MiniPlayer";
+import { MixHistoryTracker } from "../components/playback/MixHistoryTracker";
+import { HomeMixScreen } from "../screens/details/HomeMixScreen";
 import { useAuth } from "../context/AuthContext";
 import { ArtistDetailsScreen } from "../screens/details/ArtistDetailsScreen";
 import { GenreBrowseScreen } from "../screens/details/GenreBrowseScreen";
@@ -16,6 +18,7 @@ import { MoodDetailsScreen } from "../screens/details/MoodDetailsScreen";
 import { MoodsScreen } from "../screens/details/MoodsScreen";
 import { ReleaseDetailsScreen } from "../screens/details/ReleaseDetailsScreen";
 import { HomeScreen } from "../screens/HomeScreen";
+import { HomeCollectionScreen } from "../screens/details/HomeCollectionScreen";
 import { LibraryScreen } from "../screens/LibraryScreen";
 import { LoginGateScreen } from "../screens/auth/LoginGateScreen";
 import { NowPlayingScreen } from "../screens/playback/NowPlayingScreen";
@@ -48,6 +51,7 @@ function MainTabs() {
 
   return (
     <View style={styles.tabsShell}>
+      <MixHistoryTracker />
       <Tab.Navigator
         initialRouteName="Home"
         screenOptions={{
@@ -149,10 +153,7 @@ function MainTabs() {
         />
       </Tab.Navigator>
 
-      <MenuSheet
-        visible={menuVisible}
-        onClose={() => setMenuVisible(false)}
-      />
+      <MenuSheet visible={menuVisible} onClose={() => setMenuVisible(false)} />
 
       <View pointerEvents="box-none" style={styles.miniPlayerLayer}>
         <MiniPlayer
@@ -212,6 +213,27 @@ export function RootNavigator() {
       />
 
       <Stack.Screen
+        name="HomeMix"
+        component={HomeMixScreen}
+        options={({ route }) => ({
+          title: route.params.mix === "afromix" ? "Afromix" : "PartyJam",
+        })}
+      />
+
+      <Stack.Screen
+        name="HomeCollection"
+        component={HomeCollectionScreen}
+        options={({ route }) => ({
+          title:
+            route.params.collection === "releases"
+              ? "New releases"
+              : route.params.collection === "music"
+                ? "New music"
+                : "Trending now",
+        })}
+      />
+
+      <Stack.Screen
         name="NowPlaying"
         component={NowPlayingScreen}
         options={{
@@ -268,15 +290,17 @@ export function RootNavigator() {
       />
 
       <Stack.Screen
-        name="LiveRoom"
-        component={LiveRoomScreen}
-        options={{ title: "Live Room" }}
-      />
-
-      <Stack.Screen
         name="StartLive"
         component={StartLiveScreen}
         options={{ title: "Go Live" }}
+      />
+
+      <Stack.Screen
+        name="LiveRoom"
+        component={LiveRoomScreen}
+        options={{
+          title: "Live Podcast",
+        }}
       />
 
       <Stack.Screen

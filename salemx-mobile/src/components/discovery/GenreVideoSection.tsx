@@ -1,5 +1,5 @@
 import { Children, useEffect, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useEvent } from "expo";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { useIsFocused } from "@react-navigation/native";
@@ -12,6 +12,11 @@ type Props = {
 };
 
 export function GenreVideoSection({ children }: Props) {
+  const { width: viewportWidth } = useWindowDimensions();
+  const [gridWidth, setGridWidth] = useState(0);
+  const columns = viewportWidth <= 760 ? 2 : viewportWidth <= 1100 ? 3 : 4;
+  const gap = viewportWidth <= 480 ? 10 : viewportWidth <= 760 ? 12 : 14;
+  const cardWidth = gridWidth > 0 ? Math.max(0, (gridWidth - gap * (columns - 1)) / columns) : undefined;
   const isFocused = useIsFocused();
   const [videoURL, setVideoURL] = useState<string | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
@@ -97,7 +102,15 @@ export function GenreVideoSection({ children }: Props) {
         <Text style={styles.title}>Browse by genre</Text>
         <Text style={styles.subtitle}>Find your next sound</Text>
 
-        <View style={styles.grid}>{visibleGenreCards}</View>
+        <View style={[styles.grid, { gap }]}
+          onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}>
+          {visibleGenreCards.map((card, index) => (
+            <View key={typeof card === "object" && card !== null && "key" in card ? card.key ?? index : index}
+              style={{ width: cardWidth ?? "100%" }}>
+              {card}
+            </View>
+          ))}
+        </View>
 
         {genreCards.length > 5 ? (
           <Pressable
@@ -163,9 +176,8 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.md,
+    alignItems: "stretch",
+    justifyContent: "flex-start",
     marginTop: spacing.lg,
   },
   seeMoreButton: {
