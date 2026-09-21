@@ -123,7 +123,11 @@ function shuffleHeroArtists(
   return shuffled;
 }
 
-export function HomeScreen() {
+type HomeScreenProps = {
+  onOpenProfileMenu?: () => void;
+};
+
+export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
@@ -355,11 +359,22 @@ export function HomeScreen() {
       <View style={styles.topBar}>
         <PlatformBrand />
 
-        <View style={styles.avatar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open profile menu"
+          hitSlop={8}
+          onPress={onOpenProfileMenu}
+          style={({ pressed }) => [
+            styles.avatar,
+            pressed && styles.avatarPressed,
+          ]}
+        >
           <Text style={styles.avatarText}>
-            {user?.name?.trim().charAt(0).toUpperCase() || "S"}
+            {user?.name?.trim().charAt(0).toUpperCase() ||
+              user?.email?.trim().charAt(0).toUpperCase() ||
+              "S"}
           </Text>
-        </View>
+        </Pressable>
       </View>
 
       <Text style={styles.greeting}>
@@ -613,6 +628,11 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 13,
     fontWeight: "800",
+  },
+
+  avatarPressed: {
+    opacity: 0.7,
+    transform: [{ scale: 0.96 }],
   },
 
   fallbackHero: {

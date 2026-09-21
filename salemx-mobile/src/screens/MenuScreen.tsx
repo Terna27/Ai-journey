@@ -3,38 +3,45 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { useAuth } from "../context/AuthContext";
 import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
 
 const menuItems = [
   {
-    symbol: "◉",
-    title: "Podcasts",
-    subtitle: "Shows and episodes",
-    route: "Podcasts" as const,
-    auth: false,
+    symbol: "↺",
+    title: "Recents",
+    subtitle: "Recently played music",
+    route: "RecentlyPlayed" as const,
+  },
+  {
+    symbol: "N",
+    title: "News",
+    subtitle: "Music and creator updates",
+    route: null,
+  },
+  {
+    symbol: "▶",
+    title: "Reels",
+    subtitle: "Short music videos",
+    route: null,
   },
   {
     symbol: "+",
     title: "Create playlist",
     subtitle: "Build a new music collection",
     route: "Playlists" as const,
-    auth: true,
   },
   {
     symbol: "↺",
     title: "Podcast history",
     subtitle: "Resume your episodes",
     route: "PodcastHistory" as const,
-    auth: true,
   },
   {
-    symbol: "○",
-    title: "Profile and account",
-    subtitle: "Your creator profile and settings",
+    symbol: "⚙",
+    title: "Settings & Privacy",
+    subtitle: "Account, security and preferences",
     route: "Profile" as const,
-    auth: false,
   },
 ];
 
@@ -46,7 +53,6 @@ type MenuSheetProps = {
 export function MenuSheet({ visible, onClose }: MenuSheetProps) {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { status } = useAuth();
 
   return (
     <Modal
@@ -66,8 +72,8 @@ export function MenuSheet({ visible, onClose }: MenuSheetProps) {
         <SafeAreaView edges={["top", "bottom", "right"]} style={styles.sheet}>
           <View style={styles.headingRow}>
             <View>
-              <Text style={styles.eyebrow}>MORE</Text>
-              <Text style={styles.title}>Menu</Text>
+              <Text style={styles.eyebrow}>YOUR SPACE</Text>
+              <Text style={styles.title}>Profile</Text>
             </View>
             <Pressable
               accessibilityLabel="Close menu"
@@ -82,23 +88,27 @@ export function MenuSheet({ visible, onClose }: MenuSheetProps) {
               <Text style={styles.closeText}>×</Text>
             </Pressable>
           </View>
-          <Text style={styles.subtitle}>Podcasts, creation tools and account options.</Text>
+          <Text style={styles.subtitle}>
+            Your activity, content and account options.
+          </Text>
           <View style={styles.list}>
             {menuItems.map((item) => (
               <Pressable
                 key={item.title}
                 accessibilityRole="button"
                 onPress={() => {
-                  onClose();
-                  if (item.auth && status !== "authenticated") {
-                    navigation.navigate("LoginGate", {
-                      message: `Sign in to access ${item.title.toLowerCase()}.`,
-                    });
+                  if (!item.route) {
                     return;
                   }
+
+                  onClose();
                   navigation.navigate(item.route);
                 }}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.row,
+                  !item.route && styles.rowDisabled,
+                  pressed && item.route && styles.pressed,
+                ]}
               >
                 <View style={styles.iconBox}>
                   <Text style={styles.icon}>{item.symbol}</Text>
@@ -139,7 +149,7 @@ const styles = StyleSheet.create({
   },
   sheet: {
     width: "82%",
-    maxWidth: 360,
+    maxWidth: 380,
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.background,
     borderLeftWidth: 1,
@@ -170,7 +180,7 @@ const styles = StyleSheet.create({
   title: {
     marginTop: 4,
     color: colors.textPrimary,
-    fontSize: 30,
+    fontSize: 20,
     fontWeight: "900",
   },
   subtitle: {
@@ -178,21 +188,22 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 12,
   },
-  list: { marginTop: spacing.xxl, gap: spacing.sm },
+  list: { marginTop: spacing.lg, gap: 6 },
   row: {
-    minHeight: 74,
+    minHeight: 58,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    padding: spacing.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 8,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
   iconBox: {
-    width: 44,
-    height: 44,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.md,
@@ -203,6 +214,10 @@ const styles = StyleSheet.create({
   rowTitle: { color: colors.textPrimary, fontSize: 12, fontWeight: "800" },
   rowSubtitle: { marginTop: 3, color: colors.textMuted, fontSize: 10 },
   arrow: { color: colors.textMuted, fontSize: 24 },
+  rowDisabled: {
+    opacity: 0.48,
+  },
+
   pressed: { opacity: 0.7 },
   placeholder: { flex: 1, backgroundColor: colors.background },
 });

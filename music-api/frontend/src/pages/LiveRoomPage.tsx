@@ -1,454 +1,298 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams } from "react-router-dom";
 
-import { useAuth } from '../context/AuthContext'
-import { usePlayer } from '../context/PlayerContext'
+import { useAuth } from "../context/AuthContext";
+import { usePlayer } from "../context/PlayerContext";
 
-import ReportButton from '../components/report/ReportButton'
+import ReportButton from "../components/report/ReportButton";
 
-import {
-  getPodcastLive,
-  getPodcastLiveListenerToken,
-} from '../lib/api'
+import { getPodcastLive, getPodcastLiveListenerToken } from "../lib/api";
 
-import {
-  LiveAudioRoom,
-  type LiveRoomState,
-} from '../lib/liveAudio'
+import { LiveAudioRoom, type LiveRoomState } from "../lib/liveAudio";
 
-import type {
-  PodcastLiveBroadcast,
-} from '../types/podcastLive'
+import type { PodcastLiveBroadcast } from "../types/podcastLive";
 
-const REFRESH_INTERVAL_MS = 30_000
+const REFRESH_INTERVAL_MS = 30_000;
 
-function formatCountdown(
-  target: string,
-  now: number,
-) {
-  const date = new Date(target)
+function formatCountdown(target: string, now: number) {
+  const date = new Date(target);
 
-  if (
-    Number.isNaN(
-      date.getTime(),
-    )
-  ) {
-    return ''
+  if (Number.isNaN(date.getTime())) {
+    return "";
   }
 
-  const diff =
-    date.getTime() - now
+  const diff = date.getTime() - now;
 
   if (diff <= 0) {
-    return 'starting now'
+    return "starting now";
   }
 
-  const totalMinutes = Math.floor(
-    diff / 60_000,
-  )
+  const totalMinutes = Math.floor(diff / 60_000);
 
-  const days = Math.floor(
-    totalMinutes / 1440,
-  )
+  const days = Math.floor(totalMinutes / 1440);
 
-  const hours = Math.floor(
-    (totalMinutes % 1440) / 60,
-  )
+  const hours = Math.floor((totalMinutes % 1440) / 60);
 
-  const minutes =
-    totalMinutes % 60
+  const minutes = totalMinutes % 60;
 
   if (days > 0) {
-    return `${days}d ${hours}h`
+    return `${days}d ${hours}h`;
   }
 
   if (hours > 0) {
-    return `${hours}h ${minutes}m`
+    return `${hours}h ${minutes}m`;
   }
 
-  return `${minutes}m`
+  return `${minutes}m`;
 }
 
 function LiveRoomPage() {
-  const { id } = useParams()
+  const { id } = useParams();
 
-  const {
-    isAuthenticated,
-    isLoadingIdentity,
-    token,
-  } = useAuth()
+  const { user, isAuthenticated, isLoadingIdentity, token } = useAuth();
 
-  const {
-    stopPlayback,
-  } = usePlayer()
+  const { stopPlayback } = usePlayer();
 
-  const [
-    broadcast,
-    setBroadcast,
-  ] = useState<
-    PodcastLiveBroadcast | null
-  >(null)
+  const [broadcast, setBroadcast] = useState<PodcastLiveBroadcast | null>(null);
 
-  const [isLoading, setIsLoading] =
-    useState(true)
+  const [isLoading, setIsLoading] = useState(true);
 
-  const [error, setError] =
-    useState('')
+  const [error, setError] = useState("");
 
-  const [joinError, setJoinError] =
-    useState('')
+  const [joinError, setJoinError] = useState("");
 
-  const [isJoining, setIsJoining] =
-    useState(false)
+  const [isJoining, setIsJoining] = useState(false);
 
-  const [hasJoined, setHasJoined] =
-    useState(false)
+  const [hasJoined, setHasJoined] = useState(false);
 
-  const [roomState, setRoomState] =
-    useState<LiveRoomState>('idle')
+  const [joinAsAnonymous, setJoinAsAnonymous] = useState(false);
 
-  const [now, setNow] = useState(
-    () => Date.now(),
-  )
+  const [roomState, setRoomState] = useState<LiveRoomState>("idle");
 
-  const audioRef =
-    useRef<HTMLAudioElement | null>(
-      null,
-    )
+  const [now, setNow] = useState(() => Date.now());
 
-  const roomRef =
-    useRef<LiveAudioRoom | null>(
-      null,
-    )
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const unsubscribeStateRef = useRef<
-    (() => void) | null
-  >(null)
+  const roomRef = useRef<LiveAudioRoom | null>(null);
 
-  const sessionID = id ?? ''
+  const unsubscribeStateRef = useRef<(() => void) | null>(null);
 
-  const liveSession =
-    broadcast?.live_session
+  const sessionID = id ?? "";
+
+  const liveSession = broadcast?.live_session;
 
   const isJoinable =
-    liveSession?.status === 'LIVE' ||
-    liveSession?.status === 'SCHEDULED'
+    liveSession?.status === "LIVE" || liveSession?.status === "SCHEDULED";
 
-  const loadBroadcast =
-    useCallback(
-      async () => {
-        try {
-          setError('')
+  const loadBroadcast = useCallback(async () => {
+    try {
+      setError("");
 
-          const response =
-            await getPodcastLive(
-              sessionID,
-            )
+      const response = await getPodcastLive(sessionID);
 
-          setBroadcast(response)
-        } catch (err) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to load live broadcast',
-          )
-        } finally {
-          setIsLoading(false)
-        }
-      },
-      [sessionID],
-    )
+      setBroadcast(response);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load live broadcast",
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [sessionID]);
 
-  useEffect(
-    () => {
-      if (!sessionID) {
-        setIsLoading(false)
-        setError(
-          'Invalid live session ID',
-        )
+  useEffect(() => {
+    if (!sessionID) {
+      setIsLoading(false);
+      setError("Invalid live session ID");
 
-        return
-      }
+      return;
+    }
 
-      setIsLoading(true)
+    setIsLoading(true);
 
-      void loadBroadcast()
-    },
-    [
-      sessionID,
-      loadBroadcast,
-    ],
-  )
+    void loadBroadcast();
+  }, [sessionID, loadBroadcast]);
 
   // Poll the broadcast state so listeners see the
   // SCHEDULED -> LIVE -> ENDED transitions without manual
   // refreshes.
-  useEffect(
-    () => {
-      if (!sessionID) {
-        return
+  useEffect(() => {
+    if (!sessionID) {
+      return;
+    }
+
+    const interval = setInterval(() => {
+      setNow(Date.now());
+
+      if (!isJoining && !hasJoined) {
+        void loadBroadcast();
       }
+    }, REFRESH_INTERVAL_MS);
 
-      const interval = setInterval(
-        () => {
-          setNow(Date.now())
-
-          if (!isJoining && !hasJoined) {
-            void loadBroadcast()
-          }
-        },
-        REFRESH_INTERVAL_MS,
-      )
-
-      return () => {
-        clearInterval(interval)
-      }
-    },
-    [
-      sessionID,
-      isJoining,
-      hasJoined,
-      loadBroadcast,
-    ],
-  )
+    return () => {
+      clearInterval(interval);
+    };
+  }, [sessionID, isJoining, hasJoined, loadBroadcast]);
 
   // Countdown ticker.
-  useEffect(
-    () => {
-      if (
-        liveSession?.status !==
-        'SCHEDULED'
-      ) {
-        return
-      }
+  useEffect(() => {
+    if (liveSession?.status !== "SCHEDULED") {
+      return;
+    }
 
-      const interval = setInterval(
-        () => {
-          setNow(Date.now())
-        },
-        30_000,
-      )
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, 30_000);
 
-      return () => {
-        clearInterval(interval)
-      }
-    },
-    [liveSession?.status],
-  )
+    return () => {
+      clearInterval(interval);
+    };
+  }, [liveSession?.status]);
 
   useEffect(
     () => () => {
-      unsubscribeStateRef
-        .current?.()
+      unsubscribeStateRef.current?.();
 
-      void roomRef.current?.disconnect()
+      void roomRef.current?.disconnect();
 
-      roomRef.current = null
+      roomRef.current = null;
     },
     [],
-  )
+  );
 
-  const handleJoin = useCallback(
-    async () => {
-      if (
-        !audioRef.current ||
-        !sessionID
-      ) {
-        return
+  const handleJoin = useCallback(async () => {
+    if (!audioRef.current || !sessionID) {
+      return;
+    }
+
+    setIsJoining(true);
+    setJoinError("");
+
+    try {
+      if (roomRef.current) {
+        await roomRef.current.disconnect();
+        roomRef.current = null;
       }
 
-      setIsJoining(true)
-      setJoinError('')
+      // The identity and permissions come from the
+      // backend token, never from this client. Anonymous
+      // listeners are welcome; the token is only sent to
+      // keep a signed-in listener's identity stable.
+      const accessToken = await getPodcastLiveListenerToken(
+        sessionID,
+        isAuthenticated && !joinAsAnonymous ? (token ?? undefined) : undefined,
+      );
 
-      try {
-        if (roomRef.current) {
-          await roomRef.current.disconnect()
-          roomRef.current = null
-        }
+      const room = new LiveAudioRoom(audioRef.current);
 
-        // The identity and permissions come from the
-        // backend token, never from this client. Anonymous
-        // listeners are welcome; the token is only sent to
-        // keep a signed-in listener's identity stable.
-        const accessToken =
-          await getPodcastLiveListenerToken(
-            sessionID,
-            isAuthenticated
-              ? token ?? undefined
-              : undefined,
-          )
+      // State updates keep flowing for the whole
+      // connection (reconnects, remote disconnects).
+      unsubscribeStateRef.current = room.onStateChange(setRoomState);
 
-        const room =
-          new LiveAudioRoom(
-            audioRef.current,
-        )
+      roomRef.current = room;
 
-        // State updates keep flowing for the whole
-        // connection (reconnects, remote disconnects).
-        unsubscribeStateRef.current =
-          room.onStateChange(
-            setRoomState,
-          )
+      // One audio surface at a time: live audio replaces
+      // any music/podcast replay currently playing.
+      stopPlayback();
 
-        roomRef.current = room
+      // Listeners NEVER publish. The subscribe-only
+      // token enforces this server-side too.
+      await room.connect(accessToken, false);
 
-        // One audio surface at a time: live audio replaces
-        // any music/podcast replay currently playing.
-        stopPlayback()
+      setHasJoined(true);
 
-        // Listeners NEVER publish. The subscribe-only
-        // token enforces this server-side too.
-        await room.connect(accessToken, false)
+      await audioRef.current.play().catch(() => {
+        // Autoplay may be blocked until the user
+        // interacts; the element stays ready.
+      });
 
-        setHasJoined(true)
+      await loadBroadcast();
+    } catch (err) {
+      unsubscribeStateRef.current?.();
 
-        await audioRef.current
-          .play()
-          .catch(() => {
-            // Autoplay may be blocked until the user
-            // interacts; the element stays ready.
-          })
+      unsubscribeStateRef.current = null;
 
-        await loadBroadcast()
-      } catch (err) {
-        unsubscribeStateRef
-          .current?.()
+      await roomRef.current?.disconnect();
 
-        unsubscribeStateRef.current =
-          null
+      roomRef.current = null;
 
-        await roomRef.current?.disconnect()
+      setRoomState("idle");
+      setHasJoined(false);
 
-        roomRef.current = null
+      setJoinError(
+        err instanceof Error
+          ? err.message
+          : "Failed to join the live broadcast",
+      );
+    } finally {
+      setIsJoining(false);
+    }
+  }, [sessionID, isAuthenticated, token, stopPlayback, loadBroadcast]);
 
-        setRoomState('idle')
-        setHasJoined(false)
+  const handleLeave = useCallback(async () => {
+    unsubscribeStateRef.current?.();
 
-        setJoinError(
-          err instanceof Error
-            ? err.message
-            : 'Failed to join the live broadcast',
-        )
-      } finally {
-        setIsJoining(false)
-      }
-    },
-    [
-      sessionID,
-      isAuthenticated,
-      token,
-      stopPlayback,
-      loadBroadcast,
-    ],
-  )
+    unsubscribeStateRef.current = null;
 
-  const handleLeave = useCallback(
-    async () => {
-      unsubscribeStateRef
-        .current?.()
+    await roomRef.current?.disconnect();
 
-      unsubscribeStateRef.current =
-        null
+    roomRef.current = null;
 
-      await roomRef.current?.disconnect()
+    setRoomState("idle");
+    setHasJoined(false);
+  }, []);
 
-      roomRef.current = null
+  const episode = broadcast?.episode;
 
-      setRoomState('idle')
-      setHasJoined(false)
-    },
-    [],
-  )
-
-  const episode =
-    broadcast?.episode
-
-  const podcast =
-    broadcast?.podcast
+  const podcast = broadcast?.podcast;
 
   const statusBadge =
-    liveSession?.status === 'LIVE'
-      ? 'LIVE'
-      : liveSession?.status ===
-          'ENDED'
-        ? 'ENDED'
-        : 'UPCOMING'
+    liveSession?.status === "LIVE"
+      ? "LIVE"
+      : liveSession?.status === "ENDED"
+        ? "ENDED"
+        : "UPCOMING";
 
   return (
     <div className="live-room-page">
       {/* Persistent audio surface: it must exist BEFORE the
           join starts, but stays hidden until connected. */}
-      <audio
-        ref={audioRef}
-        controls
-        autoPlay
-        hidden={!hasJoined}
-      />
+      <audio ref={audioRef} controls autoPlay hidden={!hasJoined} />
 
       <header className="page-header">
-        <p className="eyebrow">
-          Live audio
-        </p>
+        <p className="eyebrow">Live audio</p>
 
         <h1>Live Room</h1>
       </header>
 
       {isLoading ? (
-        <p className="status-text">
-          Loading live broadcast…
-        </p>
+        <p className="status-text">Loading live broadcast…</p>
       ) : error ? (
         <section className="content-panel">
-          <p className="error-text">
-            {error}
-          </p>
+          <p className="error-text">{error}</p>
 
           <p>
-            <Link to="/podcasts">
-              Browse podcasts
-            </Link>
+            <Link to="/podcasts">Browse podcasts</Link>
           </p>
         </section>
-      ) : broadcast &&
-        episode &&
-        podcast ? (
+      ) : broadcast && episode && podcast ? (
         <section className="content-panel live-room-panel">
           <div className="live-room-header">
             <div className="podcast-card-artwork live-room-artwork">
               {episode.artwork_url ? (
-                <img
-                  src={
-                    episode.artwork_url
-                  }
-                  alt=""
-                />
+                <img src={episode.artwork_url} alt="" />
               ) : (
-                <div className="podcast-artwork-fallback">
-                  {
-                    podcast.title
-                  }
-                </div>
+                <div className="podcast-artwork-fallback">{podcast.title}</div>
               )}
             </div>
 
             <div className="live-room-info">
               <p className="live-room-podcast">
-                <Link
-                  to={`/podcasts/${podcast.slug}`}
-                >
-                  {podcast.title}
-                </Link>
+                <Link to={`/podcasts/${podcast.slug}`}>{podcast.title}</Link>
               </p>
 
-              <h2>
-                {episode.title}
-              </h2>
+              <h2>{episode.title}</h2>
 
               <p className="live-room-status">
                 <span
@@ -458,51 +302,31 @@ function LiveRoomPage() {
                 </span>
 
                 {episode.is_explicit ? (
-                  <span className="podcast-explicit-badge">
-                    Explicit
-                  </span>
+                  <span className="podcast-explicit-badge">Explicit</span>
                 ) : null}
               </p>
 
-              {liveSession?.status ===
-              'SCHEDULED' ? (
+              {liveSession?.status === "SCHEDULED" ? (
                 <p className="live-room-schedule">
-                  Starts{' '}
-                  {new Date(
-                    liveSession.scheduled_start_at,
-                  ).toLocaleString()}{' '}
-                  (
-                  {formatCountdown(
-                    liveSession.scheduled_start_at,
-                    now,
-                  )}
-                  )
+                  Starts{" "}
+                  {new Date(liveSession.scheduled_start_at).toLocaleString()} (
+                  {formatCountdown(liveSession.scheduled_start_at, now)})
                 </p>
               ) : null}
 
-              {liveSession?.status ===
-              'ENDED' ? (
-                <p className="live-room-schedule">
-                  This broadcast has
-                  ended.
-                </p>
+              {liveSession?.status === "ENDED" ? (
+                <p className="live-room-schedule">This broadcast has ended.</p>
               ) : null}
 
               {liveSession && (
                 <ReportButton
                   targetType="LIVE_BROADCAST"
-                  targetID={
-                    liveSession.id
-                  }
+                  targetID={liveSession.id}
                 />
               )}
 
               {episode.description ? (
-                <p className="live-room-description">
-                  {
-                    episode.description
-                  }
-                </p>
+                <p className="live-room-description">{episode.description}</p>
               ) : null}
             </div>
           </div>
@@ -512,73 +336,80 @@ function LiveRoomPage() {
               {hasJoined ? (
                 <>
                   <p className="live-room-connection">
-                    {roomState ===
-                    'connected'
-                      ? 'Listening live'
-                      : roomState ===
-                          'reconnecting'
-                        ? 'Reconnecting…'
-                        : 'Disconnected'}
+                    {roomState === "connected"
+                      ? "Listening live"
+                      : roomState === "reconnecting"
+                        ? "Reconnecting…"
+                        : "Disconnected"}
                   </p>
 
                   <button
                     type="button"
-                    onClick={
-                      () => {
-                        void handleLeave()
-                      }
-                    }
+                    onClick={() => {
+                      void handleLeave();
+                    }}
                   >
                     Leave live room
                   </button>
                 </>
               ) : (
                 <>
+                  {isAuthenticated && user ? (
+                    <label className="live-room-anonymous-option">
+                      <input
+                        type="checkbox"
+                        checked={joinAsAnonymous}
+                        onChange={(event) =>
+                          setJoinAsAnonymous(event.target.checked)
+                        }
+                        disabled={isJoining}
+                      />
+
+                      <span>
+                        <strong>Join anonymously</strong>
+
+                        <small>Hide your Salem-X name from the host.</small>
+                      </span>
+                    </label>
+                  ) : (
+                    <p className="live-room-anonymous-notice">
+                      You are joining as an anonymous listener.
+                    </p>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
-                      void handleJoin()
+                      void handleJoin();
                     }}
-                    disabled={
-                      isJoining ||
-                      isLoadingIdentity
-                    }
+                    disabled={isJoining || isLoadingIdentity}
                   >
                     {isJoining
-                      ? 'Joining…'
-                      : liveSession?.status ===
-                          'LIVE'
-                        ? 'Join live broadcast'
-                        : 'Enter live room'}
+                      ? "Joining…"
+                      : isAuthenticated && user && !joinAsAnonymous
+                        ? `Join as ${user.name}`
+                        : "Join anonymously"}
                   </button>
 
                   <p className="live-room-hint">
-                    Listening is
-                    anonymous-friendly.
-                    Your microphone
-                    is never used.
+                    Your microphone is never used while listening.
                   </p>
                 </>
               )}
 
-              {joinError ? (
-                <p className="error-text">
-                  {joinError}
-                </p>
-              ) : null}
+              {joinError ? <p className="error-text">{joinError}</p> : null}
             </div>
           ) : (
             <div className="live-room-controls">
               <p className="live-room-hint">
-                This broadcast is
-                no longer joinable.
+                This broadcast is no longer joinable.
               </p>
             </div>
           )}
         </section>
       ) : null}
     </div>
-  )
+  );
 }
 
-export default LiveRoomPage
+export default LiveRoomPage;

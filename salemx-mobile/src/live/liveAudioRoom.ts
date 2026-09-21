@@ -1,12 +1,22 @@
 import { AudioSession } from "@livekit/react-native";
 
 import { PermissionsAndroid, Platform } from "react-native";
+
 import { Room, RoomEvent } from "livekit-client";
 
 import type { LiveAccessToken } from "../types/podcast";
 
+export type LiveAudienceMember = {
+  id: string;
+  name: string;
+  anonymous: boolean;
+};
+
 type LiveAudioRoomCallbacks = {
   onParticipantsChanged?: (count: number) => void;
+
+  onAudienceChanged?: (audience: LiveAudienceMember[]) => void;
+
   onDisconnected?: () => void;
 };
 
@@ -41,11 +51,29 @@ async function requestMicrophonePermission() {
   }
 }
 
+function buildAudience(room: Room): LiveAudienceMember[] {
+  return Array.from(room.remoteParticipants.values()).map((participant) => {
+    const identity = participant.identity;
+
+    const anonymous =
+      identity.startsWith("listener-") ||
+      participant.name === "Anonymous listener";
+
+    return {
+      id: identity,
+      anonymous,
+      name: anonymous
+        ? "Anonymous listener"
+        : participant.name?.trim() || "Listener",
+    };
+  });
+}
+
 export class LiveAudioRoom {
   private room: Room | null = null;
 
   get participantCount() {
-    return this.room?.numParticipants ?? 0;
+    return this.room?.remoteParticipants.size ?? 0;
   }
 
   get microphoneEnabled() {
@@ -58,8 +86,6 @@ export class LiveAudioRoom {
   ) {
     await this.disconnect();
 
-    await requestMicrophonePermission();
-
     await AudioSession.startAudioSession();
 
     const room = new Room({
@@ -67,17 +93,26 @@ export class LiveAudioRoom {
       dynacast: true,
     });
 
-    const updateParticipants = () => {
-      callbacks.onParticipantsChanged?.(room.numParticipants);
+    const updateAudience = () => {
+      const audience = buildAudience(room);
+
+      callbacks.onParticipantsChanged?.(audience.length);
+
+      callbacks.onAudienceChanged?.(audience);
     };
 
-    room.on(RoomEvent.ParticipantConnected, updateParticipants);
+    room.on(RoomEvent.ParticipantConnected, updateAudience);
 
-    room.on(RoomEvent.ParticipantDisconnected, updateParticipants);
+    room.on(RoomEvent.ParticipantDisconnected, updateAudience);
 
-    room.on(RoomEvent.Reconnected, updateParticipants);
+    room.on(RoomEvent.ParticipantNameChanged, updateAudience);
+
+    room.on(RoomEvent.Reconnected, updateAudience);
 
     room.on(RoomEvent.Disconnected, () => {
+      callbacks.onAudienceChanged?.([]);
+      callbacks.onParticipantsChanged?.(0);
+
       callbacks.onDisconnected?.();
     });
 
@@ -85,11 +120,15 @@ export class LiveAudioRoom {
       await room.connect(access.connect_url, access.token);
 
       this.room = room;
-      updateParticipants();
+
+      updateAudience();
     } catch (error) {
       room.removeAllListeners();
+
       await room.disconnect().catch(() => undefined);
+
       await Promise.resolve(AudioSession.stopAudioSession());
+
       throw error;
     }
   }
@@ -98,6 +137,8 @@ export class LiveAudioRoom {
     if (!this.room) {
       throw new Error("Live room is not connected.");
     }
+
+    await requestMicrophonePermission();
 
     const publication =
       await this.room.localParticipant.setMicrophoneEnabled(true);
@@ -117,16 +158,18 @@ export class LiveAudioRoom {
 
   async disconnect() {
     const room = this.room;
+
     this.room = null;
 
     if (room) {
       try {
         await room.localParticipant.setMicrophoneEnabled(false);
       } catch {
-        // The room may already be disconnected.
+        // Already disconnected.
       }
 
       room.removeAllListeners();
+
       await room.disconnect().catch(() => undefined);
     }
 

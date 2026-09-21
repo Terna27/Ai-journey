@@ -26,7 +26,7 @@ import { APIError } from "../api/errors";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
 import { useAuth } from "../context/AuthContext";
 import { usePlayback } from "../context/PlaybackContext";
-import { LiveAudioRoom } from "../live/liveAudioRoom";
+import { LiveAudioRoom, type LiveAudienceMember } from "../live/liveAudioRoom";
 import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
 
@@ -93,7 +93,13 @@ export function LiveRoomScreen() {
     sessionStatus,
   );
   const [muted, setMuted] = useState(false);
+
   const [participants, setParticipants] = useState(0);
+
+  const [audience, setAudience] = useState<LiveAudienceMember[]>([]);
+
+  const [joinAsAnonymous, setJoinAsAnonymous] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
 
   const disconnectRoom = useCallback(async () => {
@@ -104,6 +110,7 @@ export function LiveRoomScreen() {
     }
 
     setParticipants(0);
+    setAudience([]);
     setMuted(false);
   }, []);
 
@@ -214,6 +221,7 @@ export function LiveRoomScreen() {
 
         await room.connect(token, {
           onParticipantsChanged: setParticipants,
+          onAudienceChanged: setAudience,
           onDisconnected: () => {
             setStatus((previous) => (previous === "ended" ? previous : "idle"));
           },
@@ -236,11 +244,12 @@ export function LiveRoomScreen() {
       } else {
         const token = await getPodcastListenerToken(
           sessionID,
-          authStatus === "authenticated",
+          authStatus === "authenticated" && !joinAsAnonymous,
         );
 
         await room.connect(token, {
           onParticipantsChanged: setParticipants,
+          onAudienceChanged: setAudience,
           onDisconnected: () => {
             setStatus((previous) => (previous === "ended" ? previous : "idle"));
           },
@@ -298,9 +307,7 @@ export function LiveRoomScreen() {
     navigation.goBack();
   }
 
-  const listenerCount = host
-    ? Math.max(0, participants - 1)
-    : Math.max(0, participants - 1);
+  const listenerCount = host ? audience.length : participants;
 
   const connected = status === "connected";
 
@@ -386,6 +393,42 @@ export function LiveRoomScreen() {
         </View>
       </View>
 
+      {host && backendStatus === "LIVE" ? (
+        <View style={styles.audiencePanel}>
+          <View style={styles.audienceHeader}>
+            <Text style={styles.audienceTitle}>Audience</Text>
+
+            <Text style={styles.audienceTotal}>{listenerCount} listening</Text>
+          </View>
+
+          {audience.length === 0 ? (
+            <Text style={styles.audienceEmpty}>Waiting for listeners…</Text>
+          ) : (
+            audience.map((listener) => (
+              <View key={listener.id} style={styles.listenerRow}>
+                <View style={styles.listenerAvatar}>
+                  <Text style={styles.listenerAvatarText}>
+                    {listener.anonymous
+                      ? "?"
+                      : listener.name.charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+
+                <View style={styles.listenerDetails}>
+                  <Text style={styles.listenerName}>{listener.name}</Text>
+
+                  <Text style={styles.listenerType}>
+                    {listener.anonymous ? "Anonymous" : "Salem-X user"}
+                  </Text>
+                </View>
+
+                <View style={styles.listenerOnlineDot} />
+              </View>
+            ))
+          )}
+        </View>
+      ) : null}
+
       {error ? (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{error}</Text>
@@ -400,6 +443,32 @@ export function LiveRoomScreen() {
             another session.
           </Text>
         </View>
+      ) : null}
+
+      {!host &&
+      authStatus === "authenticated" &&
+      !connected &&
+      status !== "ended" ? (
+        <Pressable
+          onPress={() => setJoinAsAnonymous((current) => !current)}
+          style={styles.anonymousOption}
+        >
+          <View
+            style={[
+              styles.anonymousCheckbox,
+              joinAsAnonymous && styles.anonymousCheckboxActive,
+            ]}
+          />
+
+          <View style={{ flex: 1 }}>
+            <Text style={styles.anonymousTitle}>Join anonymously</Text>
+
+            <Text style={styles.anonymousDescription}>
+              The host will see “Anonymous listener” instead of your Salem-X
+              name.
+            </Text>
+          </View>
+        </Pressable>
       ) : null}
 
       {!connected && status !== "ended" ? (
@@ -748,5 +817,117 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.85,
+  },
+  audiencePanel: {
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+  },
+
+  audienceHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: spacing.sm,
+  },
+
+  audienceTitle: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  audienceTotal: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+
+  audienceEmpty: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    paddingVertical: spacing.sm,
+  },
+
+  listenerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
+  },
+
+  listenerAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surfaceElevated,
+  },
+
+  listenerAvatarText: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  listenerDetails: {
+    flex: 1,
+  },
+
+  listenerName: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+
+  listenerType: {
+    marginTop: 2,
+    color: colors.textSecondary,
+    fontSize: 10,
+  },
+
+  listenerOnlineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: "#29c46d",
+  },
+
+  anonymousOption: {
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+
+  anonymousCheckbox: {
+    width: 18,
+    height: 18,
+    borderWidth: 1,
+    borderColor: colors.textSecondary,
+    borderRadius: 5,
+  },
+
+  anonymousCheckboxActive: {
+    backgroundColor: colors.primaryOrange,
+    borderColor: colors.primaryOrange,
+  },
+
+  anonymousTitle: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+
+  anonymousDescription: {
+    marginTop: 2,
+    color: colors.textSecondary,
+    fontSize: 10,
+    lineHeight: 15,
   },
 });

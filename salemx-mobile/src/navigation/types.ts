@@ -1,4 +1,7 @@
 export type AuthStackParamList = {
+  AuthLanding: undefined;
+  SignUpMethod: undefined;
+  LoginMethod: undefined;
   Login: undefined;
   Register: undefined;
   VerifyEmail: {

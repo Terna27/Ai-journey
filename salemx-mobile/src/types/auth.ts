@@ -38,6 +38,10 @@ export type LoginRequest = {
   password: string;
 };
 
+export type GoogleLoginRequest = {
+  id_token: string;
+};
+
 export type LoginResponse = AuthTokens & {
   // Temporary backend compatibility alias.
   // Native code must use access_token instead.

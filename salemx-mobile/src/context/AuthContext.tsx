@@ -12,6 +12,7 @@ import {
 import {
   getMe,
   login as loginRequest,
+  loginWithGoogle as googleLoginRequest,
   logout as logoutRequest,
   refreshSession,
 } from "../api/auth";
@@ -46,6 +47,7 @@ type AuthContextValue = {
   artist: AuthArtist | null;
   accessToken: string | null;
   signIn: (input: LoginRequest) => Promise<void>;
+  signInWithGoogle: (idToken: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 };
@@ -164,6 +166,30 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [establishSession, updateAccessToken],
   );
 
+  const signInWithGoogle = useCallback(
+    async (idToken: string) => {
+      const response = await googleLoginRequest({
+        id_token: idToken,
+      });
+
+      await storeRefreshToken(response.refresh_token);
+
+      try {
+        await establishSession(response.access_token);
+      } catch (error) {
+        await clearStoredRefreshToken();
+
+        updateAccessToken(null);
+        setUser(null);
+        setArtist(null);
+        setStatus("unauthenticated");
+
+        throw error;
+      }
+    },
+    [establishSession, updateAccessToken],
+  );
+
   const signOut = useCallback(async () => {
     // Invalidate the current client-side session
     // before any asynchronous network work begins.
@@ -234,10 +260,20 @@ export function AuthProvider({ children }: PropsWithChildren) {
       artist,
       accessToken,
       signIn,
+      signInWithGoogle,
       signOut,
       refreshProfile,
     }),
-    [status, user, artist, accessToken, signIn, signOut, refreshProfile],
+    [
+      status,
+      user,
+      artist,
+      accessToken,
+      signIn,
+      signInWithGoogle,
+      signOut,
+      refreshProfile,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

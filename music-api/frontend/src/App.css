@@ -12807,7 +12807,11 @@ body {
 
 .home-promotion-fallback {
   background:
-    radial-gradient(circle at 78% 28%, rgba(255, 94, 58, 0.34), transparent 32%),
+    radial-gradient(
+      circle at 78% 28%,
+      rgba(255, 94, 58, 0.34),
+      transparent 32%
+    ),
     linear-gradient(135deg, #24171a, #111114 62%, #221719);
 }
 
@@ -13750,4 +13754,54 @@ body {
   .mood-discovery-card-content {
     min-height: 180px;
   }
+}
+
+/* =========================================================
+   LIVE PODCAST — LISTENER IDENTITY
+   ========================================================= */
+
+.live-room-anonymous-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  cursor: pointer;
+}
+
+.live-room-anonymous-option input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.live-room-anonymous-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.live-room-anonymous-option strong {
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 700;
+}
+
+.live-room-anonymous-option small {
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0.68;
+}
+
+.live-room-anonymous-notice {
+  margin: 0;
+  font-size: 11px;
+  opacity: 0.7;
 }

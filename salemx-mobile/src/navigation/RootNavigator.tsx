@@ -33,7 +33,7 @@ import { PodcastHistoryScreen } from "../screens/library/PodcastHistoryScreen";
 import { PodcastDetailsScreen } from "../screens/details/PodcastDetailsScreen";
 import { LiveRoomScreen } from "../screens/LiveRoomScreen";
 import { GoLiveScreen } from "../screens/GoLiveScreen";
-import { MenuScreen, MenuSheet } from "../screens/MenuScreen";
+import { MenuSheet } from "../screens/MenuScreen";
 import { StartLiveScreen } from "../screens/StartLiveScreen";
 import { colors } from "../theme";
 import type { RootStackParamList, RootTabParamList } from "./types";
@@ -85,17 +85,35 @@ function MainTabs() {
       >
         <Tab.Screen
           name="Home"
-          component={HomeScreen}
           options={{
             tabBarIcon: ({ focused }) => (
               <TabIcon name="home" focused={focused} />
             ),
           }}
-        />
+        >
+          {() => (
+            <HomeScreen
+              onOpenProfileMenu={() => {
+                setMenuVisible(true);
+              }}
+            />
+          )}
+        </Tab.Screen>
 
         <Tab.Screen
           name="Search"
           component={SearchScreen}
+          listeners={{
+            tabPress: (event) => {
+              if (status !== "authenticated") {
+                event.preventDefault();
+
+                navigation.navigate("LoginGate", {
+                  message: "Create a free account or log in to search Salem-X.",
+                });
+              }
+            },
+          }}
           options={{
             tabBarIcon: ({ focused }) => (
               <TabIcon name="search" focused={focused} />
@@ -106,6 +124,18 @@ function MainTabs() {
         <Tab.Screen
           name="GoLive"
           component={GoLiveScreen}
+          listeners={{
+            tabPress: (event) => {
+              if (status !== "authenticated") {
+                event.preventDefault();
+
+                navigation.navigate("LoginGate", {
+                  message:
+                    "Create a free account or log in to schedule and host live podcasts.",
+                });
+              }
+            },
+          }}
           options={{
             title: "Go Live",
             tabBarIcon: ({ focused }) => (
@@ -136,21 +166,6 @@ function MainTabs() {
           }}
         />
 
-        <Tab.Screen
-          name="Menu"
-          component={MenuScreen}
-          listeners={{
-            tabPress: (event) => {
-              event.preventDefault();
-              setMenuVisible(true);
-            },
-          }}
-          options={{
-            tabBarIcon: ({ focused }) => (
-              <TabIcon name="menu" focused={focused} />
-            ),
-          }}
-        />
       </Tab.Navigator>
 
       <MenuSheet visible={menuVisible} onClose={() => setMenuVisible(false)} />

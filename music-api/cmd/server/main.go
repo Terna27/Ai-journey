@@ -123,6 +123,10 @@ func main() {
 			db.Pool,
 		)
 
+	authIdentityRepo :=
+		repository.NewAuthIdentityRepository(
+			db.Pool,
+		)
 	userMusicLikeRepo :=
 		repository.NewUserMusicLikeRepository(
 			db.Pool,
@@ -397,7 +401,13 @@ func main() {
 			jwtService,
 		)
 
-	// =========================
+	googleAuthService :=
+		services.NewGoogleAuthService(
+			userService,
+			authIdentityRepo,
+			os.Getenv("GOOGLE_WEB_CLIENT_ID"),
+		)
+		// =========================
 	// CLOUDINARY
 	// =========================
 
@@ -461,6 +471,7 @@ func main() {
 			userService,
 			jwtService,
 			authSessionService,
+			googleAuthService,
 			cloudinaryService,
 			emailVerificationService,
 			passwordResetService,
@@ -660,6 +671,16 @@ func main() {
 	mux.HandleFunc(
 		"POST /api/v1/auth/login",
 		musicHandler.LoginUser,
+	)
+
+	mux.Handle(
+		"POST /api/v1/auth/google",
+		middleware.RateLimit(
+			authTokenLimiter,
+			http.HandlerFunc(
+				musicHandler.GoogleLoginUser,
+			),
+		),
 	)
 
 	// Refresh uses the long-lived refresh credential and therefore

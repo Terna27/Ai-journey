@@ -2,6 +2,7 @@ import { api, authApi } from "./client";
 
 import type {
   ForgotPasswordRequest,
+  GoogleLoginRequest,
   LoginRequest,
   LoginResponse,
   LogoutRequest,
@@ -18,6 +19,10 @@ import type {
 
 export function login(input: LoginRequest) {
   return api.post<LoginResponse>("/api/v1/auth/login", input);
+}
+
+export function loginWithGoogle(input: GoogleLoginRequest) {
+  return api.post<LoginResponse>("/api/v1/auth/google", input);
 }
 
 export function register(input: RegisterRequest) {
