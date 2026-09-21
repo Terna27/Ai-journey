@@ -31,7 +31,7 @@ import { PlaylistsScreen } from "../screens/library/PlaylistsScreen";
 import { RecentlyPlayedScreen } from "../screens/library/RecentlyPlayedScreen";
 import { PodcastHistoryScreen } from "../screens/library/PodcastHistoryScreen";
 import { PodcastDetailsScreen } from "../screens/details/PodcastDetailsScreen";
-import { LiveRoomScreen } from "../screens/details/LiveRoomScreen";
+import { LiveRoomScreen } from "../screens/LiveRoomScreen";
 import { GoLiveScreen } from "../screens/GoLiveScreen";
 import { MenuScreen, MenuSheet } from "../screens/MenuScreen";
 import { StartLiveScreen } from "../screens/StartLiveScreen";
