@@ -550,3 +550,101 @@ func writeAuthError(
 		},
 	)
 }
+
+// OptionalJWTAuth preserves public access while attaching a user identity
+// when a valid Bearer token is supplied.
+//
+// No Authorization header:
+//
+//	request continues anonymously.
+//
+// Authorization header supplied:
+//
+//	it must be a valid Bearer token; malformed or expired credentials
+//	receive the same authentication errors as protected routes.
+func OptionalJWTAuth(
+	jwtService *services.JWTService,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			authHeader := strings.TrimSpace(
+				r.Header.Get("Authorization"),
+			)
+
+			if authHeader == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			parts := strings.Fields(authHeader)
+
+			if len(parts) != 2 ||
+				!strings.EqualFold(parts[0], "Bearer") ||
+				parts[1] == "" {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_AUTHORIZATION_HEADER",
+					"authorization header must use Bearer token",
+				)
+				return
+			}
+
+			identity, err :=
+				jwtService.ValidateIdentity(
+					parts[1],
+				)
+			if err != nil {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_TOKEN",
+					"invalid or expired authentication token",
+				)
+				return
+			}
+
+			ctx := r.Context()
+
+			/*
+			 * Reel personalization is user-specific.
+			 *
+			 * Temporary legacy artist-only tokens intentionally remain
+			 * anonymous here because artist_id and user_id are different
+			 * identities and must never be treated as interchangeable.
+			 */
+			if identity.UserID > 0 {
+				SetUserID(
+					ctx,
+					strconv.Itoa(identity.UserID),
+				)
+
+				ctx = WithUserID(
+					ctx,
+					identity.UserID,
+				)
+			}
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// OptionalJWTAuth preserves public access while attaching a user identity
+// when a valid Bearer token is supplied.
+//
+// No Authorization header:
+//
+//	request continues anonymously.
+//
+// Authorization header supplied:
+//
+//	it must be a valid Bearer token; malformed or expired credentials
+//	receive the same authentication errors as protected routes.

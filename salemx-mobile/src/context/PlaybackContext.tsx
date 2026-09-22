@@ -13,6 +13,7 @@ import {
   useAudioPlayer,
   useAudioPlayerStatus,
 } from "expo-audio";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import {
   completePlaybackSession,
@@ -34,7 +35,11 @@ import type {
 } from "../types/podcast";
 import type { PlaybackRequest, PlaybackSource } from "../types/playback";
 import { useAuth } from "./AuthContext";
-import { adjacentQueueIndex, buildQueueOrder, type RepeatMode } from "../utils/queueOrder";
+import {
+  adjacentQueueIndex,
+  buildQueueOrder,
+  type RepeatMode,
+} from "../utils/queueOrder";
 
 type PlaybackContextValue = {
   currentTrack: MusicTrack | null;
@@ -83,6 +88,24 @@ type PlaybackContextValue = {
 
 const PlaybackContext = createContext<PlaybackContextValue | null>(null);
 
+const LAST_MUSIC_PLAYBACK_PREFIX = "@salemx:last-music-playback:";
+
+type PersistedMusicPlayback = {
+  version: 1;
+  track: MusicTrack;
+  queue: MusicTrack[];
+  currentIndex: number;
+  source: PlaybackSource | null;
+  positionSeconds: number;
+  shuffleEnabled: boolean;
+  repeatMode: RepeatMode;
+  savedAt: string;
+};
+
+function lastMusicPlaybackKey(userID: string | number) {
+  return `${LAST_MUSIC_PLAYBACK_PREFIX}${String(userID)}`;
+}
+
 function normalizePlaybackRequest(request: PlaybackRequest): PlaybackRequest {
   const requestedQueue =
     request.queue.length > 0 ? [...request.queue] : [request.track];
@@ -125,9 +148,13 @@ function normalizePlaybackRequest(request: PlaybackRequest): PlaybackRequest {
 }
 
 export function PlaybackProvider({ children }: PropsWithChildren) {
-  const { status: authStatus } = useAuth();
+  const { status: authStatus, user } = useAuth();
 
   const previousAuthStatusRef = useRef(authStatus);
+
+  const playbackUserIDRef = useRef<string | null>(null);
+
+  const restoredUserIDRef = useRef<string | null>(null);
   /*
    * One player instance for the authenticated application
    * shell. The provider survives screen navigation, so music
@@ -206,14 +233,28 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [shuffleEnabled, setShuffleEnabled] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>("off");
-  const toggleShuffle = useCallback(() => setShuffleEnabled(value => !value), []);
-  const cycleRepeatMode = useCallback(() => setRepeatMode(value => value === "off" ? "all" : value === "all" ? "one" : "off"), []);
+  const toggleShuffle = useCallback(
+    () => setShuffleEnabled((value) => !value),
+    [],
+  );
+  const cycleRepeatMode = useCallback(
+    () =>
+      setRepeatMode((value) =>
+        value === "off" ? "all" : value === "all" ? "one" : "off",
+      ),
+    [],
+  );
   const queueIndexRef = useRef(currentIndex);
   queueIndexRef.current = currentIndex;
-  const queueOrder = useMemo(() => buildQueueOrder(
-    playableKind === "podcast" ? podcastQueue.length : queue.length,
-    queueIndexRef.current, shuffleEnabled,
-  ), [queue, podcastQueue, playableKind, shuffleEnabled]);
+  const queueOrder = useMemo(
+    () =>
+      buildQueueOrder(
+        playableKind === "podcast" ? podcastQueue.length : queue.length,
+        queueIndexRef.current,
+        shuffleEnabled,
+      ),
+    [queue, podcastQueue, playableKind, shuffleEnabled],
+  );
 
   const [source, setSource] = useState<PlaybackSource | null>(null);
 
@@ -581,7 +622,14 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     } else {
       playQueueIndex(target);
     }
-  }, [currentIndex, playableKind, playPodcastQueueIndex, playQueueIndex, queueOrder, repeatMode]);
+  }, [
+    currentIndex,
+    playableKind,
+    playPodcastQueueIndex,
+    playQueueIndex,
+    queueOrder,
+    repeatMode,
+  ]);
 
   const next = useCallback(() => {
     const target = adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
@@ -755,7 +803,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    const nextIndex = repeatMode === "one" ? currentIndex : adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
+    const nextIndex =
+      repeatMode === "one"
+        ? currentIndex
+        : adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
 
     const activeQueueLength =
       playableKind === "podcast" ? podcastQueue.length : queue.length;
@@ -783,9 +834,11 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const playbackError = localPlaybackError ?? playerStatus.error ?? null;
 
-  const hasPrevious = adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode) >= 0;
+  const hasPrevious =
+    adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode) >= 0;
 
-  const hasNext = adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0;
+  const hasNext =
+    adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0;
 
   const positionSeconds = Number.isFinite(playerStatus.currentTime)
     ? Math.max(0, playerStatus.currentTime)
@@ -800,6 +853,214 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       ? Math.min(1, Math.max(0, positionSeconds / durationSeconds))
       : 0;
 
+  const persistLastMusicPlayback = useCallback(
+    (userIDOverride?: string | null) => {
+      const userID =
+        userIDOverride ??
+        (user?.id !== undefined && user?.id !== null
+          ? String(user.id)
+          : playbackUserIDRef.current);
+
+      if (!userID || !currentTrack || playableKind !== "music") {
+        return;
+      }
+
+      const safeQueue = queue.length > 0 ? [...queue] : [currentTrack];
+
+      const safeIndex =
+        currentIndex >= 0 && currentIndex < safeQueue.length
+          ? currentIndex
+          : Math.max(
+              0,
+              safeQueue.findIndex((track) => track.id === currentTrack.id),
+            );
+
+      const snapshot: PersistedMusicPlayback = {
+        version: 1,
+        track: currentTrack,
+        queue: safeQueue,
+        currentIndex: safeIndex,
+        source,
+        positionSeconds: Number.isFinite(playerStatus.currentTime)
+          ? Math.max(0, playerStatus.currentTime)
+          : 0,
+        shuffleEnabled,
+        repeatMode,
+        savedAt: new Date().toISOString(),
+      };
+
+      void AsyncStorage.setItem(
+        lastMusicPlaybackKey(userID),
+        JSON.stringify(snapshot),
+      ).catch(() => {
+        // Playback persistence must never interrupt listening.
+      });
+    },
+    [
+      currentIndex,
+      currentTrack,
+      playableKind,
+      playerStatus.currentTime,
+      queue,
+      repeatMode,
+      shuffleEnabled,
+      source,
+      user?.id,
+    ],
+  );
+
+  /*
+   * Keep the latest music snapshot reasonably fresh without
+   * writing to AsyncStorage on every 500 ms player update.
+   */
+  useEffect(() => {
+    if (
+      authStatus !== "authenticated" ||
+      !user?.id ||
+      !currentTrack ||
+      playableKind !== "music"
+    ) {
+      return;
+    }
+
+    const userID = String(user.id);
+
+    playbackUserIDRef.current = userID;
+
+    persistLastMusicPlayback(userID);
+
+    const interval = setInterval(() => {
+      persistLastMusicPlayback(userID);
+    }, 3000);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [
+    authStatus,
+    currentTrack,
+    playableKind,
+    persistLastMusicPlayback,
+    user?.id,
+  ]);
+
+  /*
+   * Restore the last song for the authenticated user.
+   *
+   * Restoration is intentionally paused. The MiniPlayer is visible,
+   * but playback only resumes after the user taps Play.
+   */
+  useEffect(() => {
+    if (authStatus !== "authenticated" || !user?.id) {
+      return;
+    }
+
+    const userID = String(user.id);
+
+    playbackUserIDRef.current = userID;
+
+    if (restoredUserIDRef.current === userID) {
+      return;
+    }
+
+    restoredUserIDRef.current = userID;
+
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(lastMusicPlaybackKey(userID));
+
+        if (!raw || cancelled) {
+          return;
+        }
+
+        const snapshot = JSON.parse(raw) as PersistedMusicPlayback;
+
+        if (
+          snapshot.version !== 1 ||
+          !snapshot.track ||
+          !snapshot.track.audio_url?.trim()
+        ) {
+          return;
+        }
+
+        const restoredQueue =
+          Array.isArray(snapshot.queue) && snapshot.queue.length > 0
+            ? snapshot.queue
+            : [snapshot.track];
+
+        let restoredIndex = snapshot.currentIndex;
+
+        if (
+          !Number.isInteger(restoredIndex) ||
+          restoredIndex < 0 ||
+          restoredIndex >= restoredQueue.length ||
+          restoredQueue[restoredIndex]?.id !== snapshot.track.id
+        ) {
+          restoredIndex = restoredQueue.findIndex(
+            (track) => track.id === snapshot.track.id,
+          );
+        }
+
+        if (restoredIndex < 0) {
+          restoredIndex = 0;
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        setCurrentTrack(snapshot.track);
+        setCurrentPodcast(null);
+        setCurrentEpisode(null);
+        setPodcastQueue([]);
+        setPlayableKind("music");
+
+        setQueue(restoredQueue);
+        setCurrentIndex(restoredIndex);
+        setSource(snapshot.source ?? null);
+
+        setShuffleEnabled(Boolean(snapshot.shuffleEnabled));
+        setRepeatMode(snapshot.repeatMode ?? "off");
+
+        setLocalPlaybackError(null);
+
+        player.replace({
+          uri: snapshot.track.audio_url.trim(),
+        });
+
+        const restoredPosition = Number.isFinite(snapshot.positionSeconds)
+          ? Math.max(0, snapshot.positionSeconds)
+          : 0;
+
+        if (restoredPosition > 0) {
+          await player.seekTo(restoredPosition);
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        /*
+         * Do not autoplay restored music.
+         */
+        player.pause();
+
+        beginTrackedSession("music", snapshot.track.id);
+      } catch {
+        /*
+         * Invalid or stale local playback state must never
+         * block authentication or Home rendering.
+         */
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, beginTrackedSession, player, user?.id]);
+
   useEffect(() => {
     const previousStatus = previousAuthStatusRef.current;
 
@@ -809,9 +1070,17 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       previousStatus === "authenticated" &&
       authStatus === "unauthenticated"
     ) {
+      /*
+       * Save before clearing the in-memory player.
+       * The persisted snapshot belongs to the previous user.
+       */
+      persistLastMusicPlayback(playbackUserIDRef.current);
+
+      restoredUserIDRef.current = null;
+
       clear();
     }
-  }, [authStatus, clear]);
+  }, [authStatus, clear, persistLastMusicPlayback]);
 
   const value = useMemo<PlaybackContextValue>(
     () => ({

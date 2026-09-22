@@ -1,0 +1,9 @@
+BEGIN;
+
+ALTER TABLE reels
+DROP COLUMN IF EXISTS poster_public_id;
+
+ALTER TABLE reels
+DROP COLUMN IF EXISTS video_public_id;
+
+COMMIT;

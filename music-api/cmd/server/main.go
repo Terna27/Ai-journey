@@ -461,6 +461,65 @@ func main() {
 		)
 
 	// =========================
+	// REELS
+	// =========================
+
+	reelRepo :=
+		repository.NewReelRepository(
+			db.Pool,
+		)
+
+	reelViewRepo :=
+		repository.NewReelViewRepository(
+			db.Pool,
+		)
+
+	reelEngagementRepo :=
+		repository.NewReelEngagementRepository(
+			db.Pool,
+		)
+
+	reelCommentRepo :=
+		repository.NewReelCommentRepository(
+			db.Pool,
+		)
+
+	reelShareRepo :=
+		repository.NewReelShareRepository(
+			db.Pool,
+		)
+
+	reelService :=
+		services.NewReelService(
+			reelRepo,
+		)
+
+	reelViewService :=
+		services.NewReelViewService(
+			reelViewRepo,
+		)
+
+	reelEngagementService :=
+		services.NewReelEngagementService(
+			reelEngagementRepo,
+		)
+
+	reelCommentService :=
+		services.NewReelCommentService(
+			reelCommentRepo,
+		)
+
+	reelShareService :=
+		services.NewReelShareService(
+			reelShareRepo,
+		)
+
+	adminReelService :=
+		services.NewAdminReelService(
+			reelRepo,
+		)
+
+	// =========================
 	// HANDLERS
 	// =========================
 
@@ -521,6 +580,38 @@ func main() {
 	recommendationHandler :=
 		handler.NewRecommendationHandler(
 			recommendationService,
+		)
+
+	reelHandler :=
+		handler.NewReelHandler(
+			reelService,
+			artistService,
+			cloudinaryService,
+		)
+
+	reelViewHandler :=
+		handler.NewReelViewHandler(
+			reelViewService,
+		)
+
+	reelEngagementHandler :=
+		handler.NewReelEngagementHandler(
+			reelEngagementService,
+		)
+
+	reelCommentHandler :=
+		handler.NewReelCommentHandler(
+			reelCommentService,
+		)
+
+	reelShareHandler :=
+		handler.NewReelShareHandler(
+			reelShareService,
+		)
+
+	adminReelHandler :=
+		handler.NewAdminReelHandler(
+			adminReelService,
 		)
 
 	podcastHandler :=
@@ -764,6 +855,229 @@ func main() {
 				http.HandlerFunc(
 					musicHandler.GetMe,
 				),
+			),
+		),
+	)
+
+	// =========================
+	// CREATOR REELS
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/me/reels",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelHandler.CreateMyReel,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// REEL VIEW TRACKING
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/view",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelViewHandler.RecordProgress,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// REEL ENGAGEMENT
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/like",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.Like,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/reels/{id}/like",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.Unlike,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/save",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.Save,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/reels/{id}/save",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.Unsave,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/reels/{id}/engagement",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.GetState,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// REEL COMMENTS
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/reels/{id}/comments",
+		middleware.OptionalJWTAuth(
+			jwtService,
+			http.HandlerFunc(
+				reelCommentHandler.List,
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/comments",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.Create,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/reels/{id}/comments/{commentID}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.Update,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PUT /api/v1/reels/{id}/comments/{commentID}/reaction",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.SetReaction,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/reels/{id}/comments/{commentID}/reaction",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.RemoveReaction,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/reels/{id}/comments/{commentID}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.Delete,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// REEL SHARES
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/share",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelShareHandler.Record,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PUBLIC REELS
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/reels",
+		middleware.OptionalJWTAuth(
+			jwtService,
+			http.HandlerFunc(
+				reelHandler.GetPublicFeed,
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/reels/{id}",
+		middleware.OptionalJWTAuth(
+			jwtService,
+			http.HandlerFunc(
+				reelHandler.GetPublicByID,
 			),
 		),
 	)
@@ -2007,6 +2321,62 @@ func main() {
 	mux.HandleFunc(
 		"GET /api/v1/podcast-live/{id}",
 		podcastLiveHandler.GetPublicLive,
+	)
+
+	// =========================
+	// ADMIN REELS
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/admin/reels/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReelHandler.GetReel,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reels/{id}/approve",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReelHandler.Approve,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reels/{id}/reject",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReelHandler.Reject,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reels/{id}/block",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReelHandler.Block,
+				),
+			),
+		),
 	)
 
 	// =========================

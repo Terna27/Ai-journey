@@ -3,6 +3,8 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useAuth } from "../context/AuthContext";
+
 import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
 
@@ -23,7 +25,7 @@ const menuItems = [
     symbol: "▶",
     title: "Reels",
     subtitle: "Short music videos",
-    route: null,
+    route: "Reels" as const,
   },
   {
     symbol: "+",
@@ -53,6 +55,8 @@ type MenuSheetProps = {
 export function MenuSheet({ visible, onClose }: MenuSheetProps) {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+
+  const { signOut } = useAuth();
 
   return (
     <Modal
@@ -120,6 +124,33 @@ export function MenuSheet({ visible, onClose }: MenuSheetProps) {
                 <Text style={styles.arrow}>›</Text>
               </Pressable>
             ))}
+          </View>
+
+          <View style={styles.logoutSection}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Log out"
+              onPress={() => {
+                onClose();
+
+                void signOut();
+              }}
+              style={({ pressed }) => [
+                styles.logoutButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={styles.logoutIconBox}>
+                <Text style={styles.logoutIcon}>↪</Text>
+              </View>
+
+              <View style={styles.copy}>
+                <Text style={styles.logoutTitle}>Log out</Text>
+                <Text style={styles.logoutSubtitle}>
+                  Sign out of your Salem-X account
+                </Text>
+              </View>
+            </Pressable>
           </View>
         </SafeAreaView>
       </View>
@@ -216,6 +247,51 @@ const styles = StyleSheet.create({
   arrow: { color: colors.textMuted, fontSize: 24 },
   rowDisabled: {
     opacity: 0.48,
+  },
+
+  logoutSection: {
+    marginTop: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+
+  logoutButton: {
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+
+  logoutIconBox: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.md,
+    backgroundColor: "rgba(255,70,70,0.10)",
+  },
+
+  logoutIcon: {
+    color: colors.error,
+    fontSize: 18,
+    fontWeight: "900",
+  },
+
+  logoutTitle: {
+    color: colors.error,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  logoutSubtitle: {
+    marginTop: 3,
+    color: colors.textMuted,
+    fontSize: 10,
   },
 
   pressed: { opacity: 0.7 },

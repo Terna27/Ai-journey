@@ -24,6 +24,7 @@ import { LoginGateScreen } from "../screens/auth/LoginGateScreen";
 import { NowPlayingScreen } from "../screens/playback/NowPlayingScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { PodcastsScreen } from "../screens/PodcastsScreen";
+import { ReelsScreen } from "../screens/ReelsScreen";
 import { SearchScreen } from "../screens/SearchScreen";
 import { LikedSongsScreen } from "../screens/library/LikedSongsScreen";
 import { PlaylistDetailsScreen } from "../screens/library/PlaylistDetailsScreen";
@@ -165,7 +166,6 @@ function MainTabs() {
             ),
           }}
         />
-
       </Tab.Navigator>
 
       <MenuSheet visible={menuVisible} onClose={() => setMenuVisible(false)} />
@@ -296,6 +296,15 @@ export function RootNavigator() {
         name="Podcasts"
         component={PodcastsScreen}
         options={{ title: "Podcasts" }}
+      />
+
+      <Stack.Screen
+        name="Reels"
+        component={ReelsScreen}
+        options={{
+          headerShown: false,
+          animation: "fade",
+        }}
       />
 
       <Stack.Screen
