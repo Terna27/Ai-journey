@@ -20,6 +20,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
   createReelComment,
   deleteReelComment,
+  getReelCommentReactors,
   getReelComments,
   removeReelCommentReaction,
   setReelCommentReaction,
@@ -27,6 +28,7 @@ import {
 } from "../../api/reels";
 import type {
   ReelComment,
+  ReelCommentReactor,
   ReelCommentReactionState,
   ReelCommentReactionType,
 } from "../../types/reel";
@@ -142,13 +144,11 @@ function CommentReactionControl({
     }).start();
   }, [expanded, progress]);
 
-  const selectedReaction =
-    reactions.find((reaction) => reaction.type === comment.viewer_reaction) ??
-    reactions.find((reaction) => reaction.type === "LIKE")!;
+  const selectedReaction = reactions.find(
+    (reaction) => reaction.type === "LIKE",
+  )!;
 
-  const selectedCount = comment.reaction_counts?.[selectedReaction.type] ?? 0;
-
-  const selected = comment.viewer_reaction === selectedReaction.type;
+  const selected = comment.viewer_reaction === "LIKE";
 
   const animatedWidth = progress.interpolate({
     inputRange: [0, 1],
@@ -201,17 +201,6 @@ function CommentReactionControl({
           ]}
         >
           <Text style={styles.reactionEmoji}>{selectedReaction.emoji}</Text>
-
-          {selectedCount > 0 ? (
-            <Text
-              style={[
-                styles.reactionCount,
-                selected && styles.reactionCountSelected,
-              ]}
-            >
-              {selectedCount}
-            </Text>
-          ) : null}
         </Pressable>
       </Animated.View>
 
@@ -298,6 +287,15 @@ export function ReelCommentsSheet({
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
+  const [reactorListVisible, setReactorListVisible] = useState(false);
+  const [reactorListLoading, setReactorListLoading] = useState(false);
+  const [reactorListError, setReactorListError] = useState("");
+  const [reactorListEmoji, setReactorListEmoji] = useState("");
+  const [reactorListCount, setReactorListCount] = useState(0);
+  const [reactorListUsers, setReactorListUsers] = useState<
+    ReelCommentReactor[]
+  >([]);
+
   useEffect(() => {
     if (Platform.OS !== "android") {
       return;
@@ -353,6 +351,11 @@ export function ReelCommentsSheet({
     setExpandedReactionCommentID(null);
     setExpandedReplyIDs(new Set());
     setError("");
+
+    setReactorListVisible(false);
+    setReactorListLoading(false);
+    setReactorListError("");
+    setReactorListUsers([]);
 
     void loadComments();
   }, [loadComments, reelID, visible]);
@@ -546,6 +549,46 @@ export function ReelCommentsSheet({
     }
   };
 
+  const openReactorList = async (
+    comment: ReelComment,
+    reactionType: ReelCommentReactionType,
+    emoji: string,
+    count: number,
+  ) => {
+    if (!reelID || comment.user_id !== currentUserID || count <= 0) {
+      return;
+    }
+
+    setReactorListEmoji(emoji);
+    setReactorListCount(count);
+    setReactorListUsers([]);
+    setReactorListError("");
+    setReactorListVisible(true);
+    setReactorListLoading(true);
+
+    try {
+      const response = await getReelCommentReactors(
+        reelID,
+        comment.id,
+        reactionType,
+      );
+
+      setReactorListCount(response.count);
+      setReactorListUsers(response.users);
+    } catch {
+      setReactorListError("Could not load the people who reacted.");
+    } finally {
+      setReactorListLoading(false);
+    }
+  };
+
+  const closeReactorList = () => {
+    setReactorListVisible(false);
+    setReactorListLoading(false);
+    setReactorListError("");
+    setReactorListUsers([]);
+  };
+
   const openReplyTargetProfile = (comment: ReelComment) => {
     const artistID = comment.reply_to?.artist_id;
 
@@ -561,6 +604,10 @@ export function ReelCommentsSheet({
   const renderComment = (comment: ReelComment, isReply = false) => {
     const own = comment.user_id === currentUserID;
     const reacting = reactionIDs.has(comment.id);
+
+    const activeReactions = reactions.filter(
+      (reaction) => (comment.reaction_counts?.[reaction.type] ?? 0) > 0,
+    );
 
     return (
       <View
@@ -663,6 +710,57 @@ export function ReelCommentsSheet({
                   }}
                 />
               </View>
+
+              {activeReactions.length > 0 ? (
+                <View style={styles.reactionSummary}>
+                  {activeReactions.map((reaction) => {
+                    const count = comment.reaction_counts?.[reaction.type] ?? 0;
+
+                    const selected = comment.viewer_reaction === reaction.type;
+
+                    return (
+                      <Pressable
+                        key={reaction.type}
+                        disabled={reacting}
+                        hitSlop={4}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${reaction.type.toLowerCase()} reaction, ${count}`}
+                        onPress={() => {
+                          if (own) {
+                            void openReactorList(
+                              comment,
+                              reaction.type,
+                              reaction.emoji,
+                              count,
+                            );
+                            return;
+                          }
+
+                          void toggleReaction(comment, reaction.type);
+                        }}
+                        style={({ pressed }) => [
+                          styles.reactionSummaryItem,
+                          selected && styles.reactionSummaryItemSelected,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.reactionSummaryEmoji}>
+                          {reaction.emoji}
+                        </Text>
+
+                        <Text
+                          style={[
+                            styles.reactionSummaryCount,
+                            selected && styles.reactionSummaryCountSelected,
+                          ]}
+                        >
+                          {count}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
             </>
           ) : null}
 
@@ -847,6 +945,102 @@ export function ReelCommentsSheet({
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      {reactorListVisible ? (
+        <View style={styles.reactorOverlay}>
+          <Pressable
+            style={styles.reactorBackdrop}
+            onPress={closeReactorList}
+          />
+
+          <View style={styles.reactorSheet}>
+            <View style={styles.reactorHandle} />
+
+            <View style={styles.reactorHeader}>
+              <Text style={styles.reactorTitle}>
+                {reactorListEmoji} {reactorListCount}
+              </Text>
+
+              <Pressable
+                hitSlop={10}
+                onPress={closeReactorList}
+                accessibilityRole="button"
+                accessibilityLabel="Close reaction list"
+              >
+                <Text style={styles.reactorClose}>×</Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.reactorSubtitle}>People who reacted</Text>
+
+            {reactorListLoading ? (
+              <View style={styles.reactorState}>
+                <ActivityIndicator size="small" color="#FF5E3A" />
+              </View>
+            ) : reactorListError ? (
+              <View style={styles.reactorState}>
+                <Text style={styles.reactorError}>{reactorListError}</Text>
+              </View>
+            ) : reactorListUsers.length === 0 ? (
+              <View style={styles.reactorState}>
+                <Text style={styles.reactorEmpty}>No reactions yet.</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={reactorListUsers}
+                keyExtractor={(item) => String(item.user_id)}
+                style={styles.reactorList}
+                contentContainerStyle={styles.reactorListContent}
+                renderItem={({ item }) => (
+                  <Pressable
+                    disabled={!item.artist_id}
+                    onPress={() => {
+                      if (!item.artist_id) {
+                        return;
+                      }
+
+                      closeReactorList();
+
+                      navigation.navigate("ArtistDetails", {
+                        artistID: item.artist_id,
+                      });
+                    }}
+                    style={({ pressed }) => [
+                      styles.reactorUser,
+                      pressed && item.artist_id ? styles.pressed : null,
+                    ]}
+                  >
+                    {item.avatar ? (
+                      <Image
+                        source={{ uri: item.avatar }}
+                        style={styles.reactorAvatarImage}
+                      />
+                    ) : (
+                      <View style={styles.reactorAvatar}>
+                        <Text style={styles.reactorAvatarText}>
+                          {initials(item.name)}
+                        </Text>
+                      </View>
+                    )}
+
+                    <View style={styles.reactorUserText}>
+                      <Text numberOfLines={1} style={styles.reactorName}>
+                        {item.name}
+                      </Text>
+
+                      {item.artist_id ? (
+                        <Text style={styles.reactorArtistLabel}>
+                          View artist
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                )}
+              />
+            )}
+          </View>
+        </View>
+      ) : null}
     </Modal>
   );
 }
@@ -1103,6 +1297,179 @@ const styles = StyleSheet.create({
 
   reactionCountSelected: {
     color: "#FF8A70",
+  },
+
+  reactionSummary: {
+    marginTop: 5,
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "nowrap",
+    gap: 6,
+  },
+
+  reactionSummaryItem: {
+    height: 24,
+    minWidth: 36,
+    paddingHorizontal: 7,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 3,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.055)",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(255,255,255,0.09)",
+  },
+
+  reactionSummaryItemSelected: {
+    backgroundColor: "rgba(255,94,58,0.12)",
+    borderColor: "rgba(255,94,58,0.42)",
+  },
+
+  reactionSummaryEmoji: {
+    fontSize: 13,
+  },
+
+  reactionSummaryCount: {
+    color: "rgba(255,255,255,0.68)",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+
+  reactionSummaryCountSelected: {
+    color: "#FF9A82",
+  },
+
+  reactorOverlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 100,
+    justifyContent: "flex-end",
+  },
+
+  reactorBackdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "rgba(0,0,0,0.55)",
+  },
+
+  reactorSheet: {
+    maxHeight: "58%",
+    minHeight: 220,
+    paddingBottom: Platform.OS === "ios" ? 24 : 14,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    backgroundColor: "#18181C",
+  },
+
+  reactorHandle: {
+    alignSelf: "center",
+    width: 36,
+    height: 4,
+    marginTop: 8,
+    marginBottom: 8,
+    borderRadius: 2,
+    backgroundColor: "rgba(255,255,255,0.18)",
+  },
+
+  reactorHeader: {
+    minHeight: 38,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  reactorTitle: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  reactorClose: {
+    color: "rgba(255,255,255,0.70)",
+    fontSize: 24,
+    lineHeight: 26,
+  },
+
+  reactorSubtitle: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    color: "rgba(255,255,255,0.48)",
+    fontSize: 10,
+    fontWeight: "600",
+  },
+
+  reactorState: {
+    minHeight: 130,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+
+  reactorError: {
+    color: "#FF8E78",
+    fontSize: 11,
+    textAlign: "center",
+  },
+
+  reactorEmpty: {
+    color: "rgba(255,255,255,0.50)",
+    fontSize: 11,
+  },
+
+  reactorList: {
+    flexGrow: 0,
+  },
+
+  reactorListContent: {
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+  },
+
+  reactorUser: {
+    minHeight: 52,
+    paddingHorizontal: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  reactorAvatarImage: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#28282E",
+  },
+
+  reactorAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#28282E",
+  },
+
+  reactorAvatarText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  reactorUserText: {
+    flex: 1,
+  },
+
+  reactorName: {
+    color: "#D98A3A",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+
+  reactorArtistLabel: {
+    marginTop: 2,
+    color: "rgba(255,255,255,0.42)",
+    fontSize: 9,
+    fontWeight: "600",
   },
 
   replies: {

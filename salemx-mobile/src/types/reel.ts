@@ -159,6 +159,19 @@ export type ReelCommentReactionState = {
   total: number;
 };
 
+export type ReelCommentReactor = {
+  user_id: number;
+  name: string;
+  avatar?: string | null;
+  artist_id?: number | null;
+};
+
+export type ReelCommentReactorsResponse = {
+  reaction_type: ReelCommentReactionType;
+  count: number;
+  users: ReelCommentReactor[];
+};
+
 export type ReelShareResult = {
   share_count: number;
 };

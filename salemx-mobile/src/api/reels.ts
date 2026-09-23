@@ -8,6 +8,7 @@ import type {
   ReelViewSession,
   ReelComment,
   ReelCommentReactionState,
+  ReelCommentReactorsResponse,
   ReelCommentReactionType,
   ReelCommentsResponse,
   ReelShareResult,
@@ -176,6 +177,22 @@ export function removeReelCommentReaction(reelID: number, commentID: number) {
     `/api/v1/reels/${reelID}/comments/${commentID}/reaction`,
     {
       method: "DELETE",
+      authenticated: true,
+    },
+  );
+}
+
+export function getReelCommentReactors(
+  reelID: number,
+  commentID: number,
+  reactionType: ReelCommentReactionType,
+) {
+  return apiRequest<ReelCommentReactorsResponse>(
+    `/api/v1/reels/${reelID}/comments/${commentID}/reactions?type=${encodeURIComponent(
+      reactionType,
+    )}`,
+    {
+      method: "GET",
       authenticated: true,
     },
   );
