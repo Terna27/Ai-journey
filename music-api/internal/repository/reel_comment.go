@@ -973,6 +973,140 @@ func (r *ReelCommentRepository) Delete(
 	return tx.Commit(ctx)
 }
 
+func (r *ReelCommentRepository) ListReactors(
+	ctx context.Context,
+	reelID int64,
+	commentID int64,
+	ownerUserID int,
+	reactionType string,
+	limit int,
+) (models.ReelCommentReactorsResponse, error) {
+	var (
+		commentOwnerID int64
+		deletedAt      *time.Time
+	)
+
+	err := r.db.QueryRow(
+		ctx,
+		`
+			SELECT
+				rc.user_id,
+				rc.deleted_at
+			FROM reel_comments rc
+			JOIN reels r
+			  ON r.id = rc.reel_id
+			WHERE rc.id = $1
+			  AND rc.reel_id = $2
+			  AND r.visibility = 'PUBLIC'
+			  AND r.processing_status = 'READY'
+			  AND r.moderation_status = 'APPROVED'
+			  AND r.published_at IS NOT NULL
+			  AND r.published_at <= NOW()
+			  AND r.deleted_at IS NULL
+		`,
+		commentID,
+		reelID,
+	).Scan(
+		&commentOwnerID,
+		&deletedAt,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.ReelCommentReactorsResponse{},
+			ErrReelCommentNotFound
+	}
+	if err != nil {
+		return models.ReelCommentReactorsResponse{}, err
+	}
+
+	if deletedAt != nil {
+		return models.ReelCommentReactorsResponse{},
+			ErrReelCommentNotFound
+	}
+
+	if commentOwnerID != int64(ownerUserID) {
+		return models.ReelCommentReactorsResponse{},
+			ErrReelCommentForbidden
+	}
+
+	var count int64
+
+	err = r.db.QueryRow(
+		ctx,
+		`
+			SELECT COUNT(*)
+			FROM reel_comment_reactions
+			WHERE comment_id = $1
+			  AND reaction_type = $2
+		`,
+		commentID,
+		reactionType,
+	).Scan(&count)
+	if err != nil {
+		return models.ReelCommentReactorsResponse{}, err
+	}
+
+	rows, err := r.db.Query(
+		ctx,
+		`
+			SELECT
+				u.id,
+				COALESCE(
+					NULLIF(BTRIM(a.name), ''),
+					NULLIF(BTRIM(u.name), ''),
+					'Salem-X User'
+				),
+				NULLIF(BTRIM(a.profile_image_url), ''),
+				a.id
+			FROM reel_comment_reactions rcr
+			JOIN users u
+			  ON u.id = rcr.user_id
+			LEFT JOIN artists a
+			  ON a.user_id = u.id
+			WHERE rcr.comment_id = $1
+			  AND rcr.reaction_type = $2
+			ORDER BY
+				rcr.created_at DESC,
+				rcr.user_id DESC
+			LIMIT $3
+		`,
+		commentID,
+		reactionType,
+		limit,
+	)
+	if err != nil {
+		return models.ReelCommentReactorsResponse{}, err
+	}
+	defer rows.Close()
+
+	users := make([]models.ReelCommentReactor, 0)
+
+	for rows.Next() {
+		var reactor models.ReelCommentReactor
+
+		if err := rows.Scan(
+			&reactor.UserID,
+			&reactor.Name,
+			&reactor.Avatar,
+			&reactor.ArtistID,
+		); err != nil {
+			return models.ReelCommentReactorsResponse{}, err
+		}
+
+		users = append(users, reactor)
+	}
+
+	if err := rows.Err(); err != nil {
+		return models.ReelCommentReactorsResponse{}, err
+	}
+
+	return models.ReelCommentReactorsResponse{
+		ReactionType: reactionType,
+		Count:        count,
+		Users:        users,
+	}, nil
+}
+
 func (r *ReelCommentRepository) SetReaction(
 	ctx context.Context,
 	reelID int64,

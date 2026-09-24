@@ -16,18 +16,23 @@ type ReelHandler struct {
 
 	ArtistService *services.ArtistService
 
+	MusicService *services.MusicService
+
 	CloudinaryService *services.CloudinaryService
 }
 
 func NewReelHandler(
 	service *services.ReelService,
 	artistService *services.ArtistService,
+	musicService *services.MusicService,
 	cloudinaryService *services.CloudinaryService,
 ) *ReelHandler {
 	return &ReelHandler{
 		Service: service,
 
 		ArtistService: artistService,
+
+		MusicService: musicService,
 
 		CloudinaryService: cloudinaryService,
 	}
@@ -93,15 +98,28 @@ func (h *ReelHandler) GetPublicFeed(
 		feed,
 	)
 	if err != nil {
-		if errors.Is(
+		switch {
+		case errors.Is(
 			err,
 			services.ErrReelInvalidInput,
-		) {
+		):
 			WriteError(
 				w,
 				http.StatusBadRequest,
 				"INVALID_REELS_REQUEST",
 				"invalid reels request",
+			)
+			return
+
+		case errors.Is(
+			err,
+			services.ErrReelForbidden,
+		):
+			WriteError(
+				w,
+				http.StatusUnauthorized,
+				"AUTHENTICATION_REQUIRED",
+				"sign in to view Reels from artists you follow",
 			)
 			return
 		}

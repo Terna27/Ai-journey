@@ -252,6 +252,68 @@ func (s *ReelCommentService) Delete(
 	}
 }
 
+func (s *ReelCommentService) ListReactors(
+	ctx context.Context,
+	reelID int64,
+	commentID int64,
+	userID int,
+	reactionType string,
+	limit int,
+) (models.ReelCommentReactorsResponse, error) {
+	reactionType = strings.ToUpper(
+		strings.TrimSpace(reactionType),
+	)
+
+	if reelID <= 0 ||
+		commentID <= 0 ||
+		userID <= 0 {
+		return models.ReelCommentReactorsResponse{},
+			ErrInvalidReelCommentReaction
+	}
+
+	if _, exists :=
+		allowedReelCommentReactions[reactionType]; !exists {
+		return models.ReelCommentReactorsResponse{},
+			ErrInvalidReelCommentReaction
+	}
+
+	if limit <= 0 {
+		limit = 50
+	}
+
+	if limit > 100 {
+		limit = 100
+	}
+
+	result, err := s.repo.ListReactors(
+		ctx,
+		reelID,
+		commentID,
+		userID,
+		reactionType,
+		limit,
+	)
+
+	switch {
+	case errors.Is(
+		err,
+		repository.ErrReelCommentNotFound,
+	):
+		return models.ReelCommentReactorsResponse{},
+			ErrReelCommentNotFound
+
+	case errors.Is(
+		err,
+		repository.ErrReelCommentForbidden,
+	):
+		return models.ReelCommentReactorsResponse{},
+			ErrReelCommentForbidden
+
+	default:
+		return result, err
+	}
+}
+
 func (s *ReelCommentService) SetReaction(
 	ctx context.Context,
 	reelID int64,

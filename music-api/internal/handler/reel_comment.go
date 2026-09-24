@@ -478,6 +478,136 @@ func (h *ReelCommentHandler) Delete(
 	}
 }
 
+func (h *ReelCommentHandler) ListReactors(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, ok :=
+		middleware.UserIDFromContext(
+			r.Context(),
+		)
+	if !ok {
+		WriteError(
+			w,
+			http.StatusUnauthorized,
+			"AUTHENTICATION_REQUIRED",
+			"user authentication is required",
+		)
+		return
+	}
+
+	reelID, ok :=
+		parsePositiveReelID(
+			w,
+			r.PathValue("id"),
+		)
+	if !ok {
+		return
+	}
+
+	commentID, ok :=
+		parsePositiveCommentID(
+			w,
+			r.PathValue("commentID"),
+		)
+	if !ok {
+		return
+	}
+
+	reactionType :=
+		r.URL.Query().Get("type")
+
+	limit := 50
+
+	if rawLimit :=
+		strings.TrimSpace(
+			r.URL.Query().Get("limit"),
+		); rawLimit != "" {
+
+		parsed, err :=
+			strconv.Atoi(rawLimit)
+
+		if err != nil ||
+			parsed <= 0 ||
+			parsed > 100 {
+			WriteError(
+				w,
+				http.StatusBadRequest,
+				"INVALID_REACTION_LIMIT",
+				"limit must be between 1 and 100",
+			)
+			return
+		}
+
+		limit = parsed
+	}
+
+	result, err :=
+		h.service.ListReactors(
+			r.Context(),
+			reelID,
+			commentID,
+			userID,
+			reactionType,
+			limit,
+		)
+
+	switch {
+	case errors.Is(
+		err,
+		services.ErrInvalidReelCommentReaction,
+	):
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_REACTION",
+			"invalid reaction type",
+		)
+
+	case errors.Is(
+		err,
+		services.ErrReelCommentNotFound,
+	):
+		WriteError(
+			w,
+			http.StatusNotFound,
+			"COMMENT_NOT_FOUND",
+			"comment not found",
+		)
+
+	case errors.Is(
+		err,
+		services.ErrReelCommentForbidden,
+	):
+		WriteError(
+			w,
+			http.StatusForbidden,
+			"REACTION_LIST_FORBIDDEN",
+			"only the comment owner can view who reacted",
+		)
+
+	case err != nil:
+		log.Printf(
+			"list reel comment reactors failed: %v",
+			err,
+		)
+
+		WriteError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"failed to load reactions",
+		)
+
+	default:
+		WriteJSON(
+			w,
+			http.StatusOK,
+			result,
+		)
+	}
+}
+
 func (h *ReelCommentHandler) SetReaction(
 	w http.ResponseWriter,
 	r *http.Request,

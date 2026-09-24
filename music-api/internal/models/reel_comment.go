@@ -60,6 +60,20 @@ type ReelCommentReactionState struct {
 	Total int64 `json:"total"`
 }
 
+type ReelCommentReactor struct {
+	UserID int64  `json:"user_id"`
+	Name   string `json:"name"`
+
+	Avatar   *string `json:"avatar,omitempty"`
+	ArtistID *int64  `json:"artist_id,omitempty"`
+}
+
+type ReelCommentReactorsResponse struct {
+	ReactionType string               `json:"reaction_type"`
+	Count        int64                `json:"count"`
+	Users        []ReelCommentReactor `json:"users"`
+}
+
 type ReelShareResult struct {
 	ShareCount int64 `json:"share_count"`
 }

@@ -7,6 +7,7 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -45,6 +46,7 @@ func (e reelMediaValidationError) Error() string {
 //   - video      required
 //   - poster     optional
 //   - caption    optional
+//   - music_id   optional: public Salem-X music ID
 //   - visibility optional: PUBLIC | FOLLOWERS | PRIVATE
 func (h *ReelHandler) CreateMyReel(
 	w http.ResponseWriter,
@@ -66,6 +68,7 @@ func (h *ReelHandler) CreateMyReel(
 	}
 
 	if h.ArtistService == nil ||
+		h.MusicService == nil ||
 		h.CloudinaryService == nil {
 		log.Printf(
 			"CreateMyReel: creator media services are unavailable",
@@ -80,25 +83,28 @@ func (h *ReelHandler) CreateMyReel(
 		return
 	}
 
+	/*
+	 * Every verified Salem-X user may create a Reel.
+	 *
+	 * ArtistID is attached only when the account also has an
+	 * artist profile. Normal listeners remain valid Reel creators
+	 * with artist_id = NULL.
+	 */
+	var artistID *int64
+
 	artist, err :=
 		h.ArtistService.GetByUserID(
 			r.Context(),
 			userID,
 		)
 
-	if errors.Is(err, pgx.ErrNoRows) {
-		WriteError(
-			w,
-			http.StatusForbidden,
-			"CREATOR_PROFILE_REQUIRED",
-			"an artist profile is required to upload reels",
-		)
-		return
-	}
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// Normal user. Leave artistID nil.
 
-	if err != nil {
+	case err != nil:
 		log.Printf(
-			"CreateMyReel: load artist for user %d: %v",
+			"CreateMyReel: load optional artist for user %d: %v",
 			userID,
 			err,
 		)
@@ -110,6 +116,10 @@ func (h *ReelHandler) CreateMyReel(
 			"failed to verify reel creator",
 		)
 		return
+
+	default:
+		value := int64(artist.ID)
+		artistID = &value
 	}
 
 	r.Body =
@@ -195,6 +205,71 @@ func (h *ReelHandler) CreateMyReel(
 			"caption must not exceed 2200 characters",
 		)
 		return
+	}
+
+	var musicID *int64
+
+	rawMusicID :=
+		strings.TrimSpace(
+			r.FormValue("music_id"),
+		)
+
+	if rawMusicID != "" {
+		parsedMusicID, parseErr :=
+			strconv.Atoi(rawMusicID)
+
+		if parseErr != nil || parsedMusicID <= 0 {
+			WriteError(
+				w,
+				http.StatusBadRequest,
+				"INVALID_REEL_MUSIC",
+				"music_id must be a positive integer",
+			)
+			return
+		}
+
+		/*
+		 * Use the public music lookup rather than trusting the client.
+		 * Hidden/moderated/nonexistent tracks therefore cannot be
+		 * attached to newly created public-facing Reels.
+		 */
+		_, musicErr :=
+			h.MusicService.GetMusic(
+				r.Context(),
+				parsedMusicID,
+			)
+
+		if errors.Is(
+			musicErr,
+			services.ErrMusicNotFound,
+		) {
+			WriteError(
+				w,
+				http.StatusBadRequest,
+				"INVALID_REEL_MUSIC",
+				"selected music is not available",
+			)
+			return
+		}
+
+		if musicErr != nil {
+			log.Printf(
+				"CreateMyReel: validate music %d: %v",
+				parsedMusicID,
+				musicErr,
+			)
+
+			WriteError(
+				w,
+				http.StatusInternalServerError,
+				"REEL_MUSIC_LOOKUP_FAILED",
+				"failed to validate selected music",
+			)
+			return
+		}
+
+		value := int64(parsedMusicID)
+		musicID = &value
 	}
 
 	visibility :=
@@ -302,14 +377,12 @@ func (h *ReelHandler) CreateMyReel(
 		captionPtr = &caption
 	}
 
-	artistID := int64(artist.ID)
-
 	created, err :=
 		h.Service.Create(
 			r.Context(),
 			services.CreateReelInput{
 				CreatorUserID: int64(userID),
-				ArtistID:      &artistID,
+				ArtistID:      artistID,
 
 				VideoURL: uploadedVideo.URL,
 
@@ -319,6 +392,8 @@ func (h *ReelHandler) CreateMyReel(
 				PosterPublicID: posterPublicID,
 
 				Caption: captionPtr,
+
+				MusicID: musicID,
 
 				DurationMS: 0,
 
@@ -331,11 +406,9 @@ func (h *ReelHandler) CreateMyReel(
 				 * PENDING and the worker will promote it to
 				 * READY.
 				 */
-				ProcessingStatus:
-					models.ReelProcessingReady,
+				ProcessingStatus: models.ReelProcessingReady,
 
-				ModerationStatus:
-					models.ReelModerationPending,
+				ModerationStatus: models.ReelModerationPending,
 
 				PublishedAt: nil,
 			},

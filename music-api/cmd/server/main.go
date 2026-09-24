@@ -586,6 +586,7 @@ func main() {
 		handler.NewReelHandler(
 			reelService,
 			artistService,
+			musicService,
 			cloudinaryService,
 		)
 
@@ -997,6 +998,19 @@ func main() {
 				userRepo,
 				http.HandlerFunc(
 					reelCommentHandler.Update,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/reels/{id}/comments/{commentID}/reactions",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.ListReactors,
 				),
 			),
 		),
