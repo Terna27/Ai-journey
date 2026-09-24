@@ -14,9 +14,12 @@ import type {
   ReelShareResult,
 } from "../types/reel";
 
+export type ReelFeedMode = "for_you" | "following";
+
 type GetReelsOptions = {
   limit?: number;
   cursor?: string | null;
+  feed?: ReelFeedMode;
 };
 
 /*
@@ -37,6 +40,10 @@ export function getReels(options: GetReelsOptions = {}) {
 
   if (options.cursor) {
     params.set("cursor", options.cursor);
+  }
+
+  if (options.feed) {
+    params.set("feed", options.feed);
   }
 
   const query = params.toString();

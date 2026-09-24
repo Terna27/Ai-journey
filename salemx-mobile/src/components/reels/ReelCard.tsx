@@ -19,6 +19,7 @@ type Props = {
   screenFocused: boolean;
   height: number;
   onArtistPress?: (artistID: number) => void;
+  onMusicPress?: (item: ReelFeedItem) => void;
   onLikePress?: (item: ReelFeedItem) => void;
   onSavePress?: (item: ReelFeedItem) => void;
   onFollowPress?: (item: ReelFeedItem) => void;
@@ -45,6 +46,7 @@ export function ReelCard({
   screenFocused,
   height,
   onArtistPress,
+  onMusicPress,
   onLikePress,
   onSavePress,
   onFollowPress,
@@ -215,8 +217,8 @@ export function ReelCard({
       <View pointerEvents="none" style={styles.topShade} />
       <View pointerEvents="none" style={styles.bottomShade} />
 
-      <View style={styles.content}>
-        <View style={styles.details}>
+      <View pointerEvents="box-none" style={styles.content}>
+        <View pointerEvents="box-none" style={styles.details}>
           <Pressable
             disabled={!artist?.id}
             onPress={openArtist}
@@ -273,21 +275,55 @@ export function ReelCard({
           </Pressable>
 
           {item.reel.caption ? (
-            <Text numberOfLines={3} style={styles.caption}>
-              {item.reel.caption}
-            </Text>
-          ) : null}
-
-          {item.music ? (
-            <View style={styles.musicPill}>
-              <Text numberOfLines={1} style={styles.musicText}>
-                ♪ {item.music.title} · {item.music.artist_name}
+            <View pointerEvents="none">
+              <Text numberOfLines={3} style={styles.caption}>
+                {item.reel.caption}
               </Text>
             </View>
           ) : null}
+
+          {item.music ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Play full song ${item.music.title}`}
+              onPress={() => {
+                /*
+                 * Explicitly stop the Reel before handing playback
+                 * to Salem-X's normal music player.
+                 */
+                if (active && screenFocused) {
+                  setManuallyPaused(true);
+
+                  try {
+                    player.pause();
+                  } catch {
+                    // expo-video may release during navigation.
+                  }
+                }
+
+                onMusicPress?.(item);
+              }}
+              style={({ pressed }) => [
+                styles.musicPill,
+                pressed && styles.musicPillPressed,
+              ]}
+            >
+              <Ionicons name="musical-note" size={12} color="#FFFFFF" />
+
+              <Text numberOfLines={1} style={styles.musicText}>
+                {item.music.title} · {item.music.artist_name}
+              </Text>
+
+              <Ionicons
+                name="play-circle-outline"
+                size={15}
+                color="rgba(255,255,255,0.86)"
+              />
+            </Pressable>
+          ) : null}
         </View>
 
-        <View style={styles.actions}>
+        <View pointerEvents="box-none" style={styles.actions}>
           <Pressable
             accessibilityLabel={item.viewer.liked ? "Unlike Reel" : "Like Reel"}
             accessibilityRole="button"
@@ -526,15 +562,25 @@ const styles = StyleSheet.create({
 
   musicPill: {
     alignSelf: "flex-start",
-    maxWidth: 260,
+    maxWidth: 280,
     marginTop: 10,
+    minHeight: 30,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: "rgba(0,0,0,0.42)",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 15,
+    backgroundColor: "rgba(0,0,0,0.46)",
+  },
+
+  musicPillPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.98 }],
   },
 
   musicText: {
+    flexShrink: 1,
     color: "#FFFFFF",
     fontSize: 10,
     fontWeight: "700",

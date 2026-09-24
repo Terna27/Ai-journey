@@ -2,10 +2,11 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   Linking,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -138,6 +139,40 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
   const { pause: pauseMusicForPromotion } = usePlayback();
 
   const playTrackQueue = usePlayTrackQueue();
+
+  const homeSwipeResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: () => false,
+
+      onMoveShouldSetPanResponderCapture: (_, gesture) => {
+        const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+
+        /*
+         * Do not interfere with normal taps or short horizontal
+         * movements in music carousels. Only capture a deliberate
+         * swipe toward Reels.
+         */
+        return horizontal && gesture.dx < -90;
+      },
+
+      onPanResponderRelease: (_, gesture) => {
+        const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+
+        if (
+          horizontal &&
+          gesture.dx < -90 &&
+          (gesture.vx < -0.25 || Math.abs(gesture.dx) > 130)
+        ) {
+          navigation.navigate("Reels");
+        }
+      },
+
+      onPanResponderTerminate: () => {
+        // Another native gesture won ownership; leave Home unchanged.
+      },
+    }),
+  ).current;
 
   const [discoveryState, setDiscoveryState] =
     useState<DiscoveryState>("loading");
@@ -356,254 +391,345 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
   return (
     <Screen>
-      <View style={styles.topBar}>
-        <PlatformBrand />
+      <View {...homeSwipeResponder.panHandlers} style={styles.homeSwipeSurface}>
+        <View style={styles.topBar}>
+          <View style={styles.topBarSide}>
+            <PlatformBrand />
+          </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open profile menu"
-          hitSlop={8}
-          onPress={onOpenProfileMenu}
-          style={({ pressed }) => [
-            styles.avatar,
-            pressed && styles.avatarPressed,
-          ]}
-        >
-          <Text style={styles.avatarText}>
-            {user?.name?.trim().charAt(0).toUpperCase() ||
-              user?.email?.trim().charAt(0).toUpperCase() ||
-              "S"}
-          </Text>
-        </Pressable>
-      </View>
+          <View style={styles.homeTabs}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: true }}
+              hitSlop={8}
+              style={styles.homeTab}
+            >
+              <Text style={[styles.homeTabText, styles.homeTabTextActive]}>
+                Music
+              </Text>
 
-      <Text style={styles.greeting}>
-        {firstName ? `Good to see you, ${firstName}.` : "Good to see you."}
-      </Text>
+              <View style={styles.homeTabIndicator} />
+            </Pressable>
 
-      {featuredArtist ? (
-        <FeaturedArtistHero
-          key={featuredArtist.id}
-          artist={featuredArtist}
-          onPlaybackEnd={advanceFeaturedArtist}
-          onPlaybackError={advanceFeaturedArtist}
-          onPress={() => {
-            navigation.navigate("ArtistDetails", {
-              artistID: featuredArtist.id,
-            });
-          }}
-        />
-      ) : (
-        <View style={styles.fallbackHero}>
-          <View style={styles.heroGlow} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: false }}
+              accessibilityLabel="Open Reels"
+              hitSlop={8}
+              onPress={() => {
+                navigation.navigate("Reels");
+              }}
+              style={({ pressed }) => [
+                styles.homeTab,
+                pressed && styles.homeTabPressed,
+              ]}
+            >
+              <Text style={styles.homeTabText}>Reels</Text>
+            </Pressable>
+          </View>
 
-          <Text style={styles.eyebrow}>
-            {settings.platform_name.toUpperCase()}
-          </Text>
-
-          <Text style={styles.heroTitle}>
-            Your sound.
-            {"\n"}
-            Your world.
-          </Text>
-
-          <Text style={styles.heroDescription}>
-            Music, podcasts and live audio in one experience.
-          </Text>
+          <View style={[styles.topBarSide, styles.topBarSideRight]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open profile menu"
+              hitSlop={8}
+              onPress={onOpenProfileMenu}
+              style={({ pressed }) => [
+                styles.avatar,
+                pressed && styles.avatarPressed,
+              ]}
+            >
+              <Text style={styles.avatarText}>
+                {user?.name?.trim().charAt(0).toUpperCase() ||
+                  user?.email?.trim().charAt(0).toUpperCase() ||
+                  "S"}
+              </Text>
+            </Pressable>
+          </View>
         </View>
-      )}
 
-      <HomeCollectionCards
-        onOpen={(collection) =>
-          navigation.navigate("HomeCollection", { collection })
-        }
-        onLikedSongs={() => {
-          if (authStatus !== "authenticated") {
-            navigation.navigate("LoginGate", {
-              message: "Sign in to see your liked songs.",
-            });
-            return;
-          }
-          navigation.navigate("LikedSongs");
-        }}
-      />
+        <Text style={styles.greeting}>
+          {firstName ? `Good to see you, ${firstName}.` : "Good to see you."}
+        </Text>
 
-      {homePromotions.after_new_music[0] ? (
-        <HomePromoVideo
-          promotion={homePromotions.after_new_music[0]}
-          onPress={() => {
-            void openPromotion(homePromotions.after_new_music[0]);
-          }}
-          onRequestAudiblePlayback={() => {
-            pauseMusicForPromotion();
-          }}
-        />
-      ) : null}
-
-      <PersonalHomeCards />
-
-      {discoveryState === "loading" && !hasDiscovery ? (
-        <View style={styles.stateSpacing}>
-          <LoadingState
-            title="Loading your music"
-            message={`Fetching the latest catalog from ${settings.platform_name}.`}
-          />
-        </View>
-      ) : null}
-
-      {discoveryState === "error" && !hasDiscovery ? (
-        <View style={styles.stateSpacing}>
-          <ErrorState
-            title="Music is temporarily unavailable"
-            message={discoveryError}
-            onRetry={() => {
-              void loadHome();
+        {featuredArtist ? (
+          <FeaturedArtistHero
+            key={featuredArtist.id}
+            artist={featuredArtist}
+            onPlaybackEnd={advanceFeaturedArtist}
+            onPlaybackError={advanceFeaturedArtist}
+            onPress={() => {
+              navigation.navigate("ArtistDetails", {
+                artistID: featuredArtist.id,
+              });
             }}
           />
-        </View>
-      ) : null}
+        ) : (
+          <View style={styles.fallbackHero}>
+            <View style={styles.heroGlow} />
 
-      {listeningHistory.length > 0 ? (
-        <>
-          <SectionHeader
-            title="Recently played"
-            subtitle="Pick up from your listening history"
-          />
+            <Text style={styles.eyebrow}>
+              {settings.platform_name.toUpperCase()}
+            </Text>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}
-          >
-            {listeningHistory.map((item) => (
-              <TrackCard
-                key={item.music.id}
-                track={item.music}
-                onPress={() => {
-                  if (authStatus !== "authenticated") {
-                    navigation.navigate("LoginGate", {
-                      message: "Sign in to play music on Salem-X.",
-                    });
-                    return;
-                  }
+            <Text style={styles.heroTitle}>
+              Your sound.
+              {"\n"}
+              Your world.
+            </Text>
 
-                  playTrackQueue({
-                    track: item.music,
-                    queue: listeningHistory.map(
-                      (historyItem) => historyItem.music,
-                    ),
-                    source: {
-                      type: "home",
-                      id: "recently-played",
-                      title: "Recently played",
-                    },
-                  });
-                }}
-              />
-            ))}
-          </ScrollView>
-        </>
-      ) : null}
+            <Text style={styles.heroDescription}>
+              Music, podcasts and live audio in one experience.
+            </Text>
+          </View>
+        )}
 
-      {homePromotions.after_new_releases[0] ? (
-        <HomePromoVideo
-          promotion={homePromotions.after_new_releases[0]}
-          onPress={() => {
-            void openPromotion(homePromotions.after_new_releases[0]);
-          }}
-          onRequestAudiblePlayback={() => {
-            pauseMusicForPromotion();
+        <HomeCollectionCards
+          onOpen={(collection) =>
+            navigation.navigate("HomeCollection", { collection })
+          }
+          onLikedSongs={() => {
+            if (authStatus !== "authenticated") {
+              navigation.navigate("LoginGate", {
+                message: "Sign in to see your liked songs.",
+              });
+              return;
+            }
+            navigation.navigate("LikedSongs");
           }}
         />
-      ) : null}
 
-      {discovery.popular_artists.length > 0 ? (
-        <>
-          <SectionHeader
-            title="Popular artists"
-            subtitle="Artists listeners are discovering"
+        {homePromotions.after_new_music[0] ? (
+          <HomePromoVideo
+            promotion={homePromotions.after_new_music[0]}
+            onPress={() => {
+              void openPromotion(homePromotions.after_new_music[0]);
+            }}
+            onRequestAudiblePlayback={() => {
+              pauseMusicForPromotion();
+            }}
           />
+        ) : null}
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}
-          >
-            {discovery.popular_artists.map((artist) => (
-              <ArtistCard
-                key={artist.id}
-                artist={artist}
-                onPress={() => {
-                  navigation.navigate("ArtistDetails", {
-                    artistID: artist.id,
-                  });
-                }}
-              />
-            ))}
-          </ScrollView>
-        </>
-      ) : null}
+        <PersonalHomeCards />
 
-      {discovery.genres.length > 0 ? (
-        <GenreVideoSection>
-          {discovery.genres.map((genre) => (
-            <GenreCard
-              key={genre.name}
-              genre={genre}
-              onPress={() => {
-                navigation.navigate("GenreBrowse", {
-                  genre: genre.name,
-                });
+        {discoveryState === "loading" && !hasDiscovery ? (
+          <View style={styles.stateSpacing}>
+            <LoadingState
+              title="Loading your music"
+              message={`Fetching the latest catalog from ${settings.platform_name}.`}
+            />
+          </View>
+        ) : null}
+
+        {discoveryState === "error" && !hasDiscovery ? (
+          <View style={styles.stateSpacing}>
+            <ErrorState
+              title="Music is temporarily unavailable"
+              message={discoveryError}
+              onRetry={() => {
+                void loadHome();
               }}
             />
-          ))}
-        </GenreVideoSection>
-      ) : null}
+          </View>
+        ) : null}
 
-      <MoodFeatureCard
-        onPress={() => {
-          navigation.navigate("Moods");
-        }}
-      />
+        {listeningHistory.length > 0 ? (
+          <>
+            <SectionHeader
+              title="Recently played"
+              subtitle="Pick up from your listening history"
+            />
 
-      {discoveryState === "error" && hasDiscovery ? (
-        <View style={styles.stateSpacing}>
-          <StaleDataNotice
-            message="Refresh failed. Showing the last loaded music."
-            onRetry={() => {
-              void loadHome();
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.horizontalList}
+            >
+              {listeningHistory.map((item) => (
+                <TrackCard
+                  key={item.music.id}
+                  track={item.music}
+                  onPress={() => {
+                    if (authStatus !== "authenticated") {
+                      navigation.navigate("LoginGate", {
+                        message: "Sign in to play music on Salem-X.",
+                      });
+                      return;
+                    }
+
+                    playTrackQueue({
+                      track: item.music,
+                      queue: listeningHistory.map(
+                        (historyItem) => historyItem.music,
+                      ),
+                      source: {
+                        type: "home",
+                        id: "recently-played",
+                        title: "Recently played",
+                      },
+                    });
+                  }}
+                />
+              ))}
+            </ScrollView>
+          </>
+        ) : null}
+
+        {homePromotions.after_new_releases[0] ? (
+          <HomePromoVideo
+            promotion={homePromotions.after_new_releases[0]}
+            onPress={() => {
+              void openPromotion(homePromotions.after_new_releases[0]);
+            }}
+            onRequestAudiblePlayback={() => {
+              pauseMusicForPromotion();
             }}
           />
-        </View>
-      ) : null}
+        ) : null}
 
-      {hasDiscovery ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Refresh Home"
+        {discovery.popular_artists.length > 0 ? (
+          <>
+            <SectionHeader
+              title="Popular artists"
+              subtitle="Artists listeners are discovering"
+            />
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.horizontalList}
+            >
+              {discovery.popular_artists.map((artist) => (
+                <ArtistCard
+                  key={artist.id}
+                  artist={artist}
+                  onPress={() => {
+                    navigation.navigate("ArtistDetails", {
+                      artistID: artist.id,
+                    });
+                  }}
+                />
+              ))}
+            </ScrollView>
+          </>
+        ) : null}
+
+        {discovery.genres.length > 0 ? (
+          <GenreVideoSection>
+            {discovery.genres.map((genre) => (
+              <GenreCard
+                key={genre.name}
+                genre={genre}
+                onPress={() => {
+                  navigation.navigate("GenreBrowse", {
+                    genre: genre.name,
+                  });
+                }}
+              />
+            ))}
+          </GenreVideoSection>
+        ) : null}
+
+        <MoodFeatureCard
           onPress={() => {
-            void loadHome();
+            navigation.navigate("Moods");
           }}
-          disabled={discoveryState === "loading"}
-          style={({ pressed }) => [
-            styles.refreshButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.refreshText}>
-            {discoveryState === "loading" ? "Refreshing..." : "Refresh"}
-          </Text>
-        </Pressable>
-      ) : null}
+        />
+
+        {discoveryState === "error" && hasDiscovery ? (
+          <View style={styles.stateSpacing}>
+            <StaleDataNotice
+              message="Refresh failed. Showing the last loaded music."
+              onRetry={() => {
+                void loadHome();
+              }}
+            />
+          </View>
+        ) : null}
+
+        {hasDiscovery ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Refresh Home"
+            onPress={() => {
+              void loadHome();
+            }}
+            disabled={discoveryState === "loading"}
+            style={({ pressed }) => [
+              styles.refreshButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.refreshText}>
+              {discoveryState === "loading" ? "Refreshing..." : "Refresh"}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  homeSwipeSurface: {
+    flexGrow: 1,
+  },
+
   topBar: {
+    marginTop: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+  },
+
+  topBarSide: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "flex-start",
+  },
+
+  topBarSideRight: {
+    alignItems: "flex-end",
+  },
+
+  homeTabs: {
+    marginTop: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 18,
+  },
+
+  homeTab: {
+    minHeight: 38,
+    paddingHorizontal: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  homeTabText: {
+    color: "rgba(255,255,255,0.58)",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  homeTabTextActive: {
+    color: "#FFFFFF",
+    fontWeight: "900",
+  },
+
+  homeTabIndicator: {
+    position: "absolute",
+    bottom: 2,
+    width: 18,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: "#FF5E3A",
+  },
+
+  homeTabPressed: {
+    opacity: 0.68,
   },
 
   greeting: {

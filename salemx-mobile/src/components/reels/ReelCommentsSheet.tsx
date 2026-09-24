@@ -1,11 +1,13 @@
 import {
   ActivityIndicator,
   Animated,
+  Dimensions,
   FlatList,
   Image,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -41,6 +43,15 @@ type Props = {
   onClose: () => void;
   onCommentCountChange: (reelID: number, delta: number) => void;
 };
+
+const SCREEN_HEIGHT = Dimensions.get("window").height;
+
+const COMMENT_SHEET_HEIGHT = SCREEN_HEIGHT * 0.88;
+
+const COMMENT_SHEET_EXPANDED = 0;
+const COMMENT_SHEET_NORMAL = SCREEN_HEIGHT * 0.2;
+const COMMENT_SHEET_COLLAPSED = SCREEN_HEIGHT * 0.43;
+const COMMENT_SHEET_CLOSE_THRESHOLD = SCREEN_HEIGHT * 0.58;
 
 const reactions: Array<{
   type: ReelCommentReactionType;
@@ -287,6 +298,13 @@ export function ReelCommentsSheet({
 
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
+  const sheetTranslateY = useRef(
+    new Animated.Value(COMMENT_SHEET_NORMAL),
+  ).current;
+
+  const sheetDragStartRef = useRef(COMMENT_SHEET_NORMAL);
+  const commentListScrollYRef = useRef(0);
+
   const [reactorListVisible, setReactorListVisible] = useState(false);
   const [reactorListLoading, setReactorListLoading] = useState(false);
   const [reactorListError, setReactorListError] = useState("");
@@ -295,6 +313,213 @@ export function ReelCommentsSheet({
   const [reactorListUsers, setReactorListUsers] = useState<
     ReelCommentReactor[]
   >([]);
+
+  const animateCommentSheetTo = useCallback(
+    (target: number) => {
+      sheetDragStartRef.current = target;
+
+      Animated.spring(sheetTranslateY, {
+        toValue: target,
+        damping: 24,
+        stiffness: 230,
+        mass: 0.8,
+        useNativeDriver: true,
+      }).start();
+    },
+    [sheetTranslateY],
+  );
+
+  const commentSheetPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+
+      onMoveShouldSetPanResponder: (_, gesture) => {
+        const vertical =
+          Math.abs(gesture.dy) > 3 &&
+          Math.abs(gesture.dy) > Math.abs(gesture.dx);
+
+        if (!vertical) {
+          return false;
+        }
+
+        const sheetIsExpanded =
+          sheetDragStartRef.current <= COMMENT_SHEET_EXPANDED + 2;
+
+        /*
+         * While the sheet is not fully expanded, any vertical swipe
+         * anywhere inside it should move the sheet.
+         */
+        if (!sheetIsExpanded) {
+          return true;
+        }
+
+        /*
+         * Once fully expanded:
+         * - upward swipes belong to FlatList scrolling
+         * - downward swipes move the sheet only when the list
+         *   is already at its top.
+         */
+        if (gesture.dy < 0) {
+          return false;
+        }
+
+        return commentListScrollYRef.current <= 1;
+      },
+
+      onMoveShouldSetPanResponderCapture: (_, gesture) => {
+        const vertical =
+          Math.abs(gesture.dy) > 3 &&
+          Math.abs(gesture.dy) > Math.abs(gesture.dx);
+
+        if (!vertical) {
+          return false;
+        }
+
+        const sheetIsExpanded =
+          sheetDragStartRef.current <= COMMENT_SHEET_EXPANDED + 2;
+
+        if (!sheetIsExpanded) {
+          return true;
+        }
+
+        if (gesture.dy < 0) {
+          return false;
+        }
+
+        return commentListScrollYRef.current <= 1;
+      },
+
+      onPanResponderGrant: () => {
+        sheetTranslateY.stopAnimation((value) => {
+          sheetDragStartRef.current = value;
+        });
+      },
+
+      onPanResponderMove: (_, gesture) => {
+        /*
+         * This directly follows the finger.
+         * No spring animation is involved while dragging.
+         */
+        const nextPosition = sheetDragStartRef.current + gesture.dy;
+
+        const clampedPosition = Math.max(
+          COMMENT_SHEET_EXPANDED,
+          Math.min(COMMENT_SHEET_HEIGHT, nextPosition),
+        );
+
+        sheetTranslateY.setValue(clampedPosition);
+      },
+
+      onPanResponderRelease: (_, gesture) => {
+        const currentPosition = Math.max(
+          COMMENT_SHEET_EXPANDED,
+          Math.min(
+            COMMENT_SHEET_HEIGHT,
+            sheetDragStartRef.current + gesture.dy,
+          ),
+        );
+
+        /*
+         * Strong downward swipe or sufficiently low position:
+         * close the sheet.
+         */
+        if (
+          currentPosition >= COMMENT_SHEET_CLOSE_THRESHOLD ||
+          gesture.vy > 1.35
+        ) {
+          Animated.timing(sheetTranslateY, {
+            toValue: COMMENT_SHEET_HEIGHT,
+            duration: 180,
+            useNativeDriver: true,
+          }).start(({ finished }) => {
+            if (finished) {
+              onClose();
+            }
+          });
+
+          return;
+        }
+
+        /*
+         * Fast upward swipe moves one level higher.
+         */
+        if (gesture.vy < -0.65) {
+          if (currentPosition > COMMENT_SHEET_NORMAL + 20) {
+            animateCommentSheetTo(COMMENT_SHEET_NORMAL);
+          } else {
+            animateCommentSheetTo(COMMENT_SHEET_EXPANDED);
+          }
+
+          return;
+        }
+
+        /*
+         * Fast downward swipe moves one level lower.
+         */
+        if (gesture.vy > 0.65) {
+          if (currentPosition < COMMENT_SHEET_NORMAL - 20) {
+            animateCommentSheetTo(COMMENT_SHEET_NORMAL);
+          } else {
+            animateCommentSheetTo(COMMENT_SHEET_COLLAPSED);
+          }
+
+          return;
+        }
+
+        /*
+         * Otherwise snap to whichever position is nearest.
+         */
+        const positions = [
+          COMMENT_SHEET_EXPANDED,
+          COMMENT_SHEET_NORMAL,
+          COMMENT_SHEET_COLLAPSED,
+        ];
+
+        let nearest = positions[0];
+        let nearestDistance = Math.abs(currentPosition - nearest);
+
+        for (const position of positions.slice(1)) {
+          const distance = Math.abs(currentPosition - position);
+
+          if (distance < nearestDistance) {
+            nearest = position;
+            nearestDistance = distance;
+          }
+        }
+
+        animateCommentSheetTo(nearest);
+      },
+
+      onPanResponderTerminate: (_, gesture) => {
+        const currentPosition = Math.max(
+          COMMENT_SHEET_EXPANDED,
+          Math.min(
+            COMMENT_SHEET_COLLAPSED,
+            sheetDragStartRef.current + gesture.dy,
+          ),
+        );
+
+        const positions = [
+          COMMENT_SHEET_EXPANDED,
+          COMMENT_SHEET_NORMAL,
+          COMMENT_SHEET_COLLAPSED,
+        ];
+
+        let nearest = positions[0];
+
+        for (const position of positions) {
+          if (
+            Math.abs(currentPosition - position) <
+            Math.abs(currentPosition - nearest)
+          ) {
+            nearest = position;
+          }
+        }
+
+        animateCommentSheetTo(nearest);
+      },
+    }),
+  ).current;
 
   useEffect(() => {
     if (Platform.OS !== "android") {
@@ -343,6 +568,10 @@ export function ReelCommentsSheet({
     if (!visible || !reelID) {
       return;
     }
+
+    sheetTranslateY.setValue(COMMENT_SHEET_NORMAL);
+    sheetDragStartRef.current = COMMENT_SHEET_NORMAL;
+    commentListScrollYRef.current = 0;
 
     setComments([]);
     setBody("");
@@ -807,32 +1036,38 @@ export function ReelCommentsSheet({
           onPress={onClose}
         />
 
-        <View
+        <Animated.View
+          {...commentSheetPanResponder.panHandlers}
           style={[
             styles.sheet,
+            {
+              transform: [{ translateY: sheetTranslateY }],
+            },
             Platform.OS === "android" &&
               keyboardHeight > 0 && {
                 marginBottom: keyboardHeight,
               },
           ]}
         >
-          <View style={styles.handle} />
+          <View style={styles.dragHeader}>
+            <View style={styles.handle} />
 
-          <View style={styles.header}>
-            <Text style={styles.title}>Comments</Text>
+            <View style={styles.header}>
+              <Text style={styles.title}>Comments</Text>
 
-            <Pressable
-              accessibilityLabel="Close comments"
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.closeButton,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.closeText}>×</Text>
-            </Pressable>
+              <Pressable
+                accessibilityLabel="Close comments"
+                accessibilityRole="button"
+                hitSlop={10}
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.closeText}>×</Text>
+              </Pressable>
+            </View>
           </View>
 
           {loading ? (
@@ -843,6 +1078,13 @@ export function ReelCommentsSheet({
             <FlatList
               data={comments}
               keyExtractor={(item) => String(item.id)}
+              scrollEventThrottle={16}
+              onScroll={(event) => {
+                commentListScrollYRef.current = Math.max(
+                  0,
+                  event.nativeEvent.contentOffset.y,
+                );
+              }}
               keyboardDismissMode={
                 Platform.OS === "ios" ? "interactive" : "on-drag"
               }
@@ -943,7 +1185,7 @@ export function ReelCommentsSheet({
               )}
             </Pressable>
           </View>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
 
       {reactorListVisible ? (
@@ -1057,12 +1299,15 @@ const styles = StyleSheet.create({
   },
 
   sheet: {
-    height: "68%",
-    minHeight: 390,
+    height: COMMENT_SHEET_HEIGHT,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     backgroundColor: "#111114",
     overflow: "hidden",
+  },
+
+  dragHeader: {
+    backgroundColor: "#111114",
   },
 
   handle: {

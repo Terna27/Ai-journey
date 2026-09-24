@@ -25,6 +25,7 @@ import { NowPlayingScreen } from "../screens/playback/NowPlayingScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { PodcastsScreen } from "../screens/PodcastsScreen";
 import { ReelsScreen } from "../screens/ReelsScreen";
+import { CreateReelScreen } from "../screens/CreateReelScreen";
 import { SearchScreen } from "../screens/SearchScreen";
 import { LikedSongsScreen } from "../screens/library/LikedSongsScreen";
 import { PlaylistDetailsScreen } from "../screens/library/PlaylistDetailsScreen";
@@ -304,6 +305,14 @@ export function RootNavigator() {
         options={{
           headerShown: false,
           animation: "fade",
+        }}
+      />
+      <Stack.Screen
+        name="CreateReel"
+        component={CreateReelScreen}
+        options={{
+          headerShown: false,
+          animation: "slide_from_bottom",
         }}
       />
 

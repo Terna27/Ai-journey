@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  PanResponder,
   Pressable,
   Share,
   StyleSheet,
@@ -27,10 +28,13 @@ import {
   unsaveReel,
 } from "../api/reels";
 import { followArtist, unfollowArtist } from "../api/artists";
+import { getMusicByID } from "../api/music";
+import type { ReelFeedMode } from "../api/reels";
 import { ReelCard } from "../components/reels/ReelCard";
 import { ReelCommentsSheet } from "../components/reels/ReelCommentsSheet";
 import { useAuth } from "../context/AuthContext";
 import { usePlayback } from "../context/PlaybackContext";
+import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
 import type { RootStackParamList } from "../navigation/types";
 import type { ReelFeedItem } from "../types/reel";
 
@@ -54,6 +58,7 @@ export function ReelsScreen() {
   } = usePlayback();
 
   const musicPlayingRef = useRef(musicIsPlaying);
+  const playTrackQueue = usePlayTrackQueue();
 
   /*
    * Prevent rapid repeated taps from sending concurrent mutations
@@ -61,6 +66,43 @@ export function ReelsScreen() {
    * to be updated independently.
    */
   const pendingEngagementRef = useRef(new Set<string>());
+
+  /*
+   * Reels -> Music navigation gesture.
+   *
+   * Only capture a clearly horizontal swipe to the right.
+   * Normal vertical Reel paging remains owned by FlatList.
+   */
+  const reelsToMusicSwipeResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: () => false,
+
+      onMoveShouldSetPanResponderCapture: (_, gesture) => {
+        const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+
+        return horizontal && gesture.dx > 90;
+      },
+
+      onPanResponderRelease: (_, gesture) => {
+        const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+
+        if (
+          horizontal &&
+          gesture.dx > 90 &&
+          (gesture.vx > 0.25 || gesture.dx > 130)
+        ) {
+          navigation.goBack();
+        }
+      },
+
+      onPanResponderTerminate: () => {
+        // Another gesture became active. Keep the Reel screen unchanged.
+      },
+    }),
+  ).current;
+
+  const [feedMode, setFeedMode] = useState<ReelFeedMode>("for_you");
 
   const [items, setItems] = useState<ReelFeedItem[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -105,6 +147,7 @@ export function ReelsScreen() {
     try {
       const response = await getReels({
         limit: 10,
+        feed: feedMode,
       });
 
       setItems(response.items);
@@ -118,7 +161,7 @@ export function ReelsScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [feedMode]);
 
   useEffect(() => {
     void loadInitial();
@@ -135,6 +178,7 @@ export function ReelsScreen() {
       const response = await getReels({
         limit: 10,
         cursor: nextCursor,
+        feed: feedMode,
       });
 
       setItems((current) => {
@@ -151,7 +195,31 @@ export function ReelsScreen() {
     } finally {
       setLoadingMore(false);
     }
-  }, [hasMore, loading, loadingMore, nextCursor]);
+  }, [feedMode, hasMore, loading, loadingMore, nextCursor]);
+
+  const switchFeed = useCallback(
+    (nextFeed: ReelFeedMode) => {
+      if (nextFeed === feedMode) {
+        return;
+      }
+
+      if (nextFeed === "following" && authStatus !== "authenticated") {
+        navigation.navigate("LoginGate", {
+          message: "Sign in to view Reels from artists you follow.",
+        });
+        return;
+      }
+
+      setCommentsReelID(null);
+      setItems([]);
+      setActiveIndex(0);
+      setNextCursor(null);
+      setHasMore(false);
+      setError("");
+      setFeedMode(nextFeed);
+    },
+    [authStatus, feedMode, navigation],
+  );
 
   const replaceReelEngagement = useCallback(
     (
@@ -186,6 +254,52 @@ export function ReelsScreen() {
       );
     },
     [],
+  );
+
+  const handleMusicPress = useCallback(
+    async (item: ReelFeedItem) => {
+      const musicID = item.music?.id;
+
+      if (!musicID) {
+        return;
+      }
+
+      if (authStatus !== "authenticated") {
+        navigation.navigate("LoginGate", {
+          message: "Sign in to play the full song.",
+        });
+
+        return;
+      }
+
+      try {
+        /*
+         * Reel music metadata is intentionally lightweight.
+         * Fetch the authoritative full MusicTrack before playback.
+         */
+        const track = await getMusicByID(musicID);
+
+        if (!track.audio_url?.trim()) {
+          return;
+        }
+
+        playTrackQueue({
+          track,
+          queue: [track],
+          source: {
+            type: "home",
+            id: `reel-${item.reel.id}`,
+            title: "Reels",
+          },
+        });
+      } catch {
+        /*
+         * A failed track lookup must not crash or interrupt
+         * the Reel feed.
+         */
+      }
+    },
+    [authStatus, navigation, playTrackQueue],
   );
 
   const handleLikePress = useCallback(
@@ -501,31 +615,10 @@ export function ReelsScreen() {
     );
   }
 
-  if (items.length === 0) {
-    return (
-      <View style={styles.stateScreen}>
-        <Text style={styles.emptyTitle}>Reels</Text>
-        <Text style={styles.stateText}>
-          Fresh creator videos will appear here.
-        </Text>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => navigation.goBack()}
-          style={({ pressed }) => [
-            styles.retryButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.retryText}>Go back</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
   return (
-    <View style={styles.screen}>
+    <View {...reelsToMusicSwipeResponder.panHandlers} style={styles.screen}>
       <FlatList
+        key={`reels-${feedMode}`}
         data={items}
         keyExtractor={(item) => String(item.reel.id)}
         pagingEnabled
@@ -558,6 +651,9 @@ export function ReelsScreen() {
                 artistID,
               });
             }}
+            onMusicPress={(reelItem) => {
+              void handleMusicPress(reelItem);
+            }}
             onLikePress={(reelItem) => {
               void handleLikePress(reelItem);
             }}
@@ -574,6 +670,34 @@ export function ReelsScreen() {
             ownArtistID={currentArtist?.id ?? null}
           />
         )}
+        ListEmptyComponent={
+          <View style={[styles.stateScreen, { height }]}>
+            <Text style={styles.emptyTitle}>
+              {feedMode === "following"
+                ? "No Reels from followed artists yet"
+                : "No Reels yet"}
+            </Text>
+
+            <Text style={styles.stateText}>
+              {feedMode === "following"
+                ? "Follow artists you enjoy. Their Reels will appear here."
+                : "Fresh creator videos will appear here."}
+            </Text>
+
+            {feedMode === "following" ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => switchFeed("for_you")}
+                style={({ pressed }) => [
+                  styles.retryButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.retryText}>Explore For You</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        }
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.footer}>
@@ -615,9 +739,75 @@ export function ReelsScreen() {
           <Text style={styles.backIcon}>‹</Text>
         </Pressable>
 
-        <Text style={styles.title}>Reels</Text>
+        <View style={styles.feedTabs}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{
+              selected: feedMode === "for_you",
+            }}
+            hitSlop={8}
+            onPress={() => switchFeed("for_you")}
+            style={styles.feedTab}
+          >
+            <Text
+              style={[
+                styles.feedTabText,
+                feedMode === "for_you" && styles.feedTabTextActive,
+              ]}
+            >
+              For You
+            </Text>
 
-        <View style={styles.topSpacer} />
+            {feedMode === "for_you" ? (
+              <View style={styles.feedTabIndicator} />
+            ) : null}
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{
+              selected: feedMode === "following",
+            }}
+            hitSlop={8}
+            onPress={() => switchFeed("following")}
+            style={styles.feedTab}
+          >
+            <Text
+              style={[
+                styles.feedTabText,
+                feedMode === "following" && styles.feedTabTextActive,
+              ]}
+            >
+              Following
+            </Text>
+
+            {feedMode === "following" ? (
+              <View style={styles.feedTabIndicator} />
+            ) : null}
+          </Pressable>
+        </View>
+
+        <Pressable
+          accessibilityLabel="Create Reel"
+          accessibilityRole="button"
+          hitSlop={10}
+          onPress={() => {
+            if (authStatus !== "authenticated") {
+              navigation.navigate("LoginGate", {
+                message: "Sign in to create a Reel.",
+              });
+              return;
+            }
+
+            navigation.navigate("CreateReel");
+          }}
+          style={({ pressed }) => [
+            styles.createReelButton,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.createReelIcon}>＋</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -637,6 +827,39 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+  },
+
+  feedTabs: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 18,
+  },
+
+  feedTab: {
+    minHeight: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 2,
+  },
+
+  feedTabText: {
+    color: "rgba(255,255,255,0.58)",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  feedTabTextActive: {
+    color: "#FFFFFF",
+    fontWeight: "900",
+  },
+
+  feedTabIndicator: {
+    position: "absolute",
+    bottom: 2,
+    width: 18,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: "#FF5E3A",
   },
 
   backButton: {
@@ -661,6 +884,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "900",
     letterSpacing: 0.2,
+  },
+
+  createReelButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.30)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.20)",
+  },
+
+  createReelIcon: {
+    marginTop: -1,
+    color: "#FFFFFF",
+    fontSize: 22,
+    lineHeight: 24,
+    fontWeight: "400",
   },
 
   topSpacer: {
