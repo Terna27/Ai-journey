@@ -53,6 +53,115 @@ func optionalReelViewerUserID(
 	return &userID
 }
 
+// GetMyReels handles:
+//
+//	GET /api/v1/me/reels?cursor=<cursor>&limit=20
+//
+// This endpoint is owner-only and deliberately includes Reel states
+// that are not eligible for the public feed.
+func (h *ReelHandler) GetMyReels(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, ok :=
+		middleware.UserIDFromContext(
+			r.Context(),
+		)
+
+	if !ok || userID <= 0 {
+		WriteError(
+			w,
+			http.StatusUnauthorized,
+			"AUTHENTICATION_REQUIRED",
+			"user authentication is required",
+		)
+		return
+	}
+
+	limit := 20
+
+	rawLimit :=
+		strings.TrimSpace(
+			r.URL.Query().Get("limit"),
+		)
+
+	if rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed <= 0 {
+			WriteError(
+				w,
+				http.StatusBadRequest,
+				"INVALID_LIMIT",
+				"limit must be a positive integer",
+			)
+			return
+		}
+
+		limit = parsed
+	}
+
+	cursor :=
+		strings.TrimSpace(
+			r.URL.Query().Get("cursor"),
+		)
+
+	result, err :=
+		h.Service.GetMyReels(
+			r.Context(),
+			int64(userID),
+			cursor,
+			limit,
+		)
+
+	if err != nil {
+		switch {
+		case errors.Is(
+			err,
+			services.ErrReelInvalidInput,
+		):
+			WriteError(
+				w,
+				http.StatusBadRequest,
+				"INVALID_REELS_REQUEST",
+				"invalid My Reels request",
+			)
+			return
+
+		case errors.Is(
+			err,
+			services.ErrReelForbidden,
+		):
+			WriteError(
+				w,
+				http.StatusUnauthorized,
+				"AUTHENTICATION_REQUIRED",
+				"user authentication is required",
+			)
+			return
+		}
+
+		log.Printf(
+			"GetMyReels user=%d: %v",
+			userID,
+			err,
+		)
+
+		WriteError(
+			w,
+			http.StatusInternalServerError,
+			"MY_REELS_LOAD_FAILED",
+			"failed to load your reels",
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		result,
+	)
+}
+
 // GetPublicFeed handles:
 //
 //	GET /api/v1/reels?cursor=<cursor>&limit=20

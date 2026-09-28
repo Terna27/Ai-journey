@@ -46,6 +46,14 @@ type ReelRepository interface {
 		feed string,
 	) ([]models.ReelFeedItem, error)
 
+	GetByCreator(
+		ctx context.Context,
+		creatorUserID int64,
+		cursorCreatedAt *time.Time,
+		cursorID *int64,
+		limit int,
+	) ([]models.ReelFeedItem, error)
+
 	Update(
 		ctx context.Context,
 		reel models.Reel,
@@ -87,6 +95,12 @@ type CreateReelInput struct {
 
 	DurationMS int64
 
+	MusicStartMS        *int64
+	MusicEndMS          *int64
+	MusicVolume         float64
+	OriginalAudioVolume float64
+	OriginalAudioMuted  bool
+
 	Visibility       models.ReelVisibility
 	ProcessingStatus models.ReelProcessingStatus
 	ModerationStatus models.ReelModerationStatus
@@ -126,6 +140,11 @@ type ReelFeedCursor struct {
 	ID          int64     `json:"id"`
 }
 
+type MyReelsCursor struct {
+	CreatedAt time.Time `json:"created_at"`
+	ID        int64     `json:"id"`
+}
+
 const (
 	ReelFeedForYou    = "for_you"
 	ReelFeedFollowing = "following"
@@ -156,6 +175,12 @@ func (s *ReelService) Create(
 		LiveSessionID:    trimOptionalString(input.LiveSessionID),
 
 		DurationMS: input.DurationMS,
+
+		MusicStartMS:        input.MusicStartMS,
+		MusicEndMS:          input.MusicEndMS,
+		MusicVolume:         input.MusicVolume,
+		OriginalAudioVolume: input.OriginalAudioVolume,
+		OriginalAudioMuted:  input.OriginalAudioMuted,
 
 		Visibility:       input.Visibility,
 		ProcessingStatus: input.ProcessingStatus,
@@ -301,6 +326,96 @@ func (s *ReelService) GetPublicFeed(
 
 			nextCursor = &encoded
 		}
+	}
+
+	return models.ReelFeedResponse{
+		Items:      items,
+		NextCursor: nextCursor,
+		HasMore:    hasMore,
+	}, nil
+}
+
+func (s *ReelService) GetMyReels(
+	ctx context.Context,
+	requestingUserID int64,
+	cursor string,
+	limit int,
+) (models.ReelFeedResponse, error) {
+	if requestingUserID <= 0 {
+		return models.ReelFeedResponse{},
+			fmt.Errorf(
+				"%w: authenticated user is required",
+				ErrReelForbidden,
+			)
+	}
+
+	if limit <= 0 {
+		limit = 20
+	}
+
+	if limit > 50 {
+		limit = 50
+	}
+
+	var (
+		cursorCreatedAt *time.Time
+		cursorID        *int64
+	)
+
+	if strings.TrimSpace(cursor) != "" {
+		decoded, err :=
+			decodeMyReelsCursor(cursor)
+		if err != nil {
+			return models.ReelFeedResponse{},
+				fmt.Errorf(
+					"%w: invalid cursor",
+					ErrReelInvalidInput,
+				)
+		}
+
+		cursorCreatedAt = &decoded.CreatedAt
+		cursorID = &decoded.ID
+	}
+
+	/*
+	 * Fetch one extra row so pagination does not require
+	 * a separate COUNT query.
+	 */
+	items, err :=
+		s.repo.GetByCreator(
+			ctx,
+			requestingUserID,
+			cursorCreatedAt,
+			cursorID,
+			limit+1,
+		)
+	if err != nil {
+		return models.ReelFeedResponse{}, err
+	}
+
+	hasMore := len(items) > limit
+
+	if hasMore {
+		items = items[:limit]
+	}
+
+	var nextCursor *string
+
+	if hasMore && len(items) > 0 {
+		last := items[len(items)-1]
+
+		encoded, err :=
+			encodeMyReelsCursor(
+				MyReelsCursor{
+					CreatedAt: last.Reel.CreatedAt,
+					ID:        last.Reel.ID,
+				},
+			)
+		if err != nil {
+			return models.ReelFeedResponse{}, err
+		}
+
+		nextCursor = &encoded
 	}
 
 	return models.ReelFeedResponse{
@@ -499,6 +614,56 @@ func validateCreateReelInput(
 		)
 	}
 
+	if input.MusicVolume < 0 || input.MusicVolume > 1 {
+		return fmt.Errorf(
+			"%w: music_volume must be between 0 and 1",
+			ErrReelInvalidInput,
+		)
+	}
+
+	if input.OriginalAudioVolume < 0 ||
+		input.OriginalAudioVolume > 1 {
+		return fmt.Errorf(
+			"%w: original_audio_volume must be between 0 and 1",
+			ErrReelInvalidInput,
+		)
+	}
+
+	if input.MusicID == nil {
+		if input.MusicStartMS != nil ||
+			input.MusicEndMS != nil {
+			return fmt.Errorf(
+				"%w: music trim requires music_id",
+				ErrReelInvalidInput,
+			)
+		}
+	} else {
+		if (input.MusicStartMS == nil) !=
+			(input.MusicEndMS == nil) {
+			return fmt.Errorf(
+				"%w: music_start_ms and music_end_ms must be provided together",
+				ErrReelInvalidInput,
+			)
+		}
+
+		if input.MusicStartMS != nil &&
+			input.MusicEndMS != nil {
+			if *input.MusicStartMS < 0 ||
+				*input.MusicEndMS <= *input.MusicStartMS {
+				return fmt.Errorf(
+					"%w: invalid music trim range",
+					ErrReelInvalidInput,
+				)
+			}
+
+			/*
+			 * START and END are positions in the complete source song.
+			 * The renderer determines how much audio can fit in the
+			 * final Reel rather than rejecting valid source positions.
+			 */
+		}
+	}
+
 	if err := validateReelVisibility(
 		input.Visibility,
 	); err != nil {
@@ -621,6 +786,48 @@ func decodeReelFeedCursor(
 	if cursor.ID <= 0 ||
 		cursor.PublishedAt.IsZero() {
 		return ReelFeedCursor{},
+			ErrReelInvalidInput
+	}
+
+	return cursor, nil
+}
+
+func encodeMyReelsCursor(
+	cursor MyReelsCursor,
+) (string, error) {
+	data, err := json.Marshal(cursor)
+	if err != nil {
+		return "", err
+	}
+
+	return base64.RawURLEncoding.EncodeToString(
+		data,
+	), nil
+}
+
+func decodeMyReelsCursor(
+	value string,
+) (MyReelsCursor, error) {
+	var cursor MyReelsCursor
+
+	data, err :=
+		base64.RawURLEncoding.DecodeString(
+			strings.TrimSpace(value),
+		)
+	if err != nil {
+		return cursor, err
+	}
+
+	if err := json.Unmarshal(
+		data,
+		&cursor,
+	); err != nil {
+		return cursor, err
+	}
+
+	if cursor.ID <= 0 ||
+		cursor.CreatedAt.IsZero() {
+		return MyReelsCursor{},
 			ErrReelInvalidInput
 	}
 

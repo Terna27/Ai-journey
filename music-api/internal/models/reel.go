@@ -48,6 +48,12 @@ type Reel struct {
 
 	DurationMS int64 `json:"duration_ms"`
 
+	MusicStartMS        *int64  `json:"music_start_ms,omitempty"`
+	MusicEndMS          *int64  `json:"music_end_ms,omitempty"`
+	MusicVolume         float64 `json:"music_volume"`
+	OriginalAudioVolume float64 `json:"original_audio_volume"`
+	OriginalAudioMuted  bool    `json:"original_audio_muted"`
+
 	Visibility       ReelVisibility       `json:"visibility"`
 	ProcessingStatus ReelProcessingStatus `json:"processing_status"`
 	ModerationStatus ReelModerationStatus `json:"moderation_status"`

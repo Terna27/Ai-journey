@@ -40,6 +40,11 @@ func reelColumns(prefix string) string {
 		` + prefix + `podcast_episode_id,
 		` + prefix + `live_session_id::text,
 		` + prefix + `duration_ms,
+		` + prefix + `music_start_ms,
+		` + prefix + `music_end_ms,
+		` + prefix + `music_volume,
+		` + prefix + `original_audio_volume,
+		` + prefix + `original_audio_muted,
 		` + prefix + `visibility,
 		` + prefix + `processing_status,
 		` + prefix + `moderation_status,
@@ -73,6 +78,11 @@ func scanReel(
 		&reel.PodcastEpisodeID,
 		&reel.LiveSessionID,
 		&reel.DurationMS,
+		&reel.MusicStartMS,
+		&reel.MusicEndMS,
+		&reel.MusicVolume,
+		&reel.OriginalAudioVolume,
+		&reel.OriginalAudioMuted,
 		&reel.Visibility,
 		&reel.ProcessingStatus,
 		&reel.ModerationStatus,
@@ -110,6 +120,11 @@ func (r *ReelRepository) Create(
 			podcast_episode_id,
 			live_session_id,
 			duration_ms,
+			music_start_ms,
+			music_end_ms,
+			music_volume,
+			original_audio_volume,
+			original_audio_muted,
 			visibility,
 			processing_status,
 			moderation_status,
@@ -130,7 +145,12 @@ func (r *ReelRepository) Create(
 			$12,
 			$13,
 			$14,
-			$15
+			$15,
+			$16,
+			$17,
+			$18,
+			$19,
+			$20
 		)
 		RETURNING
 	` + reelColumns("")
@@ -150,6 +170,11 @@ func (r *ReelRepository) Create(
 			reel.PodcastEpisodeID,
 			reel.LiveSessionID,
 			reel.DurationMS,
+			reel.MusicStartMS,
+			reel.MusicEndMS,
+			reel.MusicVolume,
+			reel.OriginalAudioVolume,
+			reel.OriginalAudioMuted,
 			reel.Visibility,
 			reel.ProcessingStatus,
 			reel.ModerationStatus,
@@ -306,6 +331,90 @@ func (r *ReelRepository) GetPublicFeed(
 	return items, nil
 }
 
+func (r *ReelRepository) GetByCreator(
+	ctx context.Context,
+	creatorUserID int64,
+	cursorCreatedAt *time.Time,
+	cursorID *int64,
+	limit int,
+) ([]models.ReelFeedItem, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+
+	if limit > 100 {
+		limit = 100
+	}
+
+	/*
+	 * Owner listing intentionally does NOT apply public-feed
+	 * eligibility rules.
+	 *
+	 * The creator must be able to see:
+	 * - pending Reels
+	 * - rejected / blocked Reels
+	 * - private / followers-only Reels
+	 * - unpublished Reels
+	 * - failed / processing Reels
+	 */
+	query := `
+		SELECT
+	` + reelFeedColumns("$1") + `
+		FROM reels r
+		JOIN users u
+		  ON u.id = r.creator_user_id
+		LEFT JOIN artists a
+		  ON a.id = r.artist_id
+		LEFT JOIN music m
+		  ON m.id = r.music_id
+		WHERE r.creator_user_id = $1
+		  AND r.deleted_at IS NULL
+		  AND (
+			$2::timestamptz IS NULL
+			OR $3::bigint IS NULL
+			OR (r.created_at, r.id) < ($2, $3)
+		  )
+		ORDER BY
+			r.created_at DESC,
+			r.id DESC
+		LIMIT $4
+	`
+
+	rows, err := r.db.Query(
+		ctx,
+		query,
+		creatorUserID,
+		cursorCreatedAt,
+		cursorID,
+		limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make(
+		[]models.ReelFeedItem,
+		0,
+		limit,
+	)
+
+	for rows.Next() {
+		item, err := scanReelFeedItem(rows)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
 func (r *ReelRepository) Update(
 	ctx context.Context,
 	reel models.Reel,
@@ -323,10 +432,15 @@ func (r *ReelRepository) Update(
 			podcast_episode_id = $9,
 			live_session_id = $10,
 			duration_ms = $11,
-			visibility = $12,
-			processing_status = $13,
-			moderation_status = $14,
-			published_at = $15,
+			music_start_ms = $12,
+			music_end_ms = $13,
+			music_volume = $14,
+			original_audio_volume = $15,
+			original_audio_muted = $16,
+			visibility = $17,
+			processing_status = $18,
+			moderation_status = $19,
+			published_at = $20,
 			updated_at = NOW()
 		WHERE id = $1
 		  AND deleted_at IS NULL
@@ -348,6 +462,11 @@ func (r *ReelRepository) Update(
 			reel.PodcastEpisodeID,
 			reel.LiveSessionID,
 			reel.DurationMS,
+			reel.MusicStartMS,
+			reel.MusicEndMS,
+			reel.MusicVolume,
+			reel.OriginalAudioVolume,
+			reel.OriginalAudioMuted,
 			reel.Visibility,
 			reel.ProcessingStatus,
 			reel.ModerationStatus,
@@ -399,6 +518,11 @@ func reelFeedColumns(
 		r.podcast_episode_id,
 		r.live_session_id::text,
 		r.duration_ms,
+		r.music_start_ms,
+		r.music_end_ms,
+		r.music_volume,
+		r.original_audio_volume,
+		r.original_audio_muted,
 		r.visibility,
 		r.processing_status,
 		r.moderation_status,
@@ -481,6 +605,11 @@ func scanReelFeedItem(
 		&item.Reel.PodcastEpisodeID,
 		&item.Reel.LiveSessionID,
 		&item.Reel.DurationMS,
+		&item.Reel.MusicStartMS,
+		&item.Reel.MusicEndMS,
+		&item.Reel.MusicVolume,
+		&item.Reel.OriginalAudioVolume,
+		&item.Reel.OriginalAudioMuted,
 		&item.Reel.Visibility,
 		&item.Reel.ProcessingStatus,
 		&item.Reel.ModerationStatus,

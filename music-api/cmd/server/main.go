@@ -494,6 +494,14 @@ func main() {
 			reelRepo,
 		)
 
+	reelRenderer :=
+		services.NewReelRenderer(
+			reelRepo,
+			musicService,
+			cloudinaryService,
+			os.Getenv("FFMPEG_PATH"),
+		)
+
 	reelViewService :=
 		services.NewReelViewService(
 			reelViewRepo,
@@ -708,6 +716,12 @@ func main() {
 		)
 
 	// =========================
+	// REEL MEDIA RENDERER
+	// =========================
+
+	go reelRenderer.Run(ctx)
+
+	// =========================
 	// ROUTER
 	// =========================
 
@@ -872,6 +886,19 @@ func main() {
 				userRepo,
 				http.HandlerFunc(
 					reelHandler.CreateMyReel,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/reels",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelHandler.GetMyReels,
 				),
 			),
 		),

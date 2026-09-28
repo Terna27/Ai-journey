@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"strconv"
@@ -300,6 +301,221 @@ func (h *ReelHandler) CreateMyReel(
 		return
 	}
 
+	/*
+	 * Reel editor instructions.
+	 *
+	 * These values are non-destructive edit metadata. The FFmpeg
+	 * worker will later apply them to the final rendered video.
+	 */
+	rawDurationMS :=
+		strings.TrimSpace(
+			r.FormValue("duration_ms"),
+		)
+
+	durationMS, parseErr :=
+		strconv.ParseInt(
+			rawDurationMS,
+			10,
+			64,
+		)
+
+	if parseErr != nil ||
+		durationMS <= 0 {
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_REEL_DURATION",
+			"duration_ms must be a positive integer",
+		)
+		return
+	}
+
+	parseVolume :=
+		func(
+			field string,
+			defaultValue float64,
+		) (float64, bool) {
+			raw :=
+				strings.TrimSpace(
+					r.FormValue(field),
+				)
+
+			if raw == "" {
+				return defaultValue, true
+			}
+
+			value, err :=
+				strconv.ParseFloat(
+					raw,
+					64,
+				)
+
+			if err != nil ||
+				math.IsNaN(value) ||
+				math.IsInf(value, 0) ||
+				value < 0 ||
+				value > 1 {
+				WriteError(
+					w,
+					http.StatusBadRequest,
+					"INVALID_REEL_AUDIO",
+					field+" must be between 0 and 1",
+				)
+
+				return 0, false
+			}
+
+			return value, true
+		}
+
+	musicVolume, ok :=
+		parseVolume(
+			"music_volume",
+			1,
+		)
+
+	if !ok {
+		return
+	}
+
+	originalAudioVolume, ok :=
+		parseVolume(
+			"original_audio_volume",
+			1,
+		)
+
+	if !ok {
+		return
+	}
+
+	originalAudioMuted := false
+
+	rawOriginalAudioMuted :=
+		strings.TrimSpace(
+			r.FormValue(
+				"original_audio_muted",
+			),
+		)
+
+	if rawOriginalAudioMuted != "" {
+		value, err :=
+			strconv.ParseBool(
+				rawOriginalAudioMuted,
+			)
+
+		if err != nil {
+			WriteError(
+				w,
+				http.StatusBadRequest,
+				"INVALID_REEL_AUDIO",
+				"original_audio_muted must be true or false",
+			)
+			return
+		}
+
+		originalAudioMuted = value
+	}
+
+	var (
+		musicStartMS *int64
+		musicEndMS   *int64
+	)
+
+	rawMusicStartMS :=
+		strings.TrimSpace(
+			r.FormValue(
+				"music_start_ms",
+			),
+		)
+
+	rawMusicEndMS :=
+		strings.TrimSpace(
+			r.FormValue(
+				"music_end_ms",
+			),
+		)
+
+	if musicID == nil {
+		if rawMusicStartMS != "" ||
+			rawMusicEndMS != "" {
+			WriteError(
+				w,
+				http.StatusBadRequest,
+				"INVALID_REEL_MUSIC",
+				"music trim requires music_id",
+			)
+			return
+		}
+	} else {
+		/*
+		 * Older clients may omit trim information.
+		 * Default them to the first 15 seconds, or the complete
+		 * Reel when its duration is shorter.
+		 */
+		if rawMusicStartMS == "" &&
+			rawMusicEndMS == "" {
+			start := int64(0)
+			end := int64(15_000)
+
+			if durationMS < end {
+				end = durationMS
+			}
+
+			musicStartMS = &start
+			musicEndMS = &end
+		} else {
+			if rawMusicStartMS == "" ||
+				rawMusicEndMS == "" {
+				WriteError(
+					w,
+					http.StatusBadRequest,
+					"INVALID_REEL_MUSIC",
+					"music_start_ms and music_end_ms must be provided together",
+				)
+				return
+			}
+
+			start, err :=
+				strconv.ParseInt(
+					rawMusicStartMS,
+					10,
+					64,
+				)
+
+			if err != nil ||
+				start < 0 {
+				WriteError(
+					w,
+					http.StatusBadRequest,
+					"INVALID_REEL_MUSIC",
+					"music_start_ms must be zero or greater",
+				)
+				return
+			}
+
+			end, err :=
+				strconv.ParseInt(
+					rawMusicEndMS,
+					10,
+					64,
+				)
+
+			if err != nil ||
+				end <= start {
+				WriteError(
+					w,
+					http.StatusBadRequest,
+					"INVALID_REEL_MUSIC",
+					"music_end_ms must be greater than music_start_ms",
+				)
+				return
+			}
+
+			musicStartMS = &start
+			musicEndMS = &end
+		}
+	}
+
 	uploadedVideo, err :=
 		h.CloudinaryService.UploadVideo(
 			r.Context(),
@@ -395,7 +611,13 @@ func (h *ReelHandler) CreateMyReel(
 
 				MusicID: musicID,
 
-				DurationMS: 0,
+				DurationMS: durationMS,
+
+				MusicStartMS:        musicStartMS,
+				MusicEndMS:          musicEndMS,
+				MusicVolume:         musicVolume,
+				OriginalAudioVolume: originalAudioVolume,
+				OriginalAudioMuted:  originalAudioMuted,
 
 				Visibility: visibility,
 
@@ -406,7 +628,7 @@ func (h *ReelHandler) CreateMyReel(
 				 * PENDING and the worker will promote it to
 				 * READY.
 				 */
-				ProcessingStatus: models.ReelProcessingReady,
+				ProcessingStatus: models.ReelProcessingPending,
 
 				ModerationStatus: models.ReelModerationPending,
 
