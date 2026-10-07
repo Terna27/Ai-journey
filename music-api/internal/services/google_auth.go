@@ -234,62 +234,9 @@ func (s *GoogleAuthService) Authenticate(
 		return models.User{}, err
 	}
 
-	if name == "" {
-		name = googleFallbackName(email)
-	}
-
-	password, err :=
-		newFederatedAccountPassword()
-	if err != nil {
-		return models.User{}, err
-	}
-
-	user, err =
-		s.userService.Register(
-			ctx,
-			name,
-			email,
-			password,
-		)
-	if err != nil {
-		// A concurrent request may have created the account
-		// between the lookup above and this INSERT.
-		if errors.Is(
-			err,
-			ErrUserAlreadyExists,
-		) {
-			return s.Authenticate(
-				ctx,
-				rawIDToken,
-			)
-		}
-
-		return models.User{}, err
-	}
-
-	if err :=
-		s.userService.MarkEmailVerified(
-			ctx,
-			user.ID,
-		); err != nil {
-		return models.User{}, err
-	}
-
-	if err :=
-		s.identityRepo.Link(
-			ctx,
-			user.ID,
-			googleAuthProvider,
-			subject,
-			email,
-		); err != nil {
-		return models.User{}, err
-	}
-
-	return s.userService.GetByID(
-		ctx,
-		user.ID,
-	)
+	// Google sign-in is only allowed for existing Salem-X accounts.
+	// Never create a new Salem-X account through Google authentication.
+	return models.User{}, ErrGoogleAccountLinkRequired
 }
 
 func googleStringClaim(
