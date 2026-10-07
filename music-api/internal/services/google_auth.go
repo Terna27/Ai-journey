@@ -111,12 +111,6 @@ func (s *GoogleAuthService) Authenticate(
 		),
 	)
 
-	name := strings.TrimSpace(
-		googleStringClaim(
-			payload.Claims,
-			"name",
-		),
-	)
 
 	hostedDomain := strings.TrimSpace(
 		googleStringClaim(
