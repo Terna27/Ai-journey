@@ -21,6 +21,12 @@ export type Reel = {
 
   duration_ms: number;
 
+  music_start_ms?: number | null;
+  music_end_ms?: number | null;
+  music_volume: number;
+  original_audio_volume: number;
+  original_audio_muted: boolean;
+
   visibility: ReelVisibility;
   processing_status: ReelProcessingStatus;
   moderation_status: ReelModerationStatus;

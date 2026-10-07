@@ -11,6 +11,7 @@ import { AuthProvider } from './src/context/AuthContext'
 import { PlatformSettingsProvider } from './src/context/PlatformSettingsContext'
 import { PlaybackProvider } from './src/context/PlaybackContext'
 import { AppNavigator } from './src/navigation/AppNavigator'
+import { ErrorBoundary } from './src/components/common/ErrorBoundary'
 import { colors } from './src/theme'
 
 const linking = {
@@ -43,22 +44,24 @@ const navigationTheme = {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <NavigationContainer
-        theme={navigationTheme}
-        linking={linking}
-      >
-        <StatusBar
-          style="light"
-        />
+      <ErrorBoundary>
+        <NavigationContainer
+          theme={navigationTheme}
+          linking={linking}
+        >
+          <StatusBar
+            style="light"
+          />
 
-        <PlatformSettingsProvider>
-          <AuthProvider>
-            <PlaybackProvider>
-              <AppNavigator />
-            </PlaybackProvider>
-          </AuthProvider>
-        </PlatformSettingsProvider>
-      </NavigationContainer>
+          <PlatformSettingsProvider>
+            <AuthProvider>
+              <PlaybackProvider>
+                <AppNavigator />
+              </PlaybackProvider>
+            </AuthProvider>
+          </PlatformSettingsProvider>
+        </NavigationContainer>
+      </ErrorBoundary>
     </SafeAreaProvider>
   )
 }

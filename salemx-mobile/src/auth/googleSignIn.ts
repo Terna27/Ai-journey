@@ -1,11 +1,32 @@
-import {
-  GoogleSignin,
-  statusCodes,
-} from "@react-native-google-signin/google-signin";
+import { TurboModuleRegistry } from "react-native";
 
 const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "";
 
 let configured = false;
+
+export function isGoogleSignInAvailable(): boolean {
+  try {
+    return TurboModuleRegistry.get("RNGoogleSignin") != null;
+  } catch {
+    return false;
+  }
+}
+
+function getGoogleSignin() {
+  if (!isGoogleSignInAvailable()) {
+    return null;
+  }
+
+  try {
+    const {
+      GoogleSignin,
+      statusCodes,
+    } = require("@react-native-google-signin/google-signin");
+    return { GoogleSignin, statusCodes };
+  } catch {
+    return null;
+  }
+}
 
 export function configureGoogleSignIn() {
   if (configured) {
@@ -16,7 +37,14 @@ export function configureGoogleSignIn() {
     throw new Error("Google sign-in is not configured.");
   }
 
-  GoogleSignin.configure({
+  const mod = getGoogleSignin();
+  if (!mod) {
+    throw new Error(
+      "Google sign-in requires an Expo development build. It is not supported in Expo Go.",
+    );
+  }
+
+  mod.GoogleSignin.configure({
     webClientId,
     offlineAccess: false,
   });
@@ -27,11 +55,18 @@ export function configureGoogleSignIn() {
 export async function getGoogleIDToken() {
   configureGoogleSignIn();
 
-  await GoogleSignin.hasPlayServices({
+  const mod = getGoogleSignin();
+  if (!mod) {
+    throw new Error(
+      "Google sign-in requires an Expo development build. It is not supported in Expo Go.",
+    );
+  }
+
+  await mod.GoogleSignin.hasPlayServices({
     showPlayServicesUpdateDialog: true,
   });
 
-  const response = await GoogleSignin.signIn();
+  const response = await mod.GoogleSignin.signIn();
 
   const idToken = response.data?.idToken ?? null;
 
@@ -48,19 +83,22 @@ export function isGoogleSignInCancelled(error: unknown) {
   }
 
   const code = String((error as { code?: unknown }).code ?? "");
+  const mod = getGoogleSignin();
+  const cancelCode = mod?.statusCodes?.SIGN_IN_CANCELLED ?? "12501";
 
-  return code === statusCodes.SIGN_IN_CANCELLED;
+  return code === cancelCode;
 }
 
 export function getGoogleSignInErrorMessage(error: unknown) {
   if (typeof error === "object" && error !== null && "code" in error) {
     const code = String((error as { code?: unknown }).code ?? "");
+    const mod = getGoogleSignin();
 
-    if (code === statusCodes.IN_PROGRESS) {
+    if (mod && code === mod.statusCodes.IN_PROGRESS) {
       return "Google sign-in is already in progress.";
     }
 
-    if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+    if (mod && code === mod.statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
       return "Google Play Services is unavailable or needs updating.";
     }
   }

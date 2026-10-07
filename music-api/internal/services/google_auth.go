@@ -37,7 +37,18 @@ var (
 type GoogleAuthService struct {
 	userService  *UserService
 	identityRepo *repository.AuthIdentityRepository
-	clientID     string
+	clientIDs    []string
+}
+
+func parseClientIDs(raw string) []string {
+	var ids []string
+	for _, part := range strings.Split(raw, ",") {
+		cleaned := strings.TrimSpace(part)
+		if cleaned != "" {
+			ids = append(ids, cleaned)
+		}
+	}
+	return ids
 }
 
 func NewGoogleAuthService(
@@ -48,7 +59,7 @@ func NewGoogleAuthService(
 	return &GoogleAuthService{
 		userService:  userService,
 		identityRepo: identityRepo,
-		clientID:     strings.TrimSpace(clientID),
+		clientIDs:    parseClientIDs(clientID),
 	}
 }
 
@@ -56,7 +67,7 @@ func (s *GoogleAuthService) Authenticate(
 	ctx context.Context,
 	rawIDToken string,
 ) (models.User, error) {
-	if s.clientID == "" {
+	if len(s.clientIDs) == 0 {
 		return models.User{},
 			ErrGoogleAuthNotConfigured
 	}
@@ -68,12 +79,20 @@ func (s *GoogleAuthService) Authenticate(
 			ErrInvalidGoogleToken
 	}
 
-	payload, err := idtoken.Validate(
-		ctx,
-		rawIDToken,
-		s.clientID,
-	)
-	if err != nil {
+	var payload *idtoken.Payload
+	var lastErr error
+	for _, cid := range s.clientIDs {
+		payload, lastErr = idtoken.Validate(
+			ctx,
+			rawIDToken,
+			cid,
+		)
+		if lastErr == nil {
+			break
+		}
+	}
+
+	if payload == nil {
 		return models.User{},
 			ErrInvalidGoogleToken
 	}

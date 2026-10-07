@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext'
 import { loginUser } from '../lib/api'
 
 import PasswordField from '../components/auth/PasswordField'
+import GoogleAuthButton from '../components/auth/GoogleAuthButton'
 
 type LoginLocationState = {
   from?: string
@@ -110,6 +111,16 @@ function LoginPage() {
             {error}
           </div>
         )}
+
+        <GoogleAuthButton
+          text="continue_with"
+          onError={(msg) => setError(msg)}
+          disabled={isSubmitting}
+        />
+
+        <div className="auth-divider">
+          <span>or continue with email</span>
+        </div>
 
         <form
           className="auth-form"

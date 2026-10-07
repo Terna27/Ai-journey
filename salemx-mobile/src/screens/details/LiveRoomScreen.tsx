@@ -7,7 +7,10 @@ import {
   View,
 } from "react-native";
 import type { RouteProp } from "@react-navigation/native";
-import { AudioSession } from "@livekit/react-native";
+import {
+  startLiveAudioSession,
+  stopLiveAudioSession,
+} from "../../live/liveKitManager";
 import { Room, RoomEvent } from "livekit-client";
 
 import {
@@ -57,7 +60,7 @@ export function LiveRoomScreen({ route }: Props) {
   const leave = useCallback(() => {
     roomRef.current?.disconnect();
     roomRef.current = null;
-    void AudioSession.stopAudioSession();
+    void stopLiveAudioSession();
     setState("disconnected");
   }, []);
 
@@ -70,7 +73,7 @@ export function LiveRoomScreen({ route }: Props) {
     try {
       const access = await getPodcastLiveListenerToken(route.params.sessionID);
       clear();
-      await AudioSession.startAudioSession();
+      await startLiveAudioSession();
       const room = new Room({ adaptiveStream: true, dynacast: true });
       room.on(RoomEvent.Reconnecting, () => setState("reconnecting"));
       room.on(RoomEvent.Reconnected, () => setState("connected"));
@@ -84,7 +87,7 @@ export function LiveRoomScreen({ route }: Props) {
     } catch (reason) {
       roomRef.current?.disconnect();
       roomRef.current = null;
-      void AudioSession.stopAudioSession();
+      void stopLiveAudioSession();
       setState("idle");
       setJoinError(
         reason instanceof Error ? reason.message : "Unable to join live audio.",

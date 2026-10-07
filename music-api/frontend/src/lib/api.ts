@@ -3,6 +3,7 @@ import type {
   Artist,
   ForgotPasswordRequest,
   ForgotPasswordResponse,
+  GoogleLoginRequest,
   LoginRequest,
   LoginResponse,
   MeResponse,
@@ -468,6 +469,18 @@ export async function registerUser(
 
 export async function loginUser(payload: LoginRequest): Promise<LoginResponse> {
   return request<LoginResponse>("/auth/login", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function loginWithGoogle(
+  payload: GoogleLoginRequest,
+): Promise<LoginResponse> {
+  return request<LoginResponse>("/auth/google", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

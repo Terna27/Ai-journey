@@ -7,7 +7,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { AudioSession } from "@livekit/react-native";
+import {
+  startLiveAudioSession,
+  stopLiveAudioSession,
+} from "../live/liveKitManager";
 import { Room, RoomEvent } from "livekit-client";
 
 import {
@@ -109,7 +112,7 @@ export function StartLiveScreen() {
   const disconnect = useCallback(() => {
     roomRef.current?.disconnect();
     roomRef.current = null;
-    void AudioSession.stopAudioSession();
+    void stopLiveAudioSession();
     setLive(false);
     setListeners(0);
   }, []);
@@ -124,7 +127,7 @@ export function StartLiveScreen() {
       const details = await goLiveNowPodcastEpisode(selected.episode.id);
       const access = await getPodcastLiveHostToken(details.live_session.id);
       clear();
-      await AudioSession.startAudioSession();
+      await startLiveAudioSession();
       const room = new Room({ adaptiveStream: true, dynacast: true });
       const updateListeners = () => setListeners(room.remoteParticipants.size);
       room.on(RoomEvent.ParticipantConnected, updateListeners);
@@ -198,7 +201,7 @@ export function StartLiveScreen() {
       try {
         const access = await getPodcastLiveHostToken(sessionID);
         clear();
-        await AudioSession.startAudioSession();
+        await startLiveAudioSession();
         const room = new Room({ adaptiveStream: true, dynacast: true });
         const updateListeners = () => setListeners(room.remoteParticipants.size);
         room.on(RoomEvent.ParticipantConnected, updateListeners);

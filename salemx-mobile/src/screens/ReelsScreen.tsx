@@ -787,27 +787,51 @@ export function ReelsScreen() {
           </Pressable>
         </View>
 
-        <Pressable
-          accessibilityLabel="Create Reel"
-          accessibilityRole="button"
-          hitSlop={10}
-          onPress={() => {
-            if (authStatus !== "authenticated") {
-              navigation.navigate("LoginGate", {
-                message: "Sign in to create a Reel.",
-              });
-              return;
-            }
+        <View style={styles.reelHeaderActions}>
+          <Pressable
+            accessibilityLabel="My Reels"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => {
+              if (authStatus !== "authenticated") {
+                navigation.navigate("LoginGate", {
+                  message: "Sign in to view your Reels.",
+                });
+                return;
+              }
 
-            navigation.navigate("CreateReel");
-          }}
-          style={({ pressed }) => [
-            styles.createReelButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.createReelIcon}>＋</Text>
-        </Pressable>
+              navigation.navigate("MyReels");
+            }}
+            style={({ pressed }) => [
+              styles.myReelsButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.myReelsText}>My</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityLabel="Create Reel"
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={() => {
+              if (authStatus !== "authenticated") {
+                navigation.navigate("LoginGate", {
+                  message: "Sign in to create a Reel.",
+                });
+                return;
+              }
+
+              navigation.navigate("CreateReel");
+            }}
+            style={({ pressed }) => [
+              styles.createReelButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.createReelIcon}>＋</Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -884,6 +908,30 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "900",
     letterSpacing: 0.2,
+  },
+
+  reelHeaderActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+
+  myReelsButton: {
+    height: 30,
+    minWidth: 32,
+    paddingHorizontal: 7,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.30)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.16)",
+  },
+
+  myReelsText: {
+    color: "#FFFFFF",
+    fontSize: 9,
+    fontWeight: "800",
   },
 
   createReelButton: {

@@ -1,9 +1,8 @@
 import { registerRootComponent } from "expo";
-import { registerGlobals } from "@livekit/react-native";
-
+import { registerLiveKitGlobals } from "./src/live/liveKitManager";
 import App from "./App";
 
-registerGlobals();
+registerLiveKitGlobals();
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);
 // It also ensures that whether you load the app in Expo Go or in a native build,

@@ -16,6 +16,24 @@
         "buildType": "apk"
       }
     },
+    "small-apk": {
+      "developmentClient": false,
+      "distribution": "internal",
+      "environment": "preview",
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true -Pandroid.enableBundleCompression=true -Pexpo.useLegacyPackaging=true"
+      }
+    },
+    "store-small": {
+      "extends": "production",
+      "developmentClient": false,
+      "environment": "production",
+      "android": {
+        "buildType": "app-bundle",
+        "gradleCommand": ":app:bundleRelease -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true -Pandroid.enableBundleCompression=true"
+      }
+    },
     "production": {
       "autoIncrement": true
     }

@@ -11,6 +11,7 @@ import {
 import { registerUser } from '../lib/api'
 
 import PasswordField from '../components/auth/PasswordField'
+import GoogleAuthButton from '../components/auth/GoogleAuthButton'
 
 function RegisterPage() {
   const navigate = useNavigate()
@@ -89,6 +90,16 @@ function RegisterPage() {
             {error}
           </div>
         )}
+
+        <GoogleAuthButton
+          text="continue_with"
+          onError={(msg) => setError(msg)}
+          disabled={isSubmitting}
+        />
+
+        <div className="auth-divider">
+          <span>or register with email</span>
+        </div>
 
         <form
           className="auth-form"

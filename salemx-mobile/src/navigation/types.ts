@@ -62,6 +62,7 @@ export type RootStackParamList = {
   Podcasts: undefined;
   Reels: undefined;
   CreateReel: undefined;
+  MyReels: undefined;
   Profile: undefined;
   LiveRoom: {
     mode: "host" | "listener";

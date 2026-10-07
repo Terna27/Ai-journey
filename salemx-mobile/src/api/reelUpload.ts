@@ -12,6 +12,14 @@ export type CreateReelUploadInput = {
   };
   caption?: string;
   musicID?: number | null;
+  durationMS: number;
+
+  musicStartMS?: number | null;
+  musicEndMS?: number | null;
+  musicVolume?: number;
+  originalAudioVolume?: number;
+  originalAudioMuted?: boolean;
+
   visibility: ReelVisibility;
 };
 
@@ -38,6 +46,31 @@ export function createReelUpload(input: CreateReelUploadInput) {
   if (input.musicID) {
     form.append("music_id", String(input.musicID));
   }
+
+  form.append("duration_ms", String(Math.max(0, Math.round(input.durationMS))));
+
+  if (input.musicStartMS != null) {
+    form.append(
+      "music_start_ms",
+      String(Math.max(0, Math.round(input.musicStartMS))),
+    );
+  }
+
+  if (input.musicEndMS != null) {
+    form.append(
+      "music_end_ms",
+      String(Math.max(0, Math.round(input.musicEndMS))),
+    );
+  }
+
+  form.append("music_volume", String(input.musicVolume ?? 1));
+
+  form.append("original_audio_volume", String(input.originalAudioVolume ?? 1));
+
+  form.append(
+    "original_audio_muted",
+    String(input.originalAudioMuted ?? false),
+  );
 
   form.append("visibility", input.visibility);
 

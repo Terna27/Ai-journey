@@ -1,4 +1,7 @@
-import { AudioSession } from "@livekit/react-native";
+import {
+  startLiveAudioSession,
+  stopLiveAudioSession,
+} from "./liveKitManager";
 
 import { PermissionsAndroid, Platform } from "react-native";
 
@@ -86,7 +89,7 @@ export class LiveAudioRoom {
   ) {
     await this.disconnect();
 
-    await AudioSession.startAudioSession();
+    await startLiveAudioSession();
 
     const room = new Room({
       adaptiveStream: true,
@@ -127,7 +130,7 @@ export class LiveAudioRoom {
 
       await room.disconnect().catch(() => undefined);
 
-      await Promise.resolve(AudioSession.stopAudioSession());
+      await stopLiveAudioSession();
 
       throw error;
     }
@@ -173,8 +176,6 @@ export class LiveAudioRoom {
       await room.disconnect().catch(() => undefined);
     }
 
-    await Promise.resolve(AudioSession.stopAudioSession()).catch(
-      () => undefined,
-    );
+    await stopLiveAudioSession();
   }
 }
