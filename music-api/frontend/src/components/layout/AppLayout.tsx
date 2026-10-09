@@ -238,6 +238,15 @@ function AppLayout() {
               Admin
             </NavLink>
           )}
+
+          <a
+            href="/salemx.apk"
+            download="salemx.apk"
+            className="nav-link download-sidebar-link"
+            title="Download Salem-X Mobile App"
+          >
+            Download App
+          </a>
         </nav>
 
         {isAuthenticated && (

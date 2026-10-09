@@ -27,6 +27,7 @@ import type {
 } from "../types/adminPromotion";
 
 import MoodFeatureSection from "../components/discovery/MoodFeatureSection";
+import AppDownloadSection from "../components/home/AppDownloadSection";
 import { HomeGenreCard } from "../components/discovery/HomeGenreCard";
 import HomePromotionSpotlight from "../components/discovery/HomePromotionSpotlight";
 import AddToPlaylistButton from "../components/music/AddToPlaylistButton";
@@ -948,6 +949,30 @@ function HomePage() {
         </div>
 
         <div className="topbar-actions">
+          <a
+            href="/salemx.apk"
+            download="salemx.apk"
+            className="download-topbar-button"
+            title="Download Salem-X Android App"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Download App</span>
+          </a>
+
           {isAuthenticated ? (
             <>
               <Link to="/profile" className="artist-account-link">
@@ -1084,6 +1109,10 @@ function HomePage() {
                     View Artist
                   </Link>
 
+                  <a href="#download-app" className="home-video-hero-secondary">
+                    Get Mobile App
+                  </a>
+
                   <a href="#discover" className="home-video-hero-secondary">
                     Explore music
                   </a>
@@ -1152,6 +1181,10 @@ function HomePage() {
             <div className="hero-actions">
               <a href="#discover" className="primary-button">
                 Explore music
+              </a>
+
+              <a href="#download-app" className="secondary-button">
+                Download App
               </a>
 
               {!isAuthenticated && (
@@ -1316,6 +1349,7 @@ function HomePage() {
       </section>
 
       {renderHomeDiscoveryFeed()}
+      <AppDownloadSection />
       <MoodFeatureSection />
     </>
   );

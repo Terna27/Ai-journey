@@ -742,6 +742,25 @@ func main() {
 	)
 
 	// =========================
+	// APP DOWNLOAD
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/download/app",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /salemx.apk",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /salemx-dev.apk",
+		musicHandler.DownloadApp,
+	)
+
+	// =========================
 	// AUTH
 	// =========================
 	//
