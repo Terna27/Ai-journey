@@ -36,25 +36,11 @@ export function SignUpMethodScreen({ navigation }: Props) {
     setError("");
 
     try {
-      const idToken = await getGoogleIDToken();
+      const idToken = await getGoogleIDToken({ promptAccountSelection: true });
 
-      await signInWithGoogle(idToken);
+      await signInWithGoogle(idToken, true);
     } catch (caught) {
       if (isGoogleSignInCancelled(caught)) {
-        return;
-      }
-
-      if (
-        caught instanceof APIError &&
-        (caught.code === "ACCOUNT_NOT_FOUND" ||
-          caught.code === "GOOGLE_ACCOUNT_NOT_FOUND" ||
-          caught.code === "GOOGLE_ACCOUNT_LINK_REQUIRED" ||
-          caught.status === 404)
-      ) {
-        navigation.navigate("Register", {
-          message:
-            "No Salem-X account found for this Google email. Please create an account to continue.",
-        });
         return;
       }
 
@@ -77,7 +63,7 @@ export function SignUpMethodScreen({ navigation }: Props) {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Continue with Google"
+          accessibilityLabel="Sign up with Google"
           disabled={googleLoading}
           onPress={() => {
             void handleGoogle();
@@ -96,7 +82,7 @@ export function SignUpMethodScreen({ navigation }: Props) {
                 <Text style={styles.googleMarkText}>G</Text>
               </View>
 
-              <Text style={styles.googleText}>Continue with Google</Text>
+              <Text style={styles.googleText}>Sign up with Google</Text>
             </>
           )}
         </Pressable>

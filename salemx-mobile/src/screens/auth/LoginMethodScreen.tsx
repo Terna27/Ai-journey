@@ -38,7 +38,7 @@ export function LoginMethodScreen({ navigation }: Props) {
     try {
       const idToken = await getGoogleIDToken();
 
-      await signInWithGoogle(idToken);
+      await signInWithGoogle(idToken, false);
     } catch (caught) {
       if (isGoogleSignInCancelled(caught)) {
         return;

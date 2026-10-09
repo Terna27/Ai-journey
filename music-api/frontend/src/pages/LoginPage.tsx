@@ -114,6 +114,7 @@ function LoginPage() {
 
         <GoogleAuthButton
           text="continue_with"
+          allowSignup={false}
           onError={(msg) => setError(msg)}
           disabled={isSubmitting}
         />

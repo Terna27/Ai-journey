@@ -11,7 +11,9 @@ import (
 )
 
 type GoogleLoginRequest struct {
-	IDToken string `json:"id_token"`
+	IDToken     string `json:"id_token"`
+	AllowSignup bool   `json:"allow_signup"`
+	Mode        string `json:"mode"`
 }
 
 func (h *MusicHandler) GoogleLoginUser(
@@ -53,10 +55,13 @@ func (h *MusicHandler) GoogleLoginUser(
 		return
 	}
 
+	allowSignup := req.AllowSignup || strings.EqualFold(strings.TrimSpace(req.Mode), "signup")
+
 	user, err :=
 		h.GoogleAuthService.Authenticate(
 			r.Context(),
 			req.IDToken,
+			allowSignup,
 		)
 	if err != nil {
 		switch {

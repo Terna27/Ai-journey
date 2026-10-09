@@ -47,7 +47,7 @@ type AuthContextValue = {
   artist: AuthArtist | null;
   accessToken: string | null;
   signIn: (input: LoginRequest) => Promise<void>;
-  signInWithGoogle: (idToken: string) => Promise<void>;
+  signInWithGoogle: (idToken: string, allowSignup?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 };
@@ -167,9 +167,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
   );
 
   const signInWithGoogle = useCallback(
-    async (idToken: string) => {
+    async (idToken: string, allowSignup: boolean = false) => {
       const response = await googleLoginRequest({
         id_token: idToken,
+        allow_signup: allowSignup,
       });
 
       await storeRefreshToken(response.refresh_token);

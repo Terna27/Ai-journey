@@ -40,6 +40,8 @@ export type LoginRequest = {
 
 export type GoogleLoginRequest = {
   id_token: string;
+  allow_signup?: boolean;
+  mode?: string;
 };
 
 export type LoginResponse = AuthTokens & {

@@ -39,6 +39,7 @@ declare global {
 
 type GoogleAuthButtonProps = {
   text?: "continue_with" | "signup_with" | "signin_with";
+  allowSignup?: boolean;
   onError?: (message: string) => void;
   onSuccess?: () => void;
   disabled?: boolean;
@@ -49,6 +50,7 @@ const DEFAULT_CLIENT_ID =
 
 export default function GoogleAuthButton({
   text = "continue_with",
+  allowSignup,
   onError,
   onSuccess,
   disabled = false,
@@ -68,6 +70,8 @@ export default function GoogleAuthButton({
     (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ||
     DEFAULT_CLIENT_ID;
 
+  const isSignup = allowSignup ?? (text === "signup_with");
+
   const handleCredentialResponse = useCallback(
     async (response: { credential: string }) => {
       if (!response.credential) {
@@ -79,6 +83,7 @@ export default function GoogleAuthButton({
       try {
         const result = await loginWithGoogle({
           id_token: response.credential,
+          allow_signup: isSignup,
         });
 
         await login(result.access_token, result.refresh_token);
@@ -97,7 +102,7 @@ export default function GoogleAuthButton({
             err.code === "GOOGLE_ACCOUNT_LINK_REQUIRED" ||
             err.status === 404)
         ) {
-          if (location.pathname === "/register") {
+          if (location.pathname === "/register" || isSignup) {
             onError?.(
               "No Salem-X account found for this Google email. Please complete the form below to register.",
             );
@@ -122,7 +127,7 @@ export default function GoogleAuthButton({
         setIsVerifying(false);
       }
     },
-    [login, navigate, location.state, location.pathname, onSuccess, onError],
+    [login, navigate, location.state, location.pathname, onSuccess, onError, isSignup],
   );
 
   useEffect(() => {
@@ -164,7 +169,7 @@ export default function GoogleAuthButton({
         callback: handleCredentialResponse,
         auto_select: false,
         cancel_on_tap_outside: true,
-        context: text === "signup_with" ? "signup" : "signin",
+        context: isSignup ? "signup" : "signin",
       });
 
       // Clear existing button node before re-rendering
@@ -183,7 +188,7 @@ export default function GoogleAuthButton({
       console.error("Failed to render Google button:", err);
       setLoadError("Unable to initialize Google Sign-In.");
     }
-  }, [sdkReady, clientId, text, handleCredentialResponse]);
+  }, [sdkReady, clientId, text, isSignup, handleCredentialResponse]);
 
   return (
     <div className="google-auth-wrapper">

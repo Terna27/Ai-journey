@@ -106,7 +106,8 @@ function RegisterPage() {
         )}
 
         <GoogleAuthButton
-          text="continue_with"
+          text="signup_with"
+          allowSignup={true}
           onError={(msg) => setError(msg)}
           disabled={isSubmitting}
         />

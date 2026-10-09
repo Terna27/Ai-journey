@@ -52,7 +52,9 @@ export function configureGoogleSignIn() {
   configured = true;
 }
 
-export async function getGoogleIDToken() {
+export async function getGoogleIDToken(options?: {
+  promptAccountSelection?: boolean;
+}) {
   configureGoogleSignIn();
 
   const mod = getGoogleSignin();
@@ -65,6 +67,14 @@ export async function getGoogleIDToken() {
   await mod.GoogleSignin.hasPlayServices({
     showPlayServicesUpdateDialog: true,
   });
+
+  if (options?.promptAccountSelection) {
+    try {
+      await mod.GoogleSignin.signOut();
+    } catch {
+      // Ignore if no active Google session was signed in.
+    }
+  }
 
   const response = await mod.GoogleSignin.signIn();
 
