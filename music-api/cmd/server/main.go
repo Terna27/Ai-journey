@@ -751,6 +751,21 @@ func main() {
 	)
 
 	mux.HandleFunc(
+		"GET /api/v1/download/salemx-mobile.apk",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /salemx-mobile.apk",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /salemx-mobile-dev.apk",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
 		"GET /salemx.apk",
 		musicHandler.DownloadApp,
 	)

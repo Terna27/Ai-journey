@@ -950,10 +950,10 @@ function HomePage() {
 
         <div className="topbar-actions">
           <a
-            href="/salemx.apk"
-            download="salemx.apk"
+            href="/salemx-mobile.apk"
+            download="salemx-mobile.apk"
             className="download-topbar-button"
-            title="Download Salem-X Android App"
+            title="Download Salem-X Mobile (salemx-mobile Android App)"
           >
             <svg
               viewBox="0 0 24 24"
@@ -970,7 +970,7 @@ function HomePage() {
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            <span>Download App</span>
+            <span>Download Salem-X Mobile</span>
           </a>
 
           {isAuthenticated ? (
@@ -1184,7 +1184,7 @@ function HomePage() {
               </a>
 
               <a href="#download-app" className="secondary-button">
-                Download App
+                Get Salem-X Mobile
               </a>
 
               {!isAuthenticated && (

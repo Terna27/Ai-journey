@@ -6,8 +6,8 @@ export default function AppDownloadSection() {
 
   const downloadUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/salemx.apk`
-      : "/salemx.apk";
+      ? `${window.location.origin}/salemx-mobile.apk`
+      : "/salemx-mobile.apk";
 
   function handleCopyLink() {
     if (navigator.clipboard) {
@@ -22,8 +22,8 @@ export default function AppDownloadSection() {
     <section className="section app-download-section" id="download-app" aria-labelledby="app-download-title">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">MOBILE EXPERIENCE</p>
-          <h3 id="app-download-title">Get Salem-X on your phone</h3>
+          <p className="eyebrow">MOBILE APP</p>
+          <h3 id="app-download-title">Download Salem-X Mobile</h3>
         </div>
       </div>
 
@@ -37,36 +37,36 @@ export default function AppDownloadSection() {
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                   <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.551 0 .9993.4482.9993.9993.0001.5511-.4483.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 0 0-.1521-.5676.416.416 0 0 0-.5676.1521l-2.0223 3.503C15.5802 8.4116 13.8407 8.125 12 8.125s-3.5802.2866-5.1368.8247L4.8409 5.4467a.4161.4161 0 0 0-.5676-.1521.4157.4157 0 0 0-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.825h24c-.3432-4.1661-2.6889-7.6383-6.1185-9.5036" />
                 </svg>
-                Android APK
+                salemx-mobile APK
               </span>
-              <span className="app-version-badge">v1.0.0 • Standalone Build</span>
+              <span className="app-version-badge">v1.0.0 Standalone Android App</span>
             </div>
 
-            <h2>Listen, connect, and stream on the go</h2>
+            <h2>Salem-X Mobile: Listen, stream &amp; connect on the go</h2>
             <p className="app-download-desc">
-              Download the official Salem-X mobile app for Android. Enjoy seamless music streaming,
-              follow your favorite creators, host or join live audio rooms, and keep your playlists within reach.
+              Download and install the official <strong>Salem-X Mobile</strong> app (<code>salemx-mobile</code>).
+              Enjoy offline listening, follow your favorite artists, create reels, join live broadcasts, and take your music library everywhere.
             </p>
 
             <div className="app-download-features">
               <div className="app-feature-pill">
-                <span className="app-feature-icon">⚡</span>
-                <span>Instant Android Installation</span>
+                <span className="app-feature-icon">📲</span>
+                <span>Direct Android Install</span>
               </div>
               <div className="app-feature-pill">
                 <span className="app-feature-icon">🎧</span>
-                <span>Background & Offline Play</span>
+                <span>Background &amp; Offline Audio</span>
               </div>
               <div className="app-feature-pill">
                 <span className="app-feature-icon">🎙️</span>
-                <span>Live Audio Broadcasts</span>
+                <span>Live Audio Rooms &amp; Reels</span>
               </div>
             </div>
 
             <div className="app-download-actions">
               <a
-                href="/salemx.apk"
-                download="salemx.apk"
+                href="/salemx-mobile.apk"
+                download="salemx-mobile.apk"
                 className="app-download-primary-btn"
                 id="home-download-apk-btn"
               >
@@ -85,8 +85,8 @@ export default function AppDownloadSection() {
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                <span>Download Salem-X APK</span>
-                <span className="app-btn-meta">Direct Download</span>
+                <span>Download Salem-X Mobile</span>
+                <span className="app-btn-meta">salemx-mobile.apk</span>
               </a>
 
               <button
@@ -124,12 +124,12 @@ export default function AppDownloadSection() {
             </div>
 
             <div className="app-install-guide">
-              <span className="app-install-guide-title">Quick Install Guide:</span>
+              <span className="app-install-guide-title">How to Install Salem-X Mobile:</span>
               <ol className="app-install-steps">
-                <li>Download the APK file to your device.</li>
-                <li>Tap the notification or open the APK from your <strong>Downloads</strong>.</li>
-                <li>If prompted, enable <em>&quot;Install unknown apps&quot;</em> in Android Settings.</li>
-                <li>Open Salem-X, sign in, and enjoy your music!</li>
+                <li>Download <strong>salemx-mobile.apk</strong> directly to your phone.</li>
+                <li>Tap the downloaded file in your browser or <strong>Downloads</strong> folder.</li>
+                <li>When prompted by Android, toggle <em>&quot;Allow from this source&quot;</em>.</li>
+                <li>Tap <strong>Install</strong>, then open Salem-X Mobile to access your music!</li>
               </ol>
             </div>
           </div>
@@ -138,13 +138,13 @@ export default function AppDownloadSection() {
             <div className="app-qr-wrapper">
               <img
                 src="/apk-qr.png"
-                alt="Scan to download Salem-X mobile app"
+                alt="Scan to download Salem-X Mobile"
                 className="app-qr-image"
               />
             </div>
             <div className="app-qr-caption">
               <strong>Scan to install on phone</strong>
-              <p>Point your mobile camera at this QR code to download directly.</p>
+              <p>Point your mobile camera at this QR code to download salemx-mobile directly.</p>
             </div>
           </div>
         </div>
@@ -161,8 +161,8 @@ export default function AppDownloadSection() {
             >
               ✕
             </button>
-            <h3>Scan to Download Salem-X</h3>
-            <p>Scan with your Android phone&apos;s camera or QR code scanner to download the APK directly.</p>
+            <h3>Scan to Download Salem-X Mobile</h3>
+            <p>Scan with your phone&apos;s camera to download <strong>salemx-mobile.apk</strong> directly to your device.</p>
             <div className="app-modal-qr-box">
               <img
                 src="/apk-qr.png"
@@ -172,12 +172,12 @@ export default function AppDownloadSection() {
             </div>
             <div className="app-modal-actions">
               <a
-                href="/salemx.apk"
-                download="salemx.apk"
+                href="/salemx-mobile.apk"
+                download="salemx-mobile.apk"
                 className="primary-button"
                 style={{ textDecoration: "none" }}
               >
-                📥 Direct Download APK
+                📥 Direct Download salemx-mobile.apk
               </a>
               <button
                 type="button"

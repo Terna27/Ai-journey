@@ -240,12 +240,12 @@ function AppLayout() {
           )}
 
           <a
-            href="/salemx.apk"
-            download="salemx.apk"
+            href="/salemx-mobile.apk"
+            download="salemx-mobile.apk"
             className="nav-link download-sidebar-link"
-            title="Download Salem-X Mobile App"
+            title="Download Salem-X Mobile (salemx-mobile Android App)"
           >
-            Download App
+            Salem-X Mobile
           </a>
         </nav>
 

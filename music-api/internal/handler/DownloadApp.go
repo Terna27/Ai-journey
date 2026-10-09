@@ -8,10 +8,12 @@ import (
 
 var candidateAPKPaths = []string{
 	os.Getenv("SALEMX_APK_PATH"),
-	"../apk-server/salemx-dev.apk",
-	"apk-server/salemx-dev.apk",
+	"frontend/public/salemx-mobile.apk",
+	"../frontend/public/salemx-mobile.apk",
 	"frontend/public/salemx.apk",
 	"../frontend/public/salemx.apk",
+	"../apk-server/salemx-dev.apk",
+	"apk-server/salemx-dev.apk",
 	"/home/recoding/Downloads/application-9cacbc11-bf3d-4aad-a1c9-732473a6fe11.apk",
 }
 
@@ -24,18 +26,18 @@ func (h *MusicHandler) DownloadApp(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			if info, err := os.Stat(resolved); err == nil && !info.IsDir() {
 				w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-				w.Header().Set("Content-Disposition", "attachment; filename=\"salemx.apk\"")
+				w.Header().Set("Content-Disposition", "attachment; filename=\"salemx-mobile.apk\"")
 				http.ServeFile(w, r, resolved)
 				return
 			}
 		}
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
 			w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-			w.Header().Set("Content-Disposition", "attachment; filename=\"salemx.apk\"")
+			w.Header().Set("Content-Disposition", "attachment; filename=\"salemx-mobile.apk\"")
 			http.ServeFile(w, r, p)
 			return
 		}
 	}
 
-	WriteError(w, http.StatusNotFound, "FILE_NOT_FOUND", "Salem-X APK build is not currently available for download")
+	WriteError(w, http.StatusNotFound, "FILE_NOT_FOUND", "Salem-X Mobile APK build is not currently available for download")
 }
