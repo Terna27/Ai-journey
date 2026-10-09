@@ -145,7 +145,7 @@ const API_BASE_URL =
 
 export const APP_DOWNLOAD_URL =
   (import.meta.env.VITE_APP_DOWNLOAD_URL as string | undefined)?.trim() ||
-  `${API_BASE_URL}/download/salemx-mobile.apk`;
+  "https://expo.dev/artifacts/eas/MY9h3AyRyBeM1Hjpma-U7hLSrg-RlFDDKgQZKFnSumA.apk";
 
 export type PublicPlatformSettings = {
   platform_name: string;
