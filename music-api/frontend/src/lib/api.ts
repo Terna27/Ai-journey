@@ -145,7 +145,9 @@ const API_BASE_URL =
 
 export const APP_DOWNLOAD_URL =
   (import.meta.env.VITE_APP_DOWNLOAD_URL as string | undefined)?.trim() ||
-  "https://expo.dev/artifacts/eas/MY9h3AyRyBeM1Hjpma-U7hLSrg-RlFDDKgQZKFnSumA.apk";
+  (API_BASE_URL.startsWith("http://localhost") || API_BASE_URL.startsWith("http://127.0.0.1")
+    ? `${API_BASE_URL.replace(/\/api\/v1\/?$/, "")}/salemx.apk`
+    : "https://salemx.onrender.com/salemx.apk");
 
 export type PublicPlatformSettings = {
   platform_name: string;

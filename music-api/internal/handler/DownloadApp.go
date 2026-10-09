@@ -11,10 +11,10 @@ const defaultSalemXMobileAPKURL = "https://expo.dev/artifacts/eas/MY9h3AyRyBeM1H
 
 var candidateAPKPaths = []string{
 	os.Getenv("SALEMX_APK_PATH"),
+	"/app/salemx-mobile.apk",
 	"/tmp/salemx-mobile.apk",
-	"../apk-server/salemx-dev.apk",
-	"apk-server/salemx-dev.apk",
-	"/home/recoding/Downloads/application-9cacbc11-bf3d-4aad-a1c9-732473a6fe11.apk",
+	"salemx-mobile.apk",
+	"salemx.apk",
 }
 
 func (h *MusicHandler) DownloadApp(w http.ResponseWriter, r *http.Request) {
