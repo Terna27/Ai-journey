@@ -51,6 +51,15 @@ function AdminNav() {
         Music
       </NavLink>
 
+      {isSuperAdmin && (
+        <NavLink
+          to="/admin/catalog"
+          className={tabClass}
+        >
+          Catalog
+        </NavLink>
+      )}
+
       <NavLink
         to="/admin/podcasts"
         className={tabClass}

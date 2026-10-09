@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 
 import { useAuth } from "../../context/AuthContext";
+import AdminNav from "../../components/admin/AdminNav";
 import CatalogImportPanel from "../../components/admin/CatalogImportPanel";
 import CatalogFileInput from "../../components/admin/CatalogFileInput";
 import MoodPicker from "../../components/music/MoodPicker";
@@ -1169,6 +1170,8 @@ function AdminCatalogPage() {
           begin as drafts and must pass catalog validation before publication.
         </p>
       </header>
+
+      <AdminNav />
 
       {token && <CatalogImportPanel key={selectedArtist?.id ?? "none"} token={token} artist={selectedArtist} />}
       <div className="admin-catalog-grid">
