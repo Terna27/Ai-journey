@@ -177,6 +177,42 @@ func (r *fakeAdminUserRepo) SetUserPlatformRole(
 	return user, nil
 }
 
+func (r *fakeAdminUserRepo) DeleteUser(
+	ctx context.Context,
+	userID int,
+	reason string,
+	actorID int,
+) error {
+	_, ok := r.users[userID]
+	if !ok {
+		return repository.ErrAdminUserNotFound
+	}
+
+	for _, a := range r.audit {
+		if a.ActorUserID == userID {
+			return repository.ErrAdminUserHasAuditHistory
+		}
+	}
+
+	delete(r.users, userID)
+	delete(r.suspended, userID)
+	delete(r.roles, userID)
+
+	r.audit = append(
+		r.audit,
+		fakeAdminAudit{
+			ActorUserID: actorID,
+			Action:      repository.AuditActionUserDelete,
+			TargetType:  repository.AuditTargetUser,
+			TargetID: strconv.Itoa(
+				userID,
+			),
+		},
+	)
+
+	return nil
+}
+
 // fakeAdminAccountReader backs the privilege checks with the same
 // account rows the fake admin repo holds.
 type fakeAdminAccountReader struct {
@@ -797,5 +833,153 @@ func TestAdminSuspendUserRecordsAuditEntry(t *testing.T) {
 			"expected target id \"2\", got %q",
 			entry.TargetID,
 		)
+	}
+}
+
+func TestAdminUser_DeleteUser_SuperAdminSuccess(t *testing.T) {
+	users := map[int]models.User{
+		1: adminTestUser(1, models.PlatformRoleSuperAdmin),
+		2: adminTestUser(2, models.PlatformRoleUser),
+	}
+	service, repo := newAdminUserServiceTestKit(users)
+
+	err := service.DeleteUser(
+		context.Background(),
+		AdminActor{
+			UserID:       1,
+			PlatformRole: models.PlatformRoleSuperAdmin,
+		},
+		2,
+		"account cleanup request",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if _, exists := repo.users[2]; exists {
+		t.Fatalf("expected user 2 to be deleted from repo")
+	}
+
+	if len(repo.audit) != 1 {
+		t.Fatalf("expected 1 audit entry, got %d", len(repo.audit))
+	}
+
+	entry := repo.audit[0]
+	if entry.Action != repository.AuditActionUserDelete {
+		t.Fatalf("expected audit action %q, got %q", repository.AuditActionUserDelete, entry.Action)
+	}
+	if entry.TargetID != "2" {
+		t.Fatalf("expected audit target ID '2', got %q", entry.TargetID)
+	}
+}
+
+func TestAdminUser_DeleteUser_PlainAdminRejected(t *testing.T) {
+	users := map[int]models.User{
+		1: adminTestUser(1, models.PlatformRoleAdmin),
+		2: adminTestUser(2, models.PlatformRoleUser),
+	}
+	service, _ := newAdminUserServiceTestKit(users)
+
+	err := service.DeleteUser(
+		context.Background(),
+		AdminActor{
+			UserID:       1,
+			PlatformRole: models.PlatformRoleAdmin,
+		},
+		2,
+		"attempted deletion",
+	)
+	if !errors.Is(err, ErrAdminInsufficientPrivilege) {
+		t.Fatalf("expected ErrAdminInsufficientPrivilege, got %v", err)
+	}
+}
+
+func TestAdminUser_DeleteUser_SelfTargetRejected(t *testing.T) {
+	users := map[int]models.User{
+		1: adminTestUser(1, models.PlatformRoleSuperAdmin),
+	}
+	service, _ := newAdminUserServiceTestKit(users)
+
+	err := service.DeleteUser(
+		context.Background(),
+		AdminActor{
+			UserID:       1,
+			PlatformRole: models.PlatformRoleSuperAdmin,
+		},
+		1,
+		"self deletion",
+	)
+	if !errors.Is(err, ErrAdminSelfTarget) {
+		t.Fatalf("expected ErrAdminSelfTarget, got %v", err)
+	}
+}
+
+func TestAdminUser_DeleteUser_NotFound(t *testing.T) {
+	users := map[int]models.User{
+		1: adminTestUser(1, models.PlatformRoleSuperAdmin),
+	}
+	service, _ := newAdminUserServiceTestKit(users)
+
+	err := service.DeleteUser(
+		context.Background(),
+		AdminActor{
+			UserID:       1,
+			PlatformRole: models.PlatformRoleSuperAdmin,
+		},
+		999,
+		"does not exist",
+	)
+	if !errors.Is(err, repository.ErrAdminUserNotFound) {
+		t.Fatalf("expected ErrAdminUserNotFound, got %v", err)
+	}
+}
+
+func TestAdminUser_DeleteUser_ReasonTooLong(t *testing.T) {
+	users := map[int]models.User{
+		1: adminTestUser(1, models.PlatformRoleSuperAdmin),
+		2: adminTestUser(2, models.PlatformRoleUser),
+	}
+	service, _ := newAdminUserServiceTestKit(users)
+
+	err := service.DeleteUser(
+		context.Background(),
+		AdminActor{
+			UserID:       1,
+			PlatformRole: models.PlatformRoleSuperAdmin,
+		},
+		2,
+		strings.Repeat("a", 501),
+	)
+	if !IsAdminValidationError(err) {
+		t.Fatalf("expected validation error for long reason, got %v", err)
+	}
+}
+
+func TestAdminUser_DeleteUser_WithAuditHistoryRejected(t *testing.T) {
+	users := map[int]models.User{
+		1: adminTestUser(1, models.PlatformRoleSuperAdmin),
+		2: adminTestUser(2, models.PlatformRoleAdmin),
+	}
+	service, repo := newAdminUserServiceTestKit(users)
+
+	// Simulate target user 2 having acted in the past
+	repo.audit = append(repo.audit, fakeAdminAudit{
+		ActorUserID: 2,
+		Action:      repository.AuditActionUserSuspend,
+		TargetType:  repository.AuditTargetUser,
+		TargetID:    "3",
+	})
+
+	err := service.DeleteUser(
+		context.Background(),
+		AdminActor{
+			UserID:       1,
+			PlatformRole: models.PlatformRoleSuperAdmin,
+		},
+		2,
+		"deleting admin with audit history",
+	)
+	if !errors.Is(err, repository.ErrAdminUserHasAuditHistory) {
+		t.Fatalf("expected ErrAdminUserHasAuditHistory, got %v", err)
 	}
 }

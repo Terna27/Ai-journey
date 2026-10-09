@@ -25,6 +25,10 @@ var (
 	ErrAdminUserNotSuspended = errors.New(
 		"admin: user is not suspended",
 	)
+
+	ErrAdminUserHasAuditHistory = errors.New(
+		"admin: user has recorded admin audit history and cannot be deleted",
+	)
 )
 
 // AdminRepository provides the queries behind the admin dashboard
@@ -755,4 +759,155 @@ func (r *AdminRepository) SetUserPlatformRole(
 	}
 
 	return user, nil
+}
+
+// DeleteUser permanently deletes a user account in one transaction.
+// The user row is locked first. If the user has audit log entries as an actor,
+// deletion is blocked to preserve audit log integrity.
+// Any records in tables with ON DELETE RESTRICT (such as reels, reel_comments,
+// and catalog_imports) associated with this user are removed within the transaction
+// before deleting the user row, which cascades to all other user tables.
+// The deletion action is audited in the same transaction.
+func (r *AdminRepository) DeleteUser(
+	ctx context.Context,
+	userID int,
+	reason string,
+	actorID int,
+) error {
+	tx, err := r.DB.Begin(
+		ctx,
+	)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback(
+		ctx,
+	)
+
+	lockQuery := `
+		SELECT
+			id,
+			name,
+			email,
+			platform_role
+		FROM users
+		WHERE id = $1
+		FOR UPDATE
+	`
+
+	var user struct {
+		ID           int
+		Name         string
+		Email        string
+		PlatformRole string
+	}
+
+	err = tx.QueryRow(
+		ctx,
+		lockQuery,
+		userID,
+	).Scan(
+		&user.ID,
+		&user.Name,
+		&user.Email,
+		&user.PlatformRole,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrAdminUserNotFound
+		}
+
+		return err
+	}
+
+	// Ensure user has not recorded audit log entries as actor.
+	var auditCount int64
+	err = tx.QueryRow(
+		ctx,
+		`SELECT COUNT(*) FROM audit_log WHERE actor_user_id = $1`,
+		userID,
+	).Scan(&auditCount)
+	if err != nil {
+		return err
+	}
+	if auditCount > 0 {
+		return ErrAdminUserHasAuditHistory
+	}
+
+	// 1. Clean up catalog imports associated with user or user's artist profile
+	// (catalog_imports has ON DELETE RESTRICT on created_by_user_id and artist_id)
+	_, err = tx.Exec(
+		ctx,
+		`DELETE FROM catalog_imports
+		 WHERE created_by_user_id = $1
+		    OR artist_id IN (SELECT id FROM artists WHERE user_id = $1)`,
+		userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	// 2. Clean up reel comments written by this user on any reels
+	// (reel_comments has ON DELETE RESTRICT on user_id)
+	_, err = tx.Exec(
+		ctx,
+		`DELETE FROM reel_comments WHERE user_id = $1`,
+		userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	// 3. Clean up reels created by this user
+	// (reels has ON DELETE RESTRICT on creator_user_id)
+	_, err = tx.Exec(
+		ctx,
+		`DELETE FROM reels WHERE creator_user_id = $1`,
+		userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	// Record audit entry before deleting the user row.
+	if err := insertAuditEntry(
+		ctx,
+		tx,
+		AuditEntry{
+			ActorUserID: actorID,
+			Action:      AuditActionUserDelete,
+			TargetType:  AuditTargetUser,
+			TargetID: strconv.Itoa(
+				userID,
+			),
+			Metadata: map[string]string{
+				"email":  user.Email,
+				"name":   user.Name,
+				"role":   user.PlatformRole,
+				"reason": reason,
+			},
+		},
+	); err != nil {
+		return err
+	}
+
+	// Delete user row; all remaining dependent tables cascade automatically.
+	res, err := tx.Exec(
+		ctx,
+		`DELETE FROM users WHERE id = $1`,
+		userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	if res.RowsAffected() == 0 {
+		return ErrAdminUserNotFound
+	}
+
+	return tx.Commit(
+		ctx,
+	)
 }

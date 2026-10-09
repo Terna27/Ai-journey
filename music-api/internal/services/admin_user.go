@@ -66,6 +66,13 @@ type AdminRepo interface {
 		role string,
 		actorID int,
 	) (models.User, error)
+
+	DeleteUser(
+		ctx context.Context,
+		userID int,
+		reason string,
+		actorID int,
+	) error
 }
 
 // AdminAccountReader reads the raw account rows needed for
@@ -459,6 +466,41 @@ func (s *AdminUserService) SetUserPlatformRole(
 		ctx,
 		userID,
 		role,
+		actor.UserID,
+	)
+}
+
+// DeleteUser permanently deletes a user account. Only SUPER_ADMIN may
+// delete users, and an admin can never delete their own account.
+// If the user has recorded audit entries as an actor, deletion is rejected
+// to preserve the immutable audit trail.
+func (s *AdminUserService) DeleteUser(
+	ctx context.Context,
+	actor AdminActor,
+	userID int,
+	reason string,
+) error {
+	if actor.PlatformRole !=
+		models.PlatformRoleSuperAdmin {
+		return ErrAdminInsufficientPrivilege
+	}
+
+	if actor.UserID == userID {
+		return ErrAdminSelfTarget
+	}
+
+	reason = strings.TrimSpace(reason)
+
+	if len(reason) > adminMaxSuspendReasonLen {
+		return newAdminValidationError(
+			"reason must be at most 500 characters",
+		)
+	}
+
+	return s.adminRepo.DeleteUser(
+		ctx,
+		userID,
+		reason,
 		actor.UserID,
 	)
 }

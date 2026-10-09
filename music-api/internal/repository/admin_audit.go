@@ -15,6 +15,7 @@ import (
 // this list is written to audit_log in the SAME transaction as
 // the change itself.
 const (
+	AuditActionUserDelete                  = "user.delete"
 	AuditActionUserSuspend                 = "user.suspend"
 	AuditActionUserRestore                 = "user.restore"
 	AuditActionUserRoleChange              = "user.role_change"

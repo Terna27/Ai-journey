@@ -2511,6 +2511,20 @@ func main() {
 		),
 	)
 
+	// Permanent user deletion: SUPER_ADMIN only, and never on the caller's own account.
+	mux.Handle(
+		"DELETE /api/v1/admin/users/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.DeleteUser,
+				),
+			),
+		),
+	)
+
 	// Content moderation (Phase 4.3C): every listing shows hidden
 	// content too; hide/restore is reversible and never deletes the
 	// row or its media.

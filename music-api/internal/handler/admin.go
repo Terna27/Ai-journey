@@ -442,6 +442,78 @@ func (h *AdminHandler) SetUserRole(
 	)
 }
 
+// AdminDeleteUserRequest is the optional request body when deleting a user.
+type AdminDeleteUserRequest struct {
+	Reason string `json:"reason"`
+}
+
+// DeleteUser permanently deletes a user. SUPER_ADMIN only.
+//
+// DELETE /api/v1/admin/users/{id}
+func (h *AdminHandler) DeleteUser(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	actor, ok :=
+		adminActorFromContext(
+			r,
+		)
+
+	if !ok {
+		WriteError(
+			w,
+			http.StatusUnauthorized,
+			"AUTHENTICATION_REQUIRED",
+			"user authentication is required",
+		)
+		return
+	}
+
+	userID, ok :=
+		parseAdminUserPathID(
+			w,
+			r,
+		)
+
+	if !ok {
+		return
+	}
+
+	var req AdminDeleteUserRequest
+
+	if r.Body != nil && r.ContentLength > 0 {
+		_ = decodePodcastJSON(
+			r,
+			&req,
+		)
+	}
+
+	err := h.Service.DeleteUser(
+		r.Context(),
+		actor,
+		userID,
+		req.Reason,
+	)
+
+	if err != nil {
+		writeAdminError(
+			w,
+			"DeleteUser",
+			err,
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		map[string]any{
+			"message": "user deleted successfully",
+			"user_id": userID,
+		},
+	)
+}
+
 // writeAdminError maps admin service errors to HTTP responses.
 func writeAdminError(
 	w http.ResponseWriter,
@@ -484,6 +556,17 @@ func writeAdminError(
 			http.StatusConflict,
 			"USER_NOT_SUSPENDED",
 			"user is not suspended",
+		)
+
+	case errors.Is(
+		err,
+		repository.ErrAdminUserHasAuditHistory,
+	):
+		WriteError(
+			w,
+			http.StatusConflict,
+			"USER_HAS_AUDIT_HISTORY",
+			"user has recorded admin audit history and cannot be deleted; suspend the account instead",
 		)
 
 	case errors.Is(

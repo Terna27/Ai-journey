@@ -1767,6 +1767,23 @@ export async function setAdminUserRole(
   });
 }
 
+export async function deleteAdminUser(
+  token: string,
+  userID: number,
+  reason?: string,
+): Promise<{ message: string; user_id: number }> {
+  return request<{ message: string; user_id: number }>(`/admin/users/${userID}`, {
+    method: "DELETE",
+    headers: {
+      ...authHeaders(token),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      reason: reason || "",
+    }),
+  });
+}
+
 export async function getAdminTracks(
   token: string,
   query: AdminContentQuery,

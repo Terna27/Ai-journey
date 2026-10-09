@@ -11,6 +11,7 @@ import AdminPager from '../../components/admin/AdminPager'
 import { useAuth } from '../../context/AuthContext'
 
 import {
+  deleteAdminUser,
   getAdminUser,
   getAdminUsers,
   restoreAdminUser,
@@ -338,6 +339,53 @@ function AdminUsersPage() {
     }
   }
 
+  async function handleDelete(
+    target: { id: number; email: string; name: string },
+  ) {
+    if (!token || pendingUserID !== null) {
+      return
+    }
+
+    const reason =
+      window
+        .prompt(
+          `Reason for permanently deleting ${target.email} (stored in the audit log):`,
+        )
+        ?.trim() ?? ''
+
+    if (
+      !window.confirm(
+        `Are you sure you want to PERMANENTLY delete ${target.email} (${target.name})?\n\nThis will remove their account and all associated personal data. This action CANNOT be undone.`,
+      )
+    ) {
+      return
+    }
+
+    try {
+      setPendingUserID(target.id)
+
+      await deleteAdminUser(
+        token,
+        target.id,
+        reason,
+      )
+
+      await loadUsers(page)
+
+      if (selectedUserID === target.id) {
+        setSelectedUserID(null)
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to delete user',
+      )
+    } finally {
+      setPendingUserID(null)
+    }
+  }
+
   const users = list?.users ?? []
   const total = list?.total ?? 0
   const limit = list?.limit ?? 20
@@ -639,6 +687,27 @@ function AdminUsersPage() {
                                   )}
                                 </select>
                               )}
+
+                              {isSuperAdmin && !isSelf && (
+                                <button
+                                  type="button"
+                                  className="admin-button is-danger"
+                                  disabled={
+                                    isPending ||
+                                    isSelf
+                                  }
+                                  onClick={() =>
+                                    void handleDelete(
+                                      target,
+                                    )
+                                  }
+                                  title={`Permanently delete ${target.email}`}
+                                >
+                                  {isPending
+                                    ? '...'
+                                    : 'Delete'}
+                                </button>
+                              )}
                             </td>
                           </tr>
                       )
@@ -783,6 +852,38 @@ function AdminUsersPage() {
                       {detail.suspended_reason &&
                         ` — ${detail.suspended_reason}`}
                     </p>
+                  )}
+
+                  {isSuperAdmin && currentUser?.id !== detail.id && (
+                    <div
+                      className="admin-actions"
+                      style={{
+                        marginTop: '1.5rem',
+                        paddingTop: '1rem',
+                        borderTop:
+                          '1px solid var(--border-color, #222)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="admin-button is-danger"
+                        disabled={
+                          pendingUserID !== null
+                        }
+                        onClick={() =>
+                          void handleDelete({
+                            id: detail.id,
+                            email: detail.email,
+                            name: detail.name,
+                          })
+                        }
+                      >
+                        {pendingUserID ===
+                        detail.id
+                          ? '...'
+                          : 'Delete User Permanently'}
+                      </button>
+                    </div>
                   )}
                 </>
               )}
