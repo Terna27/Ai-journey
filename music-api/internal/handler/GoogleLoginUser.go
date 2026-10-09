@@ -95,6 +95,17 @@ func (h *MusicHandler) GoogleLoginUser(
 
 		case errors.Is(
 			err,
+			services.ErrGoogleAccountNotFound,
+		):
+			WriteError(
+				w,
+				http.StatusNotFound,
+				"ACCOUNT_NOT_FOUND",
+				"no Salem-X account found for this Google email; please create an account first",
+			)
+
+		case errors.Is(
+			err,
 			services.ErrGoogleAccountLinkRequired,
 		):
 			WriteError(

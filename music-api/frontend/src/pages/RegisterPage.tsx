@@ -5,6 +5,7 @@ import {
 
 import {
   Link,
+  useLocation,
   useNavigate,
 } from 'react-router-dom'
 
@@ -15,6 +16,10 @@ import GoogleAuthButton from '../components/auth/GoogleAuthButton'
 
 function RegisterPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const locationState = location.state as
+    | { message?: string }
+    | null
 
   const [name, setName] =
     useState('')
@@ -81,6 +86,15 @@ function RegisterPage() {
           profile later if you want to
           publish your own songs.
         </p>
+
+        {locationState?.message && (
+          <div
+            className="status-message"
+            role="status"
+          >
+            {locationState.message}
+          </div>
+        )}
 
         {error && (
           <div

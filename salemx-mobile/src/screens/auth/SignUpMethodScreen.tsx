@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 
+import { APIError } from "../../api/errors";
 import {
   getGoogleIDToken,
   getGoogleSignInErrorMessage,
@@ -37,14 +38,23 @@ export function SignUpMethodScreen({ navigation }: Props) {
     try {
       const idToken = await getGoogleIDToken();
 
-      /*
-       * The backend decides whether this
-       * Google identity represents a new
-       * Salem-X user or an existing one.
-       */
       await signInWithGoogle(idToken);
     } catch (caught) {
       if (isGoogleSignInCancelled(caught)) {
+        return;
+      }
+
+      if (
+        caught instanceof APIError &&
+        (caught.code === "ACCOUNT_NOT_FOUND" ||
+          caught.code === "GOOGLE_ACCOUNT_NOT_FOUND" ||
+          caught.code === "GOOGLE_ACCOUNT_LINK_REQUIRED" ||
+          caught.status === 404)
+      ) {
+        navigation.navigate("Register", {
+          message:
+            "No Salem-X account found for this Google email. Please create an account to continue.",
+        });
         return;
       }
 

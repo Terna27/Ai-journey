@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { loginWithGoogle } from "../../lib/api";
+import { loginWithGoogle, APIError } from "../../lib/api";
 
 declare global {
   interface Window {
@@ -90,6 +90,29 @@ export default function GoogleAuthButton({
           navigate(from, { replace: true });
         }
       } catch (err) {
+        if (
+          err instanceof APIError &&
+          (err.code === "ACCOUNT_NOT_FOUND" ||
+            err.code === "GOOGLE_ACCOUNT_NOT_FOUND" ||
+            err.code === "GOOGLE_ACCOUNT_LINK_REQUIRED" ||
+            err.status === 404)
+        ) {
+          if (location.pathname === "/register") {
+            onError?.(
+              "No Salem-X account found for this Google email. Please complete the form below to register.",
+            );
+          } else {
+            navigate("/register", {
+              replace: true,
+              state: {
+                message:
+                  "No Salem-X account found for this Google email. Please create an account to continue.",
+              },
+            });
+          }
+          return;
+        }
+
         const message =
           err instanceof Error
             ? err.message
@@ -99,7 +122,7 @@ export default function GoogleAuthButton({
         setIsVerifying(false);
       }
     },
-    [login, navigate, location.state, onSuccess, onError],
+    [login, navigate, location.state, location.pathname, onSuccess, onError],
   );
 
   useEffect(() => {

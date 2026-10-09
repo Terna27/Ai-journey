@@ -29,6 +29,10 @@ var (
 		"google email is not verified",
 	)
 
+	ErrGoogleAccountNotFound = errors.New(
+		"no Salem-X account found for this Google email; please create an account first",
+	)
+
 	ErrGoogleAccountLinkRequired = errors.New(
 		"sign in with your existing Salem-X account before linking this Google account",
 	)
@@ -229,7 +233,7 @@ func (s *GoogleAuthService) Authenticate(
 
 	// Google sign-in is only allowed for existing Salem-X accounts.
 	// Never create a new Salem-X account through Google authentication.
-	return models.User{}, ErrGoogleAccountLinkRequired
+	return models.User{}, ErrGoogleAccountNotFound
 }
 
 func googleStringClaim(

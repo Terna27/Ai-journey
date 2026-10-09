@@ -20,7 +20,8 @@ import type { AuthStackParamList } from "../../navigation/types";
 
 type Props = NativeStackScreenProps<AuthStackParamList, "Register">;
 
-export function RegisterScreen({ navigation }: Props) {
+export function RegisterScreen({ navigation, route }: Props) {
+  const infoMessage = route.params?.message;
   const [name, setName] = useState("");
 
   const [email, setEmail] = useState("");
@@ -120,6 +121,12 @@ export function RegisterScreen({ navigation }: Props) {
             Join Salem-X and start building your music library.
           </Text>
         </View>
+
+        {infoMessage ? (
+          <View style={styles.infoBanner}>
+            <Text style={styles.infoText}>{infoMessage}</Text>
+          </View>
+        ) : null}
 
         <View style={styles.form}>
           <Field
@@ -328,6 +335,23 @@ const styles = StyleSheet.create({
     color: colors.primaryOrange,
     fontSize: 13,
     fontWeight: "800",
+  },
+
+  infoBanner: {
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: "rgba(255, 122, 0, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 122, 0, 0.35)",
+    marginBottom: spacing.sm,
+  },
+
+  infoText: {
+    color: colors.primaryOrange,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    fontWeight: "600",
   },
 
   errorBox: {

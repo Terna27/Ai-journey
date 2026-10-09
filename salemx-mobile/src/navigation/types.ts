@@ -3,7 +3,11 @@ export type AuthStackParamList = {
   SignUpMethod: undefined;
   LoginMethod: undefined;
   Login: undefined;
-  Register: undefined;
+  Register:
+    | {
+        message?: string;
+      }
+    | undefined;
   VerifyEmail: {
     email: string;
   };
