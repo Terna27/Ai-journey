@@ -11,9 +11,14 @@
       }
     },
     "preview": {
+      "developmentClient": false,
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://10.0.47.231:8080",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "1004785634358-psei30f2bs60313r943ol3gd318mk6q4.apps.googleusercontent.com"
       }
     },
     "small-apk": {
