@@ -13,6 +13,7 @@ import {
 
 import { useAuth } from '../../context/AuthContext'
 import { usePlatformSettings } from '../../context/PlatformSettingsContext'
+import { APP_DOWNLOAD_URL } from '../../lib/api'
 import MusicPlayer from '../player/MusicPlayer'
 
 function AppLayout() {
@@ -240,7 +241,7 @@ function AppLayout() {
           )}
 
           <a
-            href="/salemx-mobile.apk"
+            href={APP_DOWNLOAD_URL}
             download="salemx-mobile.apk"
             className="nav-link download-sidebar-link"
             title="Download Salem-X Mobile (salemx-mobile Android App)"

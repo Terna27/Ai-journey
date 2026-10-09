@@ -4,20 +4,22 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 var candidateAPKPaths = []string{
 	os.Getenv("SALEMX_APK_PATH"),
-	"frontend/public/salemx-mobile.apk",
-	"../frontend/public/salemx-mobile.apk",
-	"frontend/public/salemx.apk",
-	"../frontend/public/salemx.apk",
 	"../apk-server/salemx-dev.apk",
 	"apk-server/salemx-dev.apk",
 	"/home/recoding/Downloads/application-9cacbc11-bf3d-4aad-a1c9-732473a6fe11.apk",
 }
 
 func (h *MusicHandler) DownloadApp(w http.ResponseWriter, r *http.Request) {
+	if apkURL := strings.TrimSpace(os.Getenv("SALEMX_APK_URL")); apkURL != "" {
+		http.Redirect(w, r, apkURL, http.StatusFound)
+		return
+	}
+
 	for _, p := range candidateAPKPaths {
 		if p == "" {
 			continue

@@ -1,13 +1,16 @@
 import { useState } from "react";
+import { APP_DOWNLOAD_URL } from "../../lib/api";
 
 export default function AppDownloadSection() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const downloadUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/salemx-mobile.apk`
-      : "/salemx-mobile.apk";
+    APP_DOWNLOAD_URL.startsWith("http://") || APP_DOWNLOAD_URL.startsWith("https://")
+      ? APP_DOWNLOAD_URL
+      : typeof window !== "undefined"
+        ? `${window.location.origin}${APP_DOWNLOAD_URL.startsWith("/") ? "" : "/"}${APP_DOWNLOAD_URL}`
+        : APP_DOWNLOAD_URL;
 
   function handleCopyLink() {
     if (navigator.clipboard) {
@@ -65,7 +68,7 @@ export default function AppDownloadSection() {
 
             <div className="app-download-actions">
               <a
-                href="/salemx-mobile.apk"
+                href={APP_DOWNLOAD_URL}
                 download="salemx-mobile.apk"
                 className="app-download-primary-btn"
                 id="home-download-apk-btn"
@@ -172,7 +175,7 @@ export default function AppDownloadSection() {
             </div>
             <div className="app-modal-actions">
               <a
-                href="/salemx-mobile.apk"
+                href={APP_DOWNLOAD_URL}
                 download="salemx-mobile.apk"
                 className="primary-button"
                 style={{ textDecoration: "none" }}

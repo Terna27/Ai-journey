@@ -7,6 +7,7 @@ import { useLibrary } from "../context/LibraryContext";
 import { usePlayer } from "../context/PlayerContext";
 
 import {
+  APP_DOWNLOAD_URL,
   getDiscovery,
   getHeroArtists,
   getHomePromotions,
@@ -950,7 +951,7 @@ function HomePage() {
 
         <div className="topbar-actions">
           <a
-            href="/salemx-mobile.apk"
+            href={APP_DOWNLOAD_URL}
             download="salemx-mobile.apk"
             className="download-topbar-button"
             title="Download Salem-X Mobile (salemx-mobile Android App)"

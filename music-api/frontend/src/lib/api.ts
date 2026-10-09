@@ -143,6 +143,10 @@ type AdminCatalogArtworkResponse = {
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api/v1";
 
+export const APP_DOWNLOAD_URL =
+  (import.meta.env.VITE_APP_DOWNLOAD_URL as string | undefined)?.trim() ||
+  `${API_BASE_URL}/download/salemx-mobile.apk`;
+
 export type PublicPlatformSettings = {
   platform_name: string;
   logo_url: string | null;
