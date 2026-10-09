@@ -7,14 +7,15 @@ import (
 	"strings"
 )
 
-const defaultSalemXMobileAPKURL = "https://expo.dev/artifacts/eas/MY9h3AyRyBeM1Hjpma-U7hLSrg-RlFDDKgQZKFnSumA.apk"
+const defaultSalemXMobileAPKURL = "https://expo.dev/artifacts/eas/nywZ-yJr6zEBhZmFKcsTad7FgkrGH155onThXIxK04Q.apk"
 
-var candidateAPKPaths = []string{
-	os.Getenv("SALEMX_APK_PATH"),
-	"/app/salemx-mobile.apk",
-	"/tmp/salemx-mobile.apk",
-	"salemx-mobile.apk",
-	"salemx.apk",
+func getCandidateAPKPaths() []string {
+	var paths []string
+	if custom := strings.TrimSpace(os.Getenv("SALEMX_APK_PATH")); custom != "" {
+		paths = append(paths, custom)
+	}
+	paths = append(paths, "/app/salemx-mobile.apk", "salemx-mobile.apk", "salemx.apk")
+	return paths
 }
 
 func (h *MusicHandler) DownloadApp(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +24,7 @@ func (h *MusicHandler) DownloadApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for _, p := range candidateAPKPaths {
+	for _, p := range getCandidateAPKPaths() {
 		if p == "" {
 			continue
 		}
