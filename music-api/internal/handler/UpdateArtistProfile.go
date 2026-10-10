@@ -121,7 +121,7 @@ func (h *MusicHandler) UpdateArtistProfile(
 				asset.ResourceType,
 			); err != nil {
 				log.Printf(
-					"UpdateArtistProfile: failed to clean up new Cloudinary asset %q: %v",
+					"UpdateArtistProfile: failed to clean up new R2 asset %q: %v",
 					asset.PublicID,
 					err,
 				)
@@ -603,7 +603,7 @@ func deletePreviousArtistAsset(
 		// Cleanup failure must therefore not roll back a valid
 		// artist profile update.
 		log.Printf(
-			"UpdateArtistProfile: failed to remove old Cloudinary asset %q: %v",
+			"UpdateArtistProfile: failed to remove old asset %q: %v",
 			oldID,
 			err,
 		)

@@ -169,7 +169,7 @@ func (h *PlatformMoodMediaHandler) UpdateVideoForAdmin(
 
 	if err != nil {
 		log.Printf(
-			"mood video Cloudinary upload failed: %v",
+			"mood video R2 upload failed: %v",
 			err,
 		)
 

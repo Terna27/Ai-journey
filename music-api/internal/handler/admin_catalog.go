@@ -1135,7 +1135,7 @@ func (h *AdminCatalogHandler) UpdateReleaseArtwork(
 		)
 	if err != nil {
 		log.Printf(
-			"AdminCatalog.UpdateReleaseArtwork: Cloudinary upload failed: %v",
+			"AdminCatalog.UpdateReleaseArtwork: R2 upload failed: %v",
 			err,
 		)
 
@@ -1155,7 +1155,7 @@ func (h *AdminCatalogHandler) UpdateReleaseArtwork(
 			"image",
 		); err != nil {
 			log.Printf(
-				"AdminCatalog.UpdateReleaseArtwork: failed to clean new Cloudinary image %q: %v",
+				"AdminCatalog.UpdateReleaseArtwork: failed to clean new R2 image %q: %v",
 				uploaded.PublicID,
 				err,
 			)
@@ -1394,7 +1394,7 @@ func (h *AdminCatalogHandler) UpdateArtistMedia(
 				asset.ResourceType,
 			); err != nil {
 				log.Printf(
-					"AdminCatalog.UpdateArtistMedia: failed to clean up new Cloudinary asset %q: %v",
+					"AdminCatalog.UpdateArtistMedia: failed to clean up new R2 asset %q: %v",
 					asset.PublicID,
 					err,
 				)
@@ -1720,7 +1720,7 @@ func (h *AdminCatalogHandler) UpdateArtistMedia(
 			// therefore be logged rather than converting a successful update
 			// into a misleading HTTP failure.
 			log.Printf(
-				"AdminCatalog.UpdateArtistMedia: failed to remove replaced Cloudinary asset %q: %v",
+				"AdminCatalog.UpdateArtistMedia: failed to remove replaced asset %q: %v",
 				asset.PublicID,
 				err,
 			)

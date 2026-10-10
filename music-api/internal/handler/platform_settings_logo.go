@@ -55,7 +55,7 @@ func (h *PlatformSettingsHandler) UpdateLogoForAdmin(
 
 	if h.CloudinaryService == nil {
 		log.Printf(
-			"UpdatePlatformLogoForAdmin: Cloudinary service is unavailable",
+			"UpdatePlatformLogoForAdmin: R2 media storage service is unavailable",
 		)
 
 		WriteError(
@@ -120,7 +120,7 @@ func (h *PlatformSettingsHandler) UpdateLogoForAdmin(
 		)
 	if err != nil {
 		log.Printf(
-			"UpdatePlatformLogoForAdmin: Cloudinary upload failed: %v",
+			"UpdatePlatformLogoForAdmin: R2 upload failed: %v",
 			err,
 		)
 

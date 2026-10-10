@@ -53,6 +53,15 @@ type Config struct {
 	PrivateObjectStorageAccessKeyID     string
 	PrivateObjectStorageSecretAccessKey string
 	PrivateObjectStorageUsePathStyle    bool
+
+	// Cloudflare R2 media storage configuration for SalemX media assets.
+	R2AccountID       string
+	R2AccessKeyID     string
+	R2SecretAccessKey string
+	R2BucketName      string
+	R2Endpoint        string
+	R2PublicURL       string
+	R2Region          string
 }
 
 func Load() (*Config, error) {
@@ -163,6 +172,62 @@ func Load() (*Config, error) {
 			"PRIVATE_OBJECT_STORAGE_USE_PATH_STYLE",
 			false,
 		),
+
+		R2AccountID: strings.TrimSpace(
+			os.Getenv("R2_ACCOUNT_ID"),
+		),
+
+		R2AccessKeyID: strings.TrimSpace(
+			os.Getenv("R2_ACCESS_KEY_ID"),
+		),
+
+		R2SecretAccessKey: strings.TrimSpace(
+			os.Getenv("R2_SECRET_ACCESS_KEY"),
+		),
+
+		R2BucketName: strings.TrimSpace(
+			os.Getenv("R2_BUCKET_NAME"),
+		),
+
+		R2Endpoint: strings.TrimSpace(
+			os.Getenv("R2_ENDPOINT"),
+		),
+
+		R2PublicURL: strings.TrimRight(
+			strings.TrimSpace(os.Getenv("R2_PUBLIC_URL")),
+			"/",
+		),
+
+		R2Region: getEnv(
+			"R2_REGION",
+			"auto",
+		),
+	}
+
+	// Fallback credentials from private storage if R2-specific credentials are unset
+	if cfg.R2AccessKeyID == "" && cfg.PrivateObjectStorageAccessKeyID != "" {
+		cfg.R2AccessKeyID = cfg.PrivateObjectStorageAccessKeyID
+	}
+	if cfg.R2SecretAccessKey == "" && cfg.PrivateObjectStorageSecretAccessKey != "" {
+		cfg.R2SecretAccessKey = cfg.PrivateObjectStorageSecretAccessKey
+	}
+
+	// Derive R2 endpoint from account ID if endpoint is not explicitly provided
+	if cfg.R2Endpoint == "" && cfg.R2AccountID != "" {
+		cfg.R2Endpoint = fmt.Sprintf(
+			"https://%s.r2.cloudflarestorage.com",
+			cfg.R2AccountID,
+		)
+	}
+
+	// Derive R2 account ID from endpoint if account ID is not explicitly provided
+	if cfg.R2AccountID == "" && cfg.R2Endpoint != "" {
+		if u, err := url.Parse(cfg.R2Endpoint); err == nil {
+			host := u.Hostname()
+			if strings.HasSuffix(host, ".r2.cloudflarestorage.com") {
+				cfg.R2AccountID = strings.TrimSuffix(host, ".r2.cloudflarestorage.com")
+			}
+		}
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -355,4 +420,42 @@ func getBoolEnv(
 	}
 
 	return parsed
+}
+
+// R2Configured reports whether all required Cloudflare R2 media storage settings are present.
+func (c *Config) R2Configured() bool {
+	return strings.TrimSpace(c.R2Endpoint) != "" &&
+		strings.TrimSpace(c.R2AccessKeyID) != "" &&
+		strings.TrimSpace(c.R2SecretAccessKey) != "" &&
+		strings.TrimSpace(c.R2BucketName) != "" &&
+		strings.TrimSpace(c.R2PublicURL) != ""
+}
+
+// ValidateR2 validates Cloudflare R2 media storage configuration.
+func (c *Config) ValidateR2() error {
+	var missing []string
+	if strings.TrimSpace(c.R2Endpoint) == "" && strings.TrimSpace(c.R2AccountID) == "" {
+		missing = append(missing, "R2_ENDPOINT (or R2_ACCOUNT_ID)")
+	}
+	if strings.TrimSpace(c.R2AccessKeyID) == "" {
+		missing = append(missing, "R2_ACCESS_KEY_ID")
+	}
+	if strings.TrimSpace(c.R2SecretAccessKey) == "" {
+		missing = append(missing, "R2_SECRET_ACCESS_KEY")
+	}
+	if strings.TrimSpace(c.R2BucketName) == "" {
+		missing = append(missing, "R2_BUCKET_NAME")
+	}
+	if strings.TrimSpace(c.R2PublicURL) == "" {
+		missing = append(missing, "R2_PUBLIC_URL")
+	}
+
+	if len(missing) > 0 {
+		return fmt.Errorf(
+			"Cloudflare R2 media storage is not fully configured; missing required settings: %s",
+			strings.Join(missing, ", "),
+		)
+	}
+
+	return nil
 }

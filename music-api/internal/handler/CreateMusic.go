@@ -151,7 +151,7 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 		"music/images",
 	)
 	if err != nil {
-		log.Printf("cloudinary image upload failed: %v", err)
+		log.Printf("R2 image upload failed: %v", err)
 
 		WriteError(
 			w,
@@ -189,7 +189,7 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 		"music/audio",
 	)
 	if err != nil {
-		log.Printf("cloudinary audio upload failed: %v", err)
+		log.Printf("R2 audio upload failed: %v", err)
 
 		WriteError(
 			w,

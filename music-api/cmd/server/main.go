@@ -407,19 +407,33 @@ func main() {
 			authIdentityRepo,
 			os.Getenv("GOOGLE_WEB_CLIENT_ID"),
 		)
-		// =========================
-	// CLOUDINARY
+	// =========================
+	// CLOUDFLARE R2 MEDIA STORAGE
 	// =========================
 
-	cloudinaryService, err :=
-		services.NewCloudinaryService()
-
-	if err != nil {
-		log.Fatalf(
-			"failed to initialize Cloudinary: %v",
-			err,
-		)
+	r2Config := services.R2StorageConfig{
+		AccountID:       cfg.R2AccountID,
+		AccessKeyID:     cfg.R2AccessKeyID,
+		SecretAccessKey: cfg.R2SecretAccessKey,
+		BucketName:      cfg.R2BucketName,
+		Endpoint:        cfg.R2Endpoint,
+		PublicURL:       cfg.R2PublicURL,
+		Region:          cfg.R2Region,
 	}
+
+	var mediaStorage *services.R2StorageService
+	if err := r2Config.Validate(); err != nil {
+		log.Printf("Cloudflare R2 media storage is not fully configured: %v", err)
+	} else {
+		r2Storage, err := services.NewR2StorageService(ctx, r2Config)
+		if err != nil {
+			log.Fatalf("failed to initialize Cloudflare R2 media storage: %v", err)
+		}
+		mediaStorage = r2Storage
+		log.Printf("Cloudflare R2 media storage initialized (bucket=%s, public_url=%s)", r2Config.BucketName, r2Config.PublicURL)
+	}
+
+	cloudinaryService := mediaStorage
 
 	// =========================
 	// EMAIL
