@@ -21,6 +21,7 @@ const (
 	AuditActionUserRoleChange              = "user.role_change"
 	AuditActionPlatformSettingsNameUpdate  = "platform.settings.name_update"
 	AuditActionPlatformSettingsLogoUpdate  = "platform.settings.logo_update"
+	AuditActionTrackDelete                 = "music.delete"
 	AuditActionTrackHide                   = "moderation.track.hide"
 	AuditActionTrackRestore                = "moderation.track.restore"
 	AuditActionReleaseHide                 = "moderation.release.hide"

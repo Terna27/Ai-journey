@@ -35,7 +35,8 @@ func main() {
 	// OPTIONAL PRIVATE OBJECT STORAGE
 	// =========================
 
-	ctx := context.Background()
+	ctx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
 
 	privateStorageConfig :=
 		services.S3PrivateObjectStorageConfig{
@@ -434,6 +435,27 @@ func main() {
 	}
 
 	cloudinaryService := mediaStorage
+
+	// Cleanup is committed with each song deletion and retried after R2 failures.
+	if mediaStorage != nil {
+		go func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				err := musicRepo.ProcessMediaCleanup(cleanupCtx, mediaStorage.DeleteAsset)
+				cancel()
+				if err != nil {
+					log.Printf("song media cleanup failed; will retry: %v", err)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
 
 	// =========================
 	// EMAIL
@@ -2572,6 +2594,14 @@ func main() {
 			),
 		),
 	)
+
+	mux.Handle("DELETE /api/v1/admin/music/{id}",
+		middleware.JWTAuth(jwtService,
+			middleware.RequireSuperAdmin(userRepo, http.HandlerFunc(musicHandler.DeleteAdminMusic))))
+	mux.Handle("GET /api/v1/me/music",
+		middleware.JWTAuth(jwtService,
+			middleware.RequireVerifiedUser(userRepo,
+				middleware.RequireArtist(artistRepo, http.HandlerFunc(musicHandler.GetMyMusic)))))
 
 	// Content moderation (Phase 4.3C): every listing shows hidden
 	// content too; hide/restore is reversible and never deletes the

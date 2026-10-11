@@ -20,12 +20,12 @@ import (
 )
 
 var (
-	ErrStorageUnavailable       = errors.New("media storage service is unavailable")
-	ErrInvalidObjectKey         = errors.New("invalid or empty object key")
-	ErrUnsupportedFileType      = errors.New("unsupported file type")
-	ErrIncompleteR2Config       = errors.New("cloudflare R2 configuration is incomplete")
-	ErrEmptyUploadReader        = errors.New("upload reader cannot be nil")
-	ErrInvalidStoragePublicURL  = errors.New("invalid storage public URL")
+	ErrStorageUnavailable      = errors.New("media storage service is unavailable")
+	ErrInvalidObjectKey        = errors.New("invalid or empty object key")
+	ErrUnsupportedFileType     = errors.New("unsupported file type")
+	ErrIncompleteR2Config      = errors.New("cloudflare R2 configuration is incomplete")
+	ErrEmptyUploadReader       = errors.New("upload reader cannot be nil")
+	ErrInvalidStoragePublicURL = errors.New("invalid storage public URL")
 )
 
 // MediaUploadResult represents the result of a media asset upload to Cloudflare R2.
@@ -212,6 +212,55 @@ func (s *R2StorageService) UploadVideo(
 		ExpectedType: "video",
 		SizeBytes:    -1,
 	})
+}
+
+// UploadObjectAtKey stores an object at a stable key, replacing any existing object.
+func (s *R2StorageService) UploadObjectAtKey(
+	ctx context.Context,
+	input MediaUploadInput,
+	objectKey string,
+) (MediaUploadResult, error) {
+	if s == nil || s.client == nil || s.bucket == "" {
+		return MediaUploadResult{}, ErrStorageUnavailable
+	}
+	if input.File == nil {
+		return MediaUploadResult{}, ErrEmptyUploadReader
+	}
+	if input.ExpectedType != "" {
+		if err := ValidateMediaExtension(input.Filename, input.ExpectedType); err != nil {
+			return MediaUploadResult{}, err
+		}
+	}
+
+	key := strings.TrimLeft(strings.TrimSpace(objectKey), "/")
+	if key == "" {
+		return MediaUploadResult{}, ErrInvalidObjectKey
+	}
+
+	contentType := strings.TrimSpace(input.ContentType)
+	if contentType == "" || contentType == "application/octet-stream" {
+		contentType = DetectContentType(input.Filename)
+	}
+
+	putInput := &s3.PutObjectInput{
+		Bucket:      aws.String(s.bucket),
+		Key:         aws.String(key),
+		Body:        input.File,
+		ContentType: aws.String(contentType),
+	}
+	if input.SizeBytes > 0 {
+		putInput.ContentLength = aws.Int64(input.SizeBytes)
+	}
+	if _, err := s.client.PutObject(ctx, putInput); err != nil {
+		return MediaUploadResult{}, fmt.Errorf("failed to upload object to R2: %w", err)
+	}
+
+	return MediaUploadResult{
+		URL:       s.PublicURL(key),
+		PublicID:  key,
+		Key:       key,
+		SizeBytes: input.SizeBytes,
+	}, nil
 }
 
 // UploadObject stores a media object in Cloudflare R2 and returns its delivery URL and object key.

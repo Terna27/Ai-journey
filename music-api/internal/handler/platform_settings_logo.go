@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"music-api/internal/middleware"
+	"music-api/internal/services"
 )
 
 const (
@@ -112,11 +113,16 @@ func (h *PlatformSettingsHandler) UpdateLogoForAdmin(
 	defer logo.File.Close()
 
 	uploaded, err :=
-		h.CloudinaryService.UploadImage(
+		h.CloudinaryService.UploadObjectAtKey(
 			r.Context(),
-			logo.File,
-			logo.Header.Filename,
-			"platform/branding",
+			services.MediaUploadInput{
+				File:         logo.File,
+				Filename:     "logo" + filepath.Ext(logo.Header.Filename),
+				Folder:       "platform/branding",
+				ExpectedType: "image",
+				SizeBytes:    logo.Header.Size,
+			},
+			"platform/branding/logo"+strings.ToLower(filepath.Ext(logo.Header.Filename)),
 		)
 	if err != nil {
 		log.Printf(
@@ -141,18 +147,6 @@ func (h *PlatformSettingsHandler) UpdateLogoForAdmin(
 			uploaded.PublicID,
 		)
 	if err != nil {
-		if cleanupErr :=
-			h.CloudinaryService.DeleteAsset(
-				r.Context(),
-				uploaded.PublicID,
-				"image",
-			); cleanupErr != nil {
-			log.Printf(
-				"UpdatePlatformLogoForAdmin: failed to clean new logo after database failure: %v",
-				cleanupErr,
-			)
-		}
-
 		log.Printf(
 			"UpdatePlatformLogoForAdmin: persistence failed: %v",
 			err,

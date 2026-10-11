@@ -2528,3 +2528,13 @@ export async function deleteAdminHomePromotion(
     headers: authHeaders(token),
   });
 }
+
+export async function getMyMusic(token: string): Promise<Music[]> {
+  return request<Music[]>("/me/music", { headers: { Authorization: `Bearer ${token}` } });
+}
+export async function deleteMusic(token: string, id: number): Promise<void> {
+  return request<void>(`/music/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+}
+export async function deleteAdminMusic(token: string, id: number): Promise<void> {
+  return request<void>(`/admin/music/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+}

@@ -12,7 +12,7 @@ import {
 import LyricsEditor from '../components/music/LyricsEditor'
 import { useAuth } from '../context/AuthContext'
 import { usePlayer } from '../context/PlayerContext'
-import { getMusic } from '../lib/api'
+import { deleteMusic, getMyMusic } from '../lib/api'
 import type { Music } from '../types/music'
 
 type LocationState = {
@@ -46,6 +46,9 @@ function MyMusicPage() {
     currentTrack,
     isPlaying,
     playTrack,
+    stopPlayback,
+    queue,
+    removeFromQueue,
   } = usePlayer()
 
   const location = useLocation()
@@ -58,6 +61,8 @@ function MyMusicPage() {
 
   const [error, setError] =
     useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [pendingDeleteID, setPendingDeleteID] = useState<number | null>(null)
 
   const [
     lyricsTrack,
@@ -76,7 +81,7 @@ function MyMusicPage() {
         setError('')
 
         const result =
-          await getMusic()
+          await getMyMusic(token!)
 
         if (!cancelled) {
           setMusic(result)
@@ -96,12 +101,12 @@ function MyMusicPage() {
       }
     }
 
-    void loadMusic()
+    if (token) { void loadMusic() } else { setLoading(false); setMusic([]) }
 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [token])
 
   const myMusic = useMemo(() => {
     if (!artist) {
@@ -114,6 +119,26 @@ function MyMusicPage() {
         artist.id,
     )
   }, [artist, music])
+
+  async function handleDelete(track: Music) {
+    if (!token || !artist || track.artist_id !== artist.id || pendingDeleteID !== null) return
+    if (!window.confirm(`Permanently delete "${track.song_title}"? This cannot be undone.`)) return
+    try {
+      setPendingDeleteID(track.id)
+      setDeleteError('')
+      await deleteMusic(token, track.id)
+      if (currentTrack?.id === track.id) stopPlayback()
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].key === `music:${track.id}`) removeFromQueue(i)
+      }
+      setMusic((items) => items.filter((item) => item.id !== track.id))
+      if (lyricsTrack?.id === track.id) setLyricsTrack(null)
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete song')
+    } finally {
+      setPendingDeleteID(null)
+    }
+  }
 
   return (
     <>
@@ -156,6 +181,8 @@ function MyMusicPage() {
           {locationState.message}
         </div>
       )}
+
+      {deleteError && <p className="status-message" role="alert">{deleteError}</p>}
 
       {loading && (
         <section className="content-panel">
@@ -308,6 +335,12 @@ function MyMusicPage() {
                       )}
 
                       <div className="my-music-management-actions">
+                        <button type="button" className="release-delete-button"
+                          disabled={!token || pendingDeleteID !== null}
+                          onClick={() => void handleDelete(track)}>
+                          {pendingDeleteID === track.id ? 'Deleting…' : 'Delete song'}
+                        </button>
+
                         <Link
                           to={`/my-music/${track.id}/moods`}
                           className="release-manager-link"

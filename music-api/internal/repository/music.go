@@ -467,27 +467,7 @@ func (r *MusicRepository) Delete(
 	id int,
 	artistID int,
 ) error {
-	query := `
-		DELETE FROM music
-		WHERE id = $1
-		  AND artist_id = $2
-	`
-
-	result, err := r.DB.Exec(
-		ctx,
-		query,
-		id,
-		artistID,
-	)
-	if err != nil {
-		return err
-	}
-
-	if result.RowsAffected() == 0 {
-		return pgx.ErrNoRows
-	}
-
-	return nil
+	return r.deleteTrack(ctx, id, artistID, 0)
 }
 
 // RecordLike records one like per likerID.
@@ -611,6 +591,15 @@ func (r *MusicRepository) GetByArtistID(
 	ctx context.Context,
 	artistID int,
 ) ([]models.Music, error) {
+	return r.listByArtistID(ctx, artistID, false)
+}
+
+// GetOwnedByArtistID includes hidden tracks so artists can still manage them.
+func (r *MusicRepository) GetOwnedByArtistID(ctx context.Context, artistID int) ([]models.Music, error) {
+	return r.listByArtistID(ctx, artistID, true)
+}
+
+func (r *MusicRepository) listByArtistID(ctx context.Context, artistID int, includeHidden bool) ([]models.Music, error) {
 	query := `
 		SELECT
 			id,
@@ -631,7 +620,7 @@ func (r *MusicRepository) GetByArtistID(
 			date_posted
 		FROM music
 		WHERE artist_id = $1
-			AND NOT is_moderated
+			AND ($2 OR NOT is_moderated)
 		ORDER BY date_posted DESC
 	`
 
@@ -639,6 +628,7 @@ func (r *MusicRepository) GetByArtistID(
 		ctx,
 		query,
 		artistID,
+		includeHidden,
 	)
 	if err != nil {
 		return nil, err

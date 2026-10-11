@@ -691,3 +691,35 @@ func (s *MusicService) GetMusicByArtistID(
 		artistID,
 	)
 }
+
+// DeleteMusicAsSuperAdmin is separate from the artist route so ordinary artists
+// cannot select or spoof an admin mode.
+func (s *MusicService) DeleteMusicAsSuperAdmin(ctx context.Context, id int, actor AdminActor) error {
+	if actor.UserID <= 0 || actor.PlatformRole != models.PlatformRoleSuperAdmin {
+		return ErrAdminInsufficientPrivilege
+	}
+	repo, ok := s.repo.(interface {
+		DeleteAsSuperAdmin(context.Context, int, int) error
+	})
+	if !ok {
+		return errors.New("admin song deletion is unavailable")
+	}
+	err := repo.DeleteAsSuperAdmin(ctx, id, actor.UserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrMusicNotFound
+	}
+	return err
+}
+
+func (s *MusicService) GetOwnedMusic(ctx context.Context, artistID int) ([]models.Music, error) {
+	if artistID <= 0 {
+		return nil, ErrUnauthorized
+	}
+	repo, ok := s.repo.(interface {
+		GetOwnedByArtistID(context.Context, int) ([]models.Music, error)
+	})
+	if !ok {
+		return s.repo.GetByArtistID(ctx, artistID)
+	}
+	return repo.GetOwnedByArtistID(ctx, artistID)
+}

@@ -12,6 +12,7 @@ import ModerationActions from '../../components/admin/ModerationActions'
 import { useAuth } from '../../context/AuthContext'
 
 import {
+  deleteAdminMusic,
   getAdminReleases,
   getAdminTracks,
   hideAdminRelease,
@@ -38,7 +39,7 @@ type MusicTab =
   | 'RELEASES'
 
 function AdminMusicPage() {
-  const { token } = useAuth()
+  const { token, isSuperAdmin } = useAuth()
 
   const [tab, setTab] =
     useState<MusicTab>('TRACKS')
@@ -205,6 +206,20 @@ function AdminMusicPage() {
           ? err.message
           : 'Failed to moderate track',
       )
+    } finally {
+      setPendingID(null)
+    }
+  }
+
+  async function handleDeleteTrack(track: AdminTrackSummary) {
+    if (!token || !isSuperAdmin || pendingID !== null) return
+    if (!window.confirm(`Permanently delete "${track.song_title}" by ${track.artist_name}? This cannot be undone.`)) return
+    try {
+      setPendingID(`track:${track.id}`)
+      await deleteAdminMusic(token, track.id)
+      await loadTracks(tracks.length === 1 && page > 1 ? page - 1 : page)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete song')
     } finally {
       setPendingID(null)
     }
@@ -484,6 +499,14 @@ function AdminMusicPage() {
                         </td>
 
                         <td className="admin-actions">
+                          {isSuperAdmin && (
+                            <button type="button" className="release-delete-button"
+                              disabled={pendingID !== null}
+                              onClick={() => void handleDeleteTrack(track)}>
+                              {pendingID === `track:${track.id}` ? 'Deleting…' : 'Delete song'}
+                            </button>
+                          )}
+
                           <ModerationActions
                             isModerated={
                               track.is_moderated
