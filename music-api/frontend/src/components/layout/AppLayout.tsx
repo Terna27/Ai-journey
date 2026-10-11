@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   useEffect,
   useRef,
@@ -15,6 +16,52 @@ import { useAuth } from '../../context/AuthContext'
 import { usePlatformSettings } from '../../context/PlatformSettingsContext'
 import { APP_DOWNLOAD_URL } from '../../lib/api'
 import MusicPlayer from '../player/MusicPlayer'
+
+function SidebarGroup({
+  title,
+  active,
+  children,
+}: {
+  title: string
+  active: boolean
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(active)
+
+  useEffect(() => {
+    if (active) {
+      setOpen(true)
+    }
+  }, [active])
+
+  return (
+    <details className="compact-nav-group" open={open}>
+      <summary
+        aria-expanded={open}
+        onClick={(event) => {
+          event.preventDefault()
+          setOpen((value) => !value)
+        }}
+      >
+        <span>{title}</span>
+        <svg
+          className="compact-group-chevron"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <path d="m9 5 7 7-7 7" />
+        </svg>
+      </summary>
+
+      <div className="compact-group-links">
+        {children}
+      </div>
+    </details>
+  )
+}
 
 function AppLayout() {
   const location = useLocation()
@@ -135,119 +182,145 @@ function AppLayout() {
           </span>
         </NavLink>
 
-        <nav className="sidebar-nav">
-          <NavLink
+        <nav className="sidebar-nav" aria-label="Main navigation">
+          <div className="compact-primary-links">
+            <NavLink
             to="/"
             end
             className={navClass}
           >
-            Home
-          </NavLink>
-
-          <NavLink
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-6h6v6"/></svg>
+<span className="compact-nav-label">Home</span>
+</NavLink>
+<NavLink
             to="/discover"
             className={navClass}
           >
-            Discover
-          </NavLink>
-
-          <NavLink
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-3 5-5 3 3-5 5-3Z"/></svg>
+<span className="compact-nav-label">Discover</span>
+</NavLink>
+<NavLink
             to="/search"
             className={navClass}
           >
-            Search
-          </NavLink>
-
-          <NavLink
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+<span className="compact-nav-label">Search</span>
+</NavLink>
+<NavLink
             to="/podcasts"
             className={navClass}
           >
-            Podcasts
-          </NavLink>
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
+<span className="compact-nav-label">Podcasts</span>
+</NavLink>
+          </div>
 
           {isAuthenticated && (
-            <>
+            <SidebarGroup
+              title="Your Library"
+              active={[
+                '/liked', '/recently-played', '/podcast-history',
+                '/playlists', '/my-podcasts',
+              ].some((route) =>
+                location.pathname === route ||
+                location.pathname.startsWith(route + '/'),
+              )}
+            >
               <NavLink
                 to="/liked"
                 className={navClass}
               >
-                Liked Songs
-              </NavLink>
-
-              <NavLink
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></svg>
+<span className="compact-nav-label">Liked Songs</span>
+</NavLink>
+<NavLink
                 to="/recently-played"
                 className={navClass}
               >
-                Recently Played
-              </NavLink>
-
-              <NavLink
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+<span className="compact-nav-label">Recently Played</span>
+</NavLink>
+<NavLink
                 to="/podcast-history"
                 className={navClass}
               >
-                Podcast History
-              </NavLink>
-
-              <NavLink
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 3 8M3 4v7h7M12 7v5l3 2"/></svg>
+<span className="compact-nav-label">Podcast History</span>
+</NavLink>
+<NavLink
                 to="/playlists"
                 className={navClass}
               >
-                Playlists
-              </NavLink>
-
-              <NavLink
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16M4 10h16M4 15h8M17 14v7M14 18h6"/></svg>
+<span className="compact-nav-label">Playlists</span>
+</NavLink>
+<NavLink
                 to="/my-podcasts"
                 className={navClass}
               >
-                My Podcasts
-              </NavLink>
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
+<span className="compact-nav-label">My Podcasts</span>
+</NavLink>
+            </SidebarGroup>
+          )}
 
-              {isArtist && (
+          {isArtist && (
+            <SidebarGroup
+              title="Artist Tools"
+              active={['/creator', '/my-music', '/upload'].some((route) =>
+                location.pathname === route ||
+                location.pathname.startsWith(route + '/'),
+              )}
+            >
+              {isAuthenticated && (
                 <NavLink
                   to="/creator"
                   className={navClass}
                 >
-                  Creator Dashboard
-                </NavLink>
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+<span className="compact-nav-label">Creator Dashboard</span>
+</NavLink>
               )}
-            </>
-          )}
-
-          {isArtist && (
-            <>
               <NavLink
                 to="/my-music"
                 className={navClass}
               >
-                My Music
-              </NavLink>
-
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/></svg>
+<span className="compact-nav-label">My Music</span>
+</NavLink>
               <NavLink
                 to="/upload"
                 className={navClass}
               >
-                Upload
-              </NavLink>
-            </>
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6"/></svg>
+<span className="compact-nav-label">Upload</span>
+</NavLink>
+            </SidebarGroup>
           )}
 
           {isAdmin && (
-            <NavLink
+            <div className="compact-admin-links">
+              <NavLink
               to="/admin"
               className={navClass}
             >
-              Admin
-            </NavLink>
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg>
+<span className="compact-nav-label">Admin</span>
+</NavLink>
+            </div>
           )}
 
-          <a
+          <div className="compact-download">
+            <a
             href={APP_DOWNLOAD_URL}
             download="salemx-mobile.apk"
             className="nav-link download-sidebar-link"
             title="Download Salem-X Mobile (salemx-mobile Android App)"
           >
-            Salem-X Mobile
-          </a>
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg>
+<span className="compact-nav-label">Salem-X Mobile</span>
+</a>
+          </div>
         </nav>
 
         {isAuthenticated && (
