@@ -56,6 +56,8 @@ function MyMusicPage() {
   const [music, setMusic] =
     useState<Music[]>([])
 
+  const [search, setSearch] = useState('')
+
   const [loading, setLoading] =
     useState(true)
 
@@ -120,6 +122,19 @@ function MyMusicPage() {
     )
   }, [artist, music])
 
+  const filteredMusic = useMemo(() => {
+    const query = search.trim().toLowerCase()
+
+    if (!query) {
+      return myMusic
+    }
+
+    return myMusic.filter((track) =>
+      track.song_title.toLowerCase().includes(query) ||
+      track.genre.toLowerCase().includes(query),
+    )
+  }, [myMusic, search])
+
   async function handleDelete(track: Music) {
     if (!token || !artist || track.artist_id !== artist.id || pendingDeleteID !== null) return
     if (!window.confirm(`Permanently delete "${track.song_title}"? This cannot be undone.`)) return
@@ -182,6 +197,50 @@ function MyMusicPage() {
         </div>
       )}
 
+      {!loading && !error && myMusic.length > 0 && (
+        <section className="content-panel">
+          <label htmlFor="my-music-search">
+            Search your songs
+          </label>
+
+          <input
+            id="my-music-search"
+            type="search"
+            className="admin-search"
+            placeholder="Search by song title or genre..."
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            style={{
+              display: 'block',
+              width: '100%',
+              boxSizing: 'border-box',
+              marginTop: '0.5rem',
+            }}
+          />
+
+          <p role="status">
+            {filteredMusic.length} of {myMusic.length} songs
+          </p>
+
+          {search && (
+            <button
+              type="button"
+              className="release-secondary-button"
+              onClick={() => setSearch('')}
+            >
+              Clear search
+            </button>
+          )}
+        </section>
+      )}
+
+      {!loading && !error &&
+        myMusic.length > 0 && filteredMusic.length === 0 && (
+          <section className="content-panel">
+            <p>No songs match your search.</p>
+          </section>
+        )}
+
       {deleteError && <p className="status-message" role="alert">{deleteError}</p>}
 
       {loading && (
@@ -211,9 +270,9 @@ function MyMusicPage() {
 
       {!loading &&
         !error &&
-        myMusic.length > 0 && (
+        filteredMusic.length > 0 && (
           <section className="my-music-grid">
-            {myMusic.map(
+            {filteredMusic.map(
               (track) => {
                 const isCurrentTrack =
                   currentTrack?.id ===
@@ -258,7 +317,7 @@ function MyMusicPage() {
                           onClick={() =>
                             playTrack(
                               track,
-                              myMusic,
+                              filteredMusic,
                             )
                           }
                         >
