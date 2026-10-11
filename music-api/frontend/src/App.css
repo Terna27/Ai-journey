@@ -14585,3 +14585,23 @@ body {
   }
 }
 /* END PROFESSIONAL COMPACT SIDEBAR V2 */
+
+/* WHITE BOLD SIDEBAR TEXT */
+@media (min-width: 761px) {
+  .sidebar .nav-link,
+  .sidebar .compact-group-links .nav-link {
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .sidebar .compact-nav-group > summary,
+  .sidebar .compact-nav-group[open] > summary {
+    color: #fff;
+    font-weight: 700;
+  }
+
+  .sidebar .brand-name {
+    color: #fff;
+    font-weight: 800;
+  }
+}
