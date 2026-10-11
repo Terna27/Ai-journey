@@ -14713,3 +14713,59 @@ body {
   color: #92400e;
 }
 /* END SUPER ADMIN THEME V1 */
+
+/* ADMIN SIDEBAR THEME SYNC */
+.app-shell:has(.main-content[data-admin-theme="light"]) > .sidebar {
+  --text-primary: #172033;
+  --text-secondary: #475569;
+  --muted: #64748b;
+  --bg-card: #f8fafc;
+  --bg-card-hover: #eef2f6;
+  --border-subtle: #e2e8f0;
+  background: #ffffff;
+  color: #172033;
+  border-right-color: #e2e8f0;
+  color-scheme: light;
+}
+
+.app-shell:has(.main-content[data-admin-theme="dark"]) > .sidebar {
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --muted: #94a3b8;
+  --bg-card: #1b2029;
+  --bg-card-hover: #252c38;
+  --border-subtle: #303949;
+  background: #111318;
+  color: #f1f5f9;
+  border-right-color: #303949;
+  color-scheme: dark;
+}
+
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .nav-link,
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .brand-name,
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .compact-nav-group > summary {
+  color: var(--text-primary);
+}
+
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .nav-link:hover,
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .compact-nav-group > summary:hover {
+  background: var(--bg-card-hover);
+}
+
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .compact-nav-group,
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .compact-group-links,
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .compact-download {
+  border-color: var(--border-subtle);
+}
+
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .sidebar-footer .nav-link {
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+.app-shell:has(.main-content[data-admin-theme]) .sidebar .sidebar-nav .nav-link.active {
+  color: var(--text-primary);
+  background: rgba(255, 94, 58, 0.12);
+  box-shadow: inset 2px 0 var(--color-primary-orange, #ff5e3a);
+}
