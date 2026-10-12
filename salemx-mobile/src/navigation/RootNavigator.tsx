@@ -19,6 +19,8 @@ import { MoodsScreen } from "../screens/details/MoodsScreen";
 import { ReleaseDetailsScreen } from "../screens/details/ReleaseDetailsScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { HomeCollectionScreen } from "../screens/details/HomeCollectionScreen";
+import { ListeningPartiesScreen } from "../screens/party/ListeningPartiesScreen";
+import { ListeningPartyScreen } from "../screens/party/ListeningPartyScreen";
 import { LibraryScreen } from "../screens/LibraryScreen";
 import { LoginGateScreen } from "../screens/auth/LoginGateScreen";
 import { NowPlayingScreen } from "../screens/playback/NowPlayingScreen";
@@ -264,6 +266,8 @@ export function RootNavigator() {
         options={{ title: "Liked Songs" }}
       />
 
+      <Stack.Screen name="ListeningParties" component={ListeningPartiesScreen} options={{title:"Listening parties"}} />
+      <Stack.Screen name="ListeningParty" component={ListeningPartyScreen} options={{title:"Listening party"}} />
       <Stack.Screen
         name="Playlists"
         component={PlaylistsScreen}

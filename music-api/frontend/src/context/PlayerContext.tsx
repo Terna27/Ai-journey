@@ -32,6 +32,9 @@ import {
 export type RepeatMode = "off" | "all" | "one";
 
 type PlayerContextValue = {
+  partyEndedCount: number;
+  setPartyMode: (enabled: boolean) => void;
+  syncPartyPlayback: (tracks: Music[], index: number, playing: boolean, position: number) => void;
   currentTrack: Music | null;
   currentPodcastEpisode: PodcastEpisode | null;
   currentPlayableItem: PlayableItem | null;
@@ -225,6 +228,13 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
   const { isAuthenticated, isLoadingIdentity, token } = useAuth();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const partyModeRef = useRef(false);
+  const partyPlayingRef = useRef(false);
+  const [partyEndedCount, setPartyEndedCount] = useState(0);
+  const setPartyMode = useCallback((enabled: boolean) => {
+    partyModeRef.current = enabled;
+    if (!enabled) audioRef.current?.pause();
+  }, []);
 
   const [queue, setQueue] = useState<PlayableItem[]>([]);
 
@@ -516,6 +526,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
   }, [shuffleEnabled, repeatMode]);
 
   const toggleShuffle = useCallback(() => {
+      if (partyModeRef.current) return;
     setShuffleEnabled((enabled) => {
       const next = !enabled;
 
@@ -530,6 +541,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
   }, []);
 
   const cycleRepeatMode = useCallback(() => {
+      if (partyModeRef.current) return;
     setRepeatMode((mode) => {
       if (mode === "off") {
         return "all";
@@ -573,7 +585,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
   }, []);
 
   const loadAndPlayIndex = useCallback(
-    (index: number, seekSeconds = 0) => {
+    (index: number, seekSeconds = 0, shouldPlay = true) => {
       const audio = audioRef.current;
 
       const item = queueRef.current[index];
@@ -658,6 +670,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       indexRef.current = index;
       setCurrentQueueIndex(index);
 
+      if (!shouldPlay) return;
       void audio
         .play()
         .then(() => {
@@ -666,6 +679,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
         .catch(() => {
           isPlayingRef.current = false;
           setIsPlaying(false);
+          setPlaybackError("Tap Enable audio in the party to allow playback.");
         });
     },
     [trackingEngine, podcastTrackingEngine, listenedAccumulator],
@@ -800,6 +814,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
         Number.isFinite(audio.duration) ? audio.duration * 1000 : 0,
       );
 
+      if (partyModeRef.current && !partyPlayingRef.current) audio.pause();
       // Restored position after a page refresh or a
       // podcast resume. Never applied before metadata.
       if (pendingSeekRef.current > 0) {
@@ -897,6 +912,14 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
     };
 
     const handleEnded = () => {
+      if (partyModeRef.current) {
+        isPlayingRef.current = false;
+        setIsPlaying(false);
+        trackingEngine.finishSession("track-end");
+        podcastTrackingEngine.finishSession("episode-end");
+        setPartyEndedCount((count) => count + 1);
+        return;
+      }
       isPlayingRef.current = false;
       setIsPlaying(false);
       setCurrentTime(0);
@@ -1182,6 +1205,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    */
   const playTrack = useCallback(
     (track: Music, contextTracks?: Music[]) => {
+      if (partyModeRef.current) return;
       const audio = audioRef.current;
 
       if (!audio || !track.audio_url) {
@@ -1258,6 +1282,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       contextEpisodes?: PodcastEpisode[],
       startAtSeconds?: number,
     ) => {
+      if (partyModeRef.current) return;
       const audio = audioRef.current;
 
       if (!audio || !episode.audio_url) {
@@ -1332,6 +1357,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    */
   const playFromQueue = useCallback(
     (index: number) => {
+      if (partyModeRef.current) return;
       if (index < 0 || index >= queueRef.current.length) {
         return;
       }
@@ -1367,6 +1393,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    * button press into a pause.
    */
   const togglePlay = useCallback(() => {
+      if (partyModeRef.current) return;
     const audio = audioRef.current;
 
     if (!audio || indexRef.current < 0) {
@@ -1384,6 +1411,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    * Move playback to a specific time.
    */
   const seek = useCallback((time: number) => {
+      if (partyModeRef.current) return;
     const audio = audioRef.current;
 
     if (!audio || !Number.isFinite(time)) {
@@ -1449,6 +1477,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    */
   const enqueue = useCallback(
     (track: Music) => {
+      if (partyModeRef.current) return false;
       if (!track.audio_url) {
         return false;
       }
@@ -1474,6 +1503,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    */
   const enqueueNext = useCallback(
     (track: Music) => {
+      if (partyModeRef.current) return false;
       if (!track.audio_url) {
         return false;
       }
@@ -1509,6 +1539,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    */
   const removeFromQueue = useCallback(
     (index: number) => {
+      if (partyModeRef.current) return;
       const currentQueue = queueRef.current;
 
       if (index < 0 || index >= currentQueue.length) {
@@ -1549,6 +1580,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    * nothing playing the queue is emptied entirely.
    */
   const clearQueue = useCallback(() => {
+      if (partyModeRef.current) return;
     const currentIndex = indexRef.current;
 
     if (currentIndex < 0) {
@@ -1571,6 +1603,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    */
   const reorderQueue = useCallback(
     (fromIndex: number, toIndex: number) => {
+      if (partyModeRef.current) return;
       const currentQueue = queueRef.current;
 
       if (
@@ -1618,6 +1651,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    * naturally.
    */
   const playNext = useCallback(() => {
+      if (partyModeRef.current) return;
     const currentIndex = indexRef.current;
     const currentQueue = queueRef.current;
 
@@ -1678,6 +1712,7 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
    * - at queue start: restart current item
    */
   const playPrevious = useCallback(() => {
+      if (partyModeRef.current) return;
     const audio = audioRef.current;
     const currentIndex = indexRef.current;
 
@@ -1759,9 +1794,36 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
     wasAuthenticatedRef.current = isAuthenticated;
   }, [isAuthenticated, isLoadingIdentity, stopPlayback]);
 
+
+  const syncPartyPlayback = useCallback((tracks: Music[], index: number, playing: boolean, position: number) => {
+    if (!partyModeRef.current) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+    partyPlayingRef.current = playing;
+    const previous = queueRef.current[indexRef.current];
+    const next = tracks[index];
+    const changed = indexRef.current !== index || previous?.key !== (next ? `music:${next.id}` : undefined) || previous?.audio_url !== next?.audio_url;
+    applyQueue(tracks.map(musicToPlayable), index);
+    if (!next?.audio_url) { audio.pause(); audio.removeAttribute("src"); audio.load(); return; }
+    const target = Math.max(0, position);
+    if (changed) {
+      loadAndPlayIndex(index, target, playing);
+      return;
+    }
+    if (audio.readyState >= 1 && Math.abs(audio.currentTime-target)>0.8) {
+      audio.currentTime = Math.min(target, Number.isFinite(audio.duration) ? audio.duration : target);
+      timeRef.current = audio.currentTime;
+      setCurrentTime(audio.currentTime);
+      listenedAccumulator.reset();
+    } else if (audio.readyState < 1) pendingSeekRef.current = target;
+    if (!playing) audio.pause();
+    else if (audio.paused && !audio.ended) void audio.play().then(() => setPlaybackError("")).catch(() => setPlaybackError("Tap Enable audio in the party to allow playback."));
+  }, [applyQueue, loadAndPlayIndex, listenedAccumulator]);
+
   return (
     <PlayerContext.Provider
       value={{
+        setPartyMode, syncPartyPlayback, partyEndedCount,
         currentTrack,
         currentPodcastEpisode,
         currentPlayableItem,
@@ -1807,3 +1869,4 @@ export function usePlayer() {
 
   return context;
 }
+

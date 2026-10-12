@@ -2029,6 +2029,14 @@ func main() {
 	collaborationAuth := func(fn http.HandlerFunc) http.Handler {
 		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
 	}
+	partyHandler := handler.NewListeningPartyHandler(services.NewListeningPartyService(repository.NewListeningPartyRepository(playlistRepo.DB)))
+	mux.Handle("POST /api/v1/listening-parties", collaborationAuth(partyHandler.Create))
+	mux.Handle("POST /api/v1/listening-parties/join", collaborationAuth(partyHandler.Join))
+	mux.Handle("GET /api/v1/listening-parties/{id}", collaborationAuth(partyHandler.Snapshot))
+	mux.Handle("POST /api/v1/listening-parties/{id}/control", collaborationAuth(partyHandler.Control))
+	mux.Handle("POST /api/v1/listening-parties/{id}/invite", collaborationAuth(partyHandler.Invite))
+	mux.Handle("POST /api/v1/listening-parties/{id}/events", collaborationAuth(partyHandler.Event))
+	mux.Handle("DELETE /api/v1/listening-parties/{id}/membership", collaborationAuth(partyHandler.Leave))
 	mux.Handle("GET /api/v1/playlists/{id}/collaboration", collaborationAuth(collaborationHandler.State))
 	mux.Handle("PUT /api/v1/playlists/{id}/collaboration", collaborationAuth(collaborationHandler.SetEnabled))
 	mux.Handle("POST /api/v1/playlists/{id}/invite", collaborationAuth(collaborationHandler.Invite))

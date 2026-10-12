@@ -1,0 +1,62 @@
+[
+  {
+    "path": "cmd/listening-party-migrate/main.go",
+    "existed": false
+  },
+  {
+    "path": "cmd/server/main.go",
+    "existed": true
+  },
+  {
+    "path": "frontend/src/App.tsx",
+    "existed": true
+  },
+  {
+    "path": "frontend/src/components/layout/AppLayout.tsx",
+    "existed": true
+  },
+  {
+    "path": "frontend/src/context/PlayerContext.tsx",
+    "existed": true
+  },
+  {
+    "path": "frontend/src/lib/listeningParties.ts",
+    "existed": false
+  },
+  {
+    "path": "frontend/src/pages/ListeningPartiesPage.css",
+    "existed": false
+  },
+  {
+    "path": "frontend/src/pages/ListeningPartiesPage.tsx",
+    "existed": false
+  },
+  {
+    "path": "internal/handler/listening_party.go",
+    "existed": false
+  },
+  {
+    "path": "internal/models/listening_party.go",
+    "existed": false
+  },
+  {
+    "path": "internal/repository/listening_party.go",
+    "existed": false
+  },
+  {
+    "path": "internal/repository/listening_party_integration_test.go",
+    "existed": false
+  },
+  {
+    "path": "internal/services/listening_party.go",
+    "existed": false
+  },
+  {
+    "path": "internal/services/listening_party_test.go",
+    "existed": false
+  },
+  {
+    "path": "migrations/listening_parties.up.sql",
+    "existed": false
+  }
+]

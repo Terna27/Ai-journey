@@ -43,7 +43,14 @@ import {
   type RepeatMode,
 } from "../utils/queueOrder";
 
+export type PartyPlaybackTarget = { id: string; queue: MusicTrack[]; index: number; positionSeconds: number; playing: boolean };
 type PlaybackContextValue = {
+  partyMode: boolean;
+  didJustFinish: boolean;
+  enterParty: () => void;
+  exitParty: () => void;
+  suspendParty: () => void;
+  syncParty: (target: PartyPlaybackTarget) => Promise<void>;
   autoplayEnabled: boolean;
   radioBusy: boolean;
   radioError: string | null;
@@ -175,6 +182,13 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   });
 
   const playerStatus = useAudioPlayerStatus(player);
+  const [partyMode, setPartyMode] = useState(false);
+  const partyModeRef = useRef(false);
+  const partyTrackRef = useRef('');
+  const partySyncGeneration = useRef(0);
+  const nativeStatusRef = useRef(playerStatus);
+  nativeStatusRef.current = playerStatus;
+
 
   /*
    * Salem-X owns one audible music session.
@@ -467,7 +481,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         });
 
         if (startPositionSeconds > 0) {
-          void player.seekTo(startPositionSeconds).then(() => player.play());
+          void player.seekTo(startPositionSeconds).then(() => { if (!partyModeRef.current) player.play(); });
         } else {
           player.play();
         }
@@ -904,7 +918,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
     previousDidJustFinishRef.current = didJustFinish;
 
-    if (!justFinished || (!currentTrack && !currentEpisode)) {
+    if (partyModeRef.current || !justFinished || (!currentTrack && !currentEpisode)) {
       return;
     }
 
@@ -940,6 +954,62 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     autoplayEnabled,
     requestRadio,
   ]);
+
+  const enterParty = useCallback(() => {
+    invalidateRadio();
+    partyModeRef.current = true;
+    partyTrackRef.current = '';
+    partySyncGeneration.current += 1;
+    setPartyMode(true);
+    setShuffleEnabled(false);
+    setRepeatMode('off');
+    player.pause();
+  }, [invalidateRadio, player]);
+  const suspendParty = useCallback(() => {
+    partySyncGeneration.current += 1;
+    player.pause();
+  }, [player]);
+  const exitParty = useCallback(() => {
+    partyModeRef.current = false;
+    partyTrackRef.current = '';
+    partySyncGeneration.current += 1;
+    player.pause();
+    setPartyMode(false);
+    previousDidJustFinishRef.current = false;
+  }, [player]);
+  const syncParty = useCallback(async (target: PartyPlaybackTarget) => {
+    if (!partyModeRef.current) return;
+    const track = target.queue[target.index];
+    if (!track || !track.audio_url.trim()) throw new Error('Party song is unavailable.');
+    const generation = ++partySyncGeneration.current;
+    const key = `${target.id}:${target.index}:${track.id}`;
+    const changed = partyTrackRef.current !== key;
+    if (changed) {
+      invalidateRadio();
+      player.pause();
+      player.replace({ uri: track.audio_url });
+      partyTrackRef.current = key;
+      setCurrentTrack(track);setCurrentPodcast(null);setCurrentEpisode(null);setPodcastQueue([]);
+      setPlayableKind('music');setQueue([...target.queue]);setCurrentIndex(target.index);
+      setSource({type:'party',id:target.id,title:'Listening party'});
+      setLocalPlaybackError(null);beginTrackedSession('music',track.id);
+    }
+    const status = nativeStatusRef.current;
+    const requestedPosition = Math.max(0, target.positionSeconds);
+    const position = !changed && status.duration > 0 ? Math.min(status.duration, requestedPosition) : requestedPosition;
+    if (changed || Math.abs(status.currentTime - position) > (target.playing ? 1.5 : 0.25)) {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([player.seekTo(position),new Promise<never>((_,reject)=>{
+          timeout=setTimeout(()=>reject(new Error('Audio is still buffering. Reconnecting…')),5000);
+        })]);
+      } finally { if(timeout)clearTimeout(timeout); }
+    }
+    if (!partyModeRef.current || generation !== partySyncGeneration.current) return;
+    // A finished track waits for the host's next-track action; never restart it locally.
+    if (target.playing && !(status.didJustFinish && !changed && position >= Math.max(0, status.duration - 0.25))) player.play();
+    else player.pause();
+  }, [beginTrackedSession,invalidateRadio,player]);
 
   const playbackError = localPlaybackError ?? playerStatus.error ?? null;
 
@@ -1081,7 +1151,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       try {
         const raw = await AsyncStorage.getItem(lastMusicPlaybackKey(userID));
 
-        if (!raw || cancelled) {
+        if (!raw || cancelled || partyModeRef.current) {
           return;
         }
 
@@ -1117,7 +1187,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           restoredIndex = 0;
         }
 
-        if (cancelled) {
+        if (cancelled || partyModeRef.current) {
           return;
         }
 
@@ -1148,7 +1218,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           await player.seekTo(restoredPosition);
         }
 
-        if (cancelled) {
+        if (cancelled || partyModeRef.current) {
           return;
         }
 
@@ -1194,7 +1264,11 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<PlaybackContextValue>(
     () => ({
-      autoplayEnabled, radioBusy, radioError, toggleAutoplay, startRadio, retryRadio,
+      partyMode, didJustFinish: playerStatus.didJustFinish, enterParty, exitParty, suspendParty, syncParty,
+      autoplayEnabled, radioBusy, radioError,
+      toggleAutoplay: partyMode ? () => {} : toggleAutoplay,
+      startRadio: partyMode ? async () => {} : startRadio,
+      retryRadio: partyMode ? async () => {} : retryRadio,
       currentTrack,
       currentPodcast,
       currentEpisode,
@@ -1219,21 +1293,22 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       hasNext,
       shuffleEnabled,
       repeatMode,
-      toggleShuffle,
-      cycleRepeatMode,
+      toggleShuffle: partyMode ? () => {} : toggleShuffle,
+      cycleRepeatMode: partyMode ? () => {} : cycleRepeatMode,
 
-      play,
-      playPodcastEpisode,
-      resume,
-      pause,
-      togglePlayPause,
-      seek,
-      previous,
-      next,
-      retry,
-      clear,
+      play: partyMode ? () => {} : play,
+      playPodcastEpisode: partyMode ? () => {} : playPodcastEpisode,
+      resume: partyMode ? () => {} : resume,
+      pause: partyMode ? () => {} : pause,
+      togglePlayPause: partyMode ? () => {} : togglePlayPause,
+      seek: partyMode ? async () => {} : seek,
+      previous: partyMode ? () => {} : previous,
+      next: partyMode ? () => {} : next,
+      retry: partyMode ? () => {} : retry,
+      clear: partyMode ? () => {} : clear,
     }),
     [
+      partyMode, playerStatus.didJustFinish, enterParty, exitParty, suspendParty, syncParty,
       autoplayEnabled, radioBusy, radioError, toggleAutoplay, startRadio, retryRadio,
       currentTrack,
       currentPodcast,

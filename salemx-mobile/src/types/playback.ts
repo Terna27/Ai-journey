@@ -10,6 +10,7 @@ export type ListeningHistoryItem = {
 };
 
 export type PlaybackSourceType =
+  | "party"
   | "radio"
   | "artist"
   | "release"

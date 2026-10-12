@@ -1,3 +1,4 @@
+import ListeningPartiesPage from "./pages/ListeningPartiesPage";
 import ArtistPageTheme from "./components/layout/ArtistPageTheme";
 import { Navigate, Route, Routes } from "react-router-dom";
 
@@ -91,6 +92,7 @@ function App() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         <Route element={<ProtectedRoute />}>
+          <Route path="/listening-parties" element={<ListeningPartiesPage />} />
           <Route path="/profile" element={<ProfilePage />} />
 
           <Route path="/library" element={<LibraryPage />} />
@@ -175,3 +177,4 @@ function App() {
 }
 
 export default App;
+
