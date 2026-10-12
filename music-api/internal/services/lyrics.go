@@ -276,6 +276,9 @@ func (s *LyricsService) UpsertLyrics(
 		len(in.SyncedLines),
 	)
 
+	if err := validateLyricWords(in.SyncedLines); err != nil {
+		return models.TrackLyrics{}, err
+	}
 	var previousTime int64 = -1
 	var previousEndMS int64
 
@@ -332,6 +335,7 @@ func (s *LyricsService) UpsertLyrics(
 				TimeMS: line.TimeMS,
 				EndMS:  line.EndMS,
 				Text:   text,
+				Words:  line.Words,
 			},
 		)
 	}
@@ -521,4 +525,40 @@ func IsLyricsValidationError(
 			err,
 			ErrInstrumentalHasLyrics,
 		)
+}
+
+// Keep validation errors compatible with the existing HTTP error mapper.
+func validateLyricWords(lines []models.LyricLine) error {
+	total := 0
+	for index, line := range lines {
+		total += len(line.Words)
+		if total > 30000 || len(line.Words) > 1000 {
+			return ErrTooManyLyricLines
+		}
+		previous := line.TimeMS
+		text := make([]string, 0, len(line.Words))
+		for _, word := range line.Words {
+			if word.StartMS < previous || word.EndMS < word.StartMS {
+				return ErrInvalidLyricRange
+			}
+			if line.EndMS != 0 && word.EndMS > line.EndMS {
+				return ErrInvalidLyricRange
+			}
+			if index+1 < len(lines) && word.EndMS > lines[index+1].TimeMS {
+				return ErrOverlappingLyricRanges
+			}
+			if strings.TrimSpace(word.Text) == "" {
+				return ErrLyricLineRequired
+			}
+			if utf8.RuneCountInString(word.Text) > MaxLyricLineCharacters {
+				return ErrLyricLineTooLong
+			}
+			previous = word.EndMS
+			text = append(text, word.Text)
+		}
+		if len(text) > 0 && strings.Join(text, " ") != strings.Join(strings.Fields(line.Text), " ") {
+			return ErrLyricLineRequired
+		}
+	}
+	return nil
 }

@@ -10,6 +10,7 @@ export type ListeningHistoryItem = {
 };
 
 export type PlaybackSourceType =
+  | "radio"
   | "artist"
   | "release"
   | "home"
@@ -27,6 +28,7 @@ export type PlaybackSource = {
 };
 
 export type PlaybackRequest = {
+  startPositionSeconds?: number;
   track: MusicTrack;
   queue: MusicTrack[];
   startIndex: number;

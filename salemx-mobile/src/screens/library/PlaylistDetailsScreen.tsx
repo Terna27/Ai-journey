@@ -3,6 +3,9 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useFocusEffect } from "@react-navigation/native";
 
+import { useAuth } from "../../context/AuthContext";
+import { PlaylistCollaborationPanel } from "../../components/playlists/PlaylistCollaborationPanel";
+import { AddPlaylistSongsSheet } from "../../components/playlists/AddPlaylistSongsSheet";
 import { getAPIErrorMessage } from "../../api/errorMessages";
 import {
   deletePlaylist,
@@ -21,6 +24,8 @@ type Props = NativeStackScreenProps<RootStackParamList, "PlaylistDetails">;
 
 export function PlaylistDetailsScreen({ route, navigation }: Props) {
   const { playlistID } = route.params;
+  const { user } = useAuth();
+  const [adding, setAdding] = useState(false);
   const [details, setDetails] = useState<PlaylistDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -51,6 +56,9 @@ export function PlaylistDetailsScreen({ route, navigation }: Props) {
   useLayoutEffect(() => {
     navigation.setOptions({ title: details?.playlist.name ?? "Playlist" });
   }, [details?.playlist.name, navigation]);
+
+  const isOwner = Boolean(details && Number(user?.id) === details.playlist.user_id);
+  const canAdd = isOwner || details?.can_add_tracks === true;
 
   function confirmRemoveTrack(trackID: number, title: string) {
     Alert.alert(
@@ -137,7 +145,7 @@ export function PlaylistDetailsScreen({ route, navigation }: Props) {
             </Text>
           ) : null}
 
-          <Pressable
+          {isOwner && <Pressable
             onPress={confirmDelete}
             style={({ pressed }) => [
               styles.deleteButton,
@@ -145,14 +153,20 @@ export function PlaylistDetailsScreen({ route, navigation }: Props) {
             ]}
           >
             <Text style={styles.deleteText}>Delete playlist</Text>
-          </Pressable>
+          </Pressable>}
 
+          <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.actionButton}><Text style={styles.actionText}>Refresh playlist</Text></Pressable>
+          {canAdd && <>
+            <Pressable accessibilityRole="button" onPress={() => setAdding(true)} style={styles.actionButton}><Text style={styles.actionText}>Add songs</Text></Pressable>
+            <AddPlaylistSongsSheet visible={adding} playlistID={playlistID} existingIDs={details.tracks.map(track => track.id)} onClose={() => setAdding(false)} onAdded={track => setDetails(current => current && !current.tracks.some(item => item.id === track.id) ? { ...current, tracks: [...current.tracks, track] } : current)} />
+            <PlaylistCollaborationPanel playlistID={playlistID} name={details.playlist.name} onChanged={() => void load()} onLeft={() => navigation.goBack()} />
+          </>}
           <View style={styles.list}>
             {details.tracks.length === 0 ? (
               <EmptyState
                 symbol="♫"
                 title="This playlist is empty"
-                message="Add songs from their options menu in the next Library update."
+                message={canAdd ? "Use Add songs to build this playlist." : "The owner has not added songs yet."}
               />
             ) : null}
             {details.tracks.map((track, index) => (
@@ -171,9 +185,7 @@ export function PlaylistDetailsScreen({ route, navigation }: Props) {
                     },
                   })
                 }
-                onMorePress={() =>
-                  confirmRemoveTrack(track.id, track.song_title)
-                }
+                onMorePress={isOwner ? () => confirmRemoveTrack(track.id, track.song_title) : undefined}
               />
             ))}
           </View>
@@ -184,6 +196,8 @@ export function PlaylistDetailsScreen({ route, navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  actionButton: { minHeight: 44, justifyContent: "center", marginTop: 12 },
+  actionText: { color: colors.primaryOrange, fontWeight: "800" },
   eyebrow: {
     color: colors.primaryOrange,
     fontSize: 10,

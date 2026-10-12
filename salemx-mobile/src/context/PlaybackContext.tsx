@@ -13,6 +13,8 @@ import {
   useAudioPlayer,
   useAudioPlayerStatus,
 } from "expo-audio";
+import { getSongRadio } from "../api/radio";
+import { radioCandidates, rememberRadioTracks } from "../utils/radioQueue";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import {
@@ -42,6 +44,12 @@ import {
 } from "../utils/queueOrder";
 
 type PlaybackContextValue = {
+  autoplayEnabled: boolean;
+  radioBusy: boolean;
+  radioError: string | null;
+  toggleAutoplay: () => void;
+  startRadio: () => Promise<void>;
+  retryRadio: () => Promise<void>;
   currentTrack: MusicTrack | null;
   currentPodcast: Podcast | null;
   currentEpisode: PodcastEpisode | null;
@@ -163,7 +171,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
    * No source is loaded initially.
    */
   const player = useAudioPlayer(null, {
-    updateInterval: 500,
+    updateInterval: 100,
   });
 
   const playerStatus = useAudioPlayerStatus(player);
@@ -214,6 +222,41 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     };
   }, []);
 
+  const [autoplayEnabled, setAutoplayEnabled] = useState(false);
+  const [radioBusy, setRadioBusy] = useState(false);
+  const [radioError, setRadioError] = useState<string | null>(null);
+  const radioGeneration = useRef(0);
+  const radioController = useRef<AbortController | null>(null);
+  const radioHistory = useRef<number[]>([]);
+  const autoplayRef = useRef(false);
+  const preferenceTouched = useRef(false);
+  const invalidateRadio = useCallback(() => {
+    radioGeneration.current += 1;
+    radioController.current?.abort();
+    radioController.current = null;
+    setRadioBusy(false);
+    setRadioError(null);
+  }, []);
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem('@salemx:autoplay-enabled').then(value => {
+      if (active && !preferenceTouched.current) {
+        const enabled = value === 'true';
+        autoplayRef.current = enabled;
+        setAutoplayEnabled(enabled);
+      }
+    }).catch(() => {});
+    return () => { active = false; radioGeneration.current += 1; radioController.current?.abort(); };
+  }, []);
+  const toggleAutoplay = useCallback(() => {
+    preferenceTouched.current = true;
+    const enabled = !autoplayRef.current;
+    autoplayRef.current = enabled;
+    setAutoplayEnabled(enabled);
+    void AsyncStorage.setItem('@salemx:autoplay-enabled', String(enabled)).catch(() => {});
+    invalidateRadio();
+  }, [invalidateRadio]);
+
   const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
 
   const [currentPodcast, setCurrentPodcast] = useState<Podcast | null>(null);
@@ -234,15 +277,17 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const [shuffleEnabled, setShuffleEnabled] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>("off");
   const toggleShuffle = useCallback(
-    () => setShuffleEnabled((value) => !value),
-    [],
+    () => { invalidateRadio(); setShuffleEnabled((value) => !value); },
+    [invalidateRadio],
   );
   const cycleRepeatMode = useCallback(
-    () =>
+    () => {
+      invalidateRadio();
       setRepeatMode((value) =>
         value === "off" ? "all" : value === "all" ? "one" : "off",
-      ),
-    [],
+      );
+    },
+    [invalidateRadio],
   );
   const queueIndexRef = useRef(currentIndex);
   queueIndexRef.current = currentIndex;
@@ -442,6 +487,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const play = useCallback(
     (request: PlaybackRequest) => {
+      invalidateRadio();
+      radioHistory.current = [request.track.id];
       const normalized = normalizePlaybackRequest(request);
 
       /*
@@ -477,9 +524,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
       beginTrackedSession("music", normalized.track.id);
 
-      loadAudio(normalized.track.audio_url);
+      const start = request.startPositionSeconds;
+      loadAudio(normalized.track.audio_url, typeof start === "number" && Number.isFinite(start) ? Math.max(0, start) : 0);
     },
-    [beginTrackedSession, loadAudio],
+    [beginTrackedSession, loadAudio, invalidateRadio],
   );
 
   const playPodcastEpisode = useCallback(
@@ -489,6 +537,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       episodes: PodcastEpisode[],
       startPositionSeconds = 0,
     ) => {
+      invalidateRadio();
       if (!episode.audio_url.trim()) {
         setLocalPlaybackError("This episode does not have playable audio.");
         return;
@@ -512,11 +561,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       beginTrackedSession("podcast", episode.id);
       loadAudio(episode.audio_url, startPositionSeconds);
     },
-    [beginTrackedSession, loadAudio],
+    [beginTrackedSession, loadAudio, invalidateRadio],
   );
 
   const playQueueIndex = useCallback(
     (index: number) => {
+      invalidateRadio();
       if (index < 0 || index >= queue.length) {
         return;
       }
@@ -534,17 +584,19 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         return;
       }
 
+      radioHistory.current = rememberRadioTracks(radioHistory.current, [track.id]);
       setCurrentTrack(track);
       setCurrentIndex(index);
 
       beginTrackedSession("music", track.id);
       loadAudio(track.audio_url);
     },
-    [beginTrackedSession, loadAudio, queue],
+    [beginTrackedSession, loadAudio, queue, invalidateRadio],
   );
 
   const playPodcastQueueIndex = useCallback(
     (index: number) => {
+      invalidateRadio();
       const item = podcastQueue[index];
 
       if (!item?.episode.audio_url.trim()) {
@@ -557,7 +609,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       beginTrackedSession("podcast", item.episode.id);
       loadAudio(item.episode.audio_url);
     },
-    [beginTrackedSession, loadAudio, podcastQueue],
+    [beginTrackedSession, loadAudio, podcastQueue, invalidateRadio],
   );
 
   useEffect(() => {
@@ -567,18 +619,21 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   }, [playerStatus.error, playerStatus.playing]);
 
   const resume = useCallback(() => {
+    invalidateRadio();
     if (!currentTrack && !currentEpisode) {
       return;
     }
 
     player.play();
-  }, [currentEpisode, currentTrack, player]);
+  }, [currentEpisode, currentTrack, player, invalidateRadio]);
 
   const pause = useCallback(() => {
+    invalidateRadio();
     player.pause();
-  }, [player]);
+  }, [player, invalidateRadio]);
 
   const togglePlayPause = useCallback(() => {
+    invalidateRadio();
     if (!currentTrack && !currentEpisode) {
       return;
     }
@@ -589,10 +644,11 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
 
     player.play();
-  }, [currentEpisode, currentTrack, player, playerStatus.playing]);
+  }, [currentEpisode, currentTrack, player, playerStatus.playing, invalidateRadio]);
 
   const seek = useCallback(
     async (seconds: number) => {
+      invalidateRadio();
       if ((!currentTrack && !currentEpisode) || !Number.isFinite(seconds)) {
         return;
       }
@@ -608,10 +664,11 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
       await player.seekTo(targetSeconds);
     },
-    [currentEpisode, currentTrack, player, playerStatus.duration],
+    [currentEpisode, currentTrack, player, playerStatus.duration, invalidateRadio],
   );
 
   const previous = useCallback(() => {
+    invalidateRadio();
     const target = adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode);
     if (target < 0) {
       return;
@@ -631,9 +688,51 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     repeatMode,
   ]);
 
+  const requestRadio = useCallback(async (mode: 'start' | 'continue') => {
+    if (!currentTrack || playableKind !== 'music' || radioController.current) return;
+    const anchor = currentTrack;
+    const excluded = [...new Set([...radioHistory.current, ...(mode === 'continue' ? queue.map(track => track.id) : []), anchor.id])].slice(-200);
+    const generation = ++radioGeneration.current;
+    const controller = new AbortController();
+    radioController.current = controller;
+    setRadioBusy(true); setRadioError(null);
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await getSongRadio(anchor.id, excluded, controller.signal);
+      if (generation !== radioGeneration.current || controller.signal.aborted) return;
+      const fresh = radioCandidates(response.tracks ?? [], excluded);
+      if (!fresh.length) {
+        setRadioError('No new songs are available for this radio right now.');
+        return;
+      }
+      if (mode === 'start') {
+        // Keep the current audio running; replace only the upcoming queue.
+        setQueue([anchor, ...fresh]); setCurrentIndex(0); setRepeatMode('off');
+        autoplayRef.current = true; preferenceTouched.current = true; setAutoplayEnabled(true);
+        void AsyncStorage.setItem('@salemx:autoplay-enabled', 'true').catch(() => {});
+      } else {
+        if (!autoplayRef.current) return;
+        const track = fresh[0];
+        setQueue(fresh); setCurrentIndex(0); setCurrentTrack(track);
+        radioHistory.current = rememberRadioTracks(radioHistory.current, [track.id]);
+        beginTrackedSession('music', track.id);
+        loadAudio(track.audio_url);
+      }
+      setSource({ type: 'radio', id: anchor.id, title: `Radio · ${anchor.song_title}` });
+    } catch {
+      if (generation === radioGeneration.current) setRadioError('Radio could not load. Check your connection and retry.');
+    } finally {
+      clearTimeout(timeout);
+      if (generation === radioGeneration.current) { radioController.current = null; setRadioBusy(false); }
+    }
+  }, [currentTrack, playableKind, queue, beginTrackedSession, loadAudio]);
+  const startRadio = useCallback(() => requestRadio('start'), [requestRadio]);
+  const retryRadio = useCallback(() => requestRadio(playerStatus.didJustFinish && autoplayRef.current ? 'continue' : 'start'), [requestRadio, playerStatus.didJustFinish]);
+
   const next = useCallback(() => {
     const target = adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
     if (target < 0) {
+      if (playableKind === 'music' && autoplayEnabled && repeatMode === 'off') void requestRadio('continue');
       return;
     }
 
@@ -651,9 +750,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     queue.length,
     queueOrder,
     repeatMode,
+    autoplayEnabled,
+    requestRadio,
   ]);
 
   const retry = useCallback(() => {
+    invalidateRadio();
     if (!currentTrack && !currentEpisode) {
       return;
     }
@@ -670,9 +772,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     loadAudio,
     playableKind,
     playerStatus.currentTime,
+    invalidateRadio,
   ]);
 
   const clear = useCallback(() => {
+    invalidateRadio();
+    radioHistory.current = [];
     setShuffleEnabled(false);
     setRepeatMode("off");
     previousDidJustFinishRef.current = false;
@@ -702,7 +807,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     setCurrentIndex(-1);
     setSource(null);
     setLocalPlaybackError(null);
-  }, [finishTrackedSession, player]);
+  }, [finishTrackedSession, player, invalidateRadio]);
 
   /*
    * Mirror native status and accumulate genuine wall-clock
@@ -730,7 +835,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       activeSessionRef.current
     ) {
       /*
-       * The status interval is 500 ms. Cap a single sample
+       * The status interval is 100 ms. Cap a single sample
        * so app suspension cannot be counted as listening.
        */
       const elapsedMS = Math.min(1500, Math.max(0, now - previousSample));
@@ -817,6 +922,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       } else {
         playQueueIndex(nextIndex);
       }
+    } else if (playableKind === 'music' && autoplayEnabled && repeatMode === 'off') {
+      void requestRadio('continue');
     }
   }, [
     currentIndex,
@@ -830,6 +937,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     podcastQueue.length,
     queueOrder,
     repeatMode,
+    autoplayEnabled,
+    requestRadio,
   ]);
 
   const playbackError = localPlaybackError ?? playerStatus.error ?? null;
@@ -838,7 +947,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode) >= 0;
 
   const hasNext =
-    adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0;
+    adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0 ||
+    (playableKind === 'music' && autoplayEnabled && repeatMode === 'off' && !radioBusy);
 
   const positionSeconds = Number.isFinite(playerStatus.currentTime)
     ? Math.max(0, playerStatus.currentTime)
@@ -1084,6 +1194,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<PlaybackContextValue>(
     () => ({
+      autoplayEnabled, radioBusy, radioError, toggleAutoplay, startRadio, retryRadio,
       currentTrack,
       currentPodcast,
       currentEpisode,
@@ -1123,6 +1234,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       clear,
     }),
     [
+      autoplayEnabled, radioBusy, radioError, toggleAutoplay, startRadio, retryRadio,
       currentTrack,
       currentPodcast,
       currentEpisode,

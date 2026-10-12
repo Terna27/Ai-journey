@@ -144,6 +144,16 @@ func (s *PlaylistService) GetPlaylist(
 			ErrUserAuthenticationRequired
 	}
 
+	// Membership is checked and content read under the same playlist lock.
+	if repo, ok := s.repo.(interface {
+		GetAccessibleDetails(context.Context, int64, int) (models.PlaylistDetails, error)
+	}); ok {
+		details, err := repo.GetAccessibleDetails(ctx, playlistID, userID)
+		if errors.Is(err, repository.ErrPlaylistNotFound) {
+			return models.PlaylistDetails{}, ErrPlaylistNotFound
+		}
+		return details, err
+	}
 	playlist, err :=
 		s.repo.GetByID(
 			ctx,
@@ -181,8 +191,9 @@ func (s *PlaylistService) GetPlaylist(
 	}
 
 	return models.PlaylistDetails{
-		Playlist: playlist,
-		Tracks:   tracks,
+		Playlist:     playlist,
+		CanAddTracks: playlist.UserID == userID,
+		Tracks:       tracks,
 	}, nil
 }
 

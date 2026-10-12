@@ -101,9 +101,17 @@ export function NowPlayingScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel="Back ten seconds" style={styles.control} onPress={() => void seek(Math.max(0, positionSeconds - 10))}><Text style={styles.subtitle}>−10s</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Forward ten seconds" style={styles.control} onPress={() => void seek(Math.min(durationSeconds, positionSeconds + 10))}><Text style={styles.subtitle}>+10s</Text></Pressable>
     </View>}
+    {!podcast && currentTrack && <View style={styles.radioBox}>
+      <View style={styles.times}>
+        <Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.startRadio()} style={styles.radioButton}><Text style={styles.active}>{playback.radioBusy ? 'Loading radio…' : 'Start song radio'}</Text></Pressable>
+        <Pressable accessibilityRole="switch" accessibilityLabel="Continue with related songs when the queue ends" accessibilityState={{ checked: playback.autoplayEnabled }} onPress={playback.toggleAutoplay} style={styles.radioButton}><Text style={playback.autoplayEnabled ? styles.active : styles.subtitle}>Autoplay {playback.autoplayEnabled ? 'On' : 'Off'}</Text></Pressable>
+      </View>
+      <Text style={styles.caption}>Related music continues when the queue ends. Repeat takes priority.</Text>
+      {playback.radioError && <><Text accessibilityRole="alert" style={styles.error}>{playback.radioError}</Text><Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.retryRadio()} style={styles.radioButton}><Text style={styles.active}>Retry radio</Text></Pressable></>}
+    </View>}
     {!podcast && currentTrack ? <>
       <View style={styles.hint}><AnimatedPlayerMessage bounce>⌃  Swipe up for lyrics, the artist and more songs</AnimatedPlayerMessage></View>
-      <NowPlayingLyrics key={currentTrack.id} musicID={currentTrack.id} positionSeconds={positionSeconds} />
+      <NowPlayingLyrics key={currentTrack.id} musicID={currentTrack.id} positionSeconds={positionSeconds} onSeek={seek} track={currentTrack} />
     </> : null}
     {artistID ? <>
       <NowPlayingArtist key={`${artistID}:${user?.id ?? "guest"}`} artistID={artistID} />
@@ -112,6 +120,8 @@ export function NowPlayingScreen() {
 }
 
 const styles = StyleSheet.create({
+  radioBox: { marginTop: 20, padding: 14, borderRadius: 16, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border },
+  radioButton: { minHeight: 44, paddingHorizontal: 10, justifyContent: "center" },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { flexGrow: 1, width: "100%", maxWidth: 500, alignSelf: "center", paddingHorizontal: 20 },
   backdrop: { position: "absolute", top: 0, left: 0, right: 0, height: 600 },

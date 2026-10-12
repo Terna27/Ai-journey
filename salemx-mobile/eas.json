@@ -8,7 +8,8 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "developmentClient": false,
@@ -19,7 +20,8 @@
       "env": {
         "EXPO_PUBLIC_API_URL": "https://salemx.onrender.com",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "1004785634358-psei30f2bs60313r943ol3gd318mk6q4.apps.googleusercontent.com"
-      }
+      },
+      "channel": "preview"
     },
     "small-apk": {
       "developmentClient": false,
@@ -28,7 +30,8 @@
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true -Pandroid.enableBundleCompression=true -Pexpo.useLegacyPackaging=true"
-      }
+      },
+      "channel": "small-apk"
     },
     "store-small": {
       "extends": "production",
@@ -37,10 +40,12 @@
       "android": {
         "buildType": "app-bundle",
         "gradleCommand": ":app:bundleRelease -Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true -Pandroid.enableBundleCompression=true"
-      }
+      },
+      "channel": "store-small"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "production"
     }
   }
 }

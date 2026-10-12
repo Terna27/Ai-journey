@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0B0B0D"><meta name="robots" content="noindex">
+<title>A song moment · Salem-X</title>
+<meta name="description" content="Someone shared a lyric with you. Listen to that moment on Salem-X.">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#0b0b0d;color:#fff;font:16px system-ui,sans-serif;padding:24px}main{width:100%;max-width:440px;padding:32px;border:1px solid #ffffff20;border-radius:28px;background:linear-gradient(145deg,#3c211b,#151318);box-shadow:0 20px 70px #0008}.brand{color:#ffae84;font-size:12px;font-weight:800;letter-spacing:4px}.art{width:100%;aspect-ratio:1;border-radius:18px;margin:24px 0;background:#ffffff0b;object-fit:cover}.fallback{display:grid;place-items:center;font-size:80px;color:#ffae84}h1{font-size:28px;margin:0 0 8px;overflow-wrap:anywhere}p{color:#ffffffad;line-height:1.6}blockquote{padding:0;margin:20px 0;font-size:22px;line-height:1.5}a,button{font:inherit}a{color:#ffae84}.action{display:block;width:100%;min-height:48px;border-radius:25px;border:1px solid #ff5e3a;background:#ff5e3a;color:#151015;font-weight:800;text-decoration:none;text-align:center;padding:13px 18px;margin-top:12px;cursor:pointer}.secondary{background:transparent;color:#ffae84}.small{font-size:12px}audio{width:100%;margin-top:16px}button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}
+</style>
+</head><body><main>
+<div class="brand">SALEM-X · SHARED LYRIC</div>
+<div id="placeholder" class="art fallback">♪</div><img id="art" class="art" alt="Song artwork" hidden>
+<h1 id="title">A song moment</h1><p id="artist"></p>
+<p id="moment"></p><blockquote id="lyric" hidden></blockquote>
+<p id="status" role="status">Loading the song…</p>
+<a id="open" class="action" hidden>Open in Salem-X</a>
+<button id="play" class="action secondary" disabled>Play this moment</button>
+<audio id="audio" controls preload="none" hidden></audio>
+<button id="retry" class="action secondary" hidden>Retry loading</button>
+<a class="action secondary" href="/">Visit Salem-X / get the app</a>
+<p class="small">Open in Salem-X requires the Android app. You can also listen here using the player above.</p>
+</main>
+<script>
+'use strict';
+const API_BASE = 'https://salemx.onrender.com';
+const params = new URLSearchParams(location.search);
+const musicID = Number(params.get('musicID'));
+const rawTime = params.get('t');
+const seconds = rawTime === null ? 0 : Number(rawTime);
+const valid = Number.isSafeInteger(musicID) && musicID > 0 && Number.isFinite(seconds) && seconds >= 0 && seconds <= 86400;
+const el = id => document.getElementById(id);
+const clock = value => `${Math.floor(value/60)}:${String(Math.floor(value)%60).padStart(2,'0')}`;
+const safeURL = value => { try { const url=new URL(value);return url.protocol==='https:'?url.href:null; } catch {return null;} };
+let loadedSong = null;
+async function json(path) {
+ const controller = new AbortController();
+ const timeout = setTimeout(()=>controller.abort(),15000);
+ try { const response=await fetch(API_BASE+path,{signal:controller.signal});if(!response.ok)throw new Error('Song unavailable');return await response.json(); }
+ finally { clearTimeout(timeout); }
+}
+async function load() {
+ if (!valid) { el('status').textContent='This shared song link is invalid.';return; }
+ el('open').href=`salemx://track/${musicID}?t=${seconds}`;el('open').hidden=false;
+ el('moment').textContent=`Listen from ${clock(seconds)}`;
+ el('status').textContent='Loading the song…';el('retry').hidden=true;el('play').disabled=true;
+ try {
+  const song=await json(`/api/v1/music/${musicID}`);
+  if(!song || typeof song.song_title!=='string')throw new Error('Song unavailable');
+  loadedSong=song;el('title').textContent=song.song_title;el('artist').textContent=song.artist_name || '';
+  document.title=`${song.song_title} · Salem-X`;
+  const artwork=safeURL(song.image_url);
+  if(artwork){el('art').onload=()=>{el('art').hidden=false;el('placeholder').hidden=true;};el('art').onerror=()=>{el('art').hidden=true;el('placeholder').hidden=false;};el('art').src=artwork;}
+  const audio=safeURL(song.audio_url);
+  if(!audio){el('status').textContent='Browser playback is unavailable. Open this song in Salem-X.';return;}
+  el('audio').src=audio;el('play').disabled=false;el('status').textContent='Choose where you’d like to listen.';
+  // A lyric lookup is optional and must never prevent playback.
+  void json(`/api/v1/music/${musicID}/lyrics`).then(lyrics=>{
+   const lines=Array.isArray(lyrics.synced_lines)?lyrics.synced_lines:[];
+   const at=seconds*1000;
+   const line=lines.find((line,index)=>line.time_ms<=at && at<(line.end_ms || lines[index+1]?.time_ms || Infinity));
+   if(line && typeof line.text==='string'){el('lyric').textContent=line.text;el('lyric').hidden=false;}
+  }).catch(()=>{});
+ } catch {el('status').textContent='Unable to load this song. Check your connection or try opening Salem-X.';el('retry').hidden=false;}
+}
+el('retry').onclick=()=>void load();
+const audio=el('audio');
+let seekOnMetadata=false;
+audio.addEventListener('loadedmetadata',()=>{
+ if(seekOnMetadata){audio.currentTime=Math.min(seconds,Math.max(0,audio.duration-.05));seekOnMetadata=false;}
+});
+audio.addEventListener('error',()=>{el('status').textContent='This audio could not be played here. Try Open in Salem-X.';el('play').disabled=false;});
+el('play').onclick=async()=>{
+ if(!loadedSong)return;
+ audio.hidden=false;
+ if(audio.readyState>=1)audio.currentTime=Math.min(seconds,Math.max(0,audio.duration-.05));
+ else seekOnMetadata=true;
+ try{await audio.play();el('status').textContent='Playing your shared moment.';}
+ catch{el('status').textContent='Playback did not start. Try the player controls or open Salem-X.';}
+};
+void load();
+</script></body></html>

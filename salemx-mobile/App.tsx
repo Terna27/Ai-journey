@@ -2,6 +2,8 @@ import {
   NavigationContainer,
   DarkTheme,
 } from '@react-navigation/native'
+import type { LinkingOptions } from '@react-navigation/native'
+import type { AppStackParamList } from './src/navigation/AppNavigator'
 import { StatusBar } from 'expo-status-bar'
 import {
   SafeAreaProvider,
@@ -14,14 +16,13 @@ import { AppNavigator } from './src/navigation/AppNavigator'
 import { ErrorBoundary } from './src/components/common/ErrorBoundary'
 import { colors } from './src/theme'
 
-const linking = {
-  prefixes: ['salemx://'],
+const linking: LinkingOptions<AppStackParamList> = {
+  prefixes: ['salemx://', 'https://salemx.com.ng', 'https://www.salemx.com.ng'],
 
   config: {
     screens: {
-      ResetPassword: {
-        path: 'reset-password',
-      },
+      Auth: { screens: { ResetPassword: 'reset-password' } },
+      SharedTrack: { path: 'share.html', alias: ['track/:musicID'] },
     },
   },
 }

@@ -53,6 +53,7 @@ func (r *PlaylistRepository) Create(
 			name,
 			description,
 			is_public,
+            is_collaborative,
 			created_at,
 			updated_at
 		`,
@@ -66,6 +67,7 @@ func (r *PlaylistRepository) Create(
 		&playlist.Name,
 		&playlist.Description,
 		&playlist.IsPublic,
+		&playlist.IsCollaborative,
 		&playlist.CreatedAt,
 		&playlist.UpdatedAt,
 	)
@@ -92,6 +94,7 @@ func (r *PlaylistRepository) GetByID(
 			name,
 			description,
 			is_public,
+            is_collaborative,
 			created_at,
 			updated_at
 		FROM playlists
@@ -104,6 +107,7 @@ func (r *PlaylistRepository) GetByID(
 		&playlist.Name,
 		&playlist.Description,
 		&playlist.IsPublic,
+		&playlist.IsCollaborative,
 		&playlist.CreatedAt,
 		&playlist.UpdatedAt,
 	)
@@ -132,10 +136,13 @@ func (r *PlaylistRepository) GetByUserID(
 			name,
 			description,
 			is_public,
+            is_collaborative,
 			created_at,
 			updated_at
 		FROM playlists
-		WHERE user_id = $1
+		WHERE user_id = $1 OR (is_collaborative AND EXISTS (
+            SELECT 1 FROM playlist_members pm WHERE pm.playlist_id=playlists.id AND pm.user_id=$1
+        ))
 		ORDER BY created_at DESC
 		`,
 		userID,
@@ -159,6 +166,7 @@ func (r *PlaylistRepository) GetByUserID(
 			&playlist.Name,
 			&playlist.Description,
 			&playlist.IsPublic,
+			&playlist.IsCollaborative,
 			&playlist.CreatedAt,
 			&playlist.UpdatedAt,
 		)
@@ -206,6 +214,7 @@ func (r *PlaylistRepository) Update(
 			name,
 			description,
 			is_public,
+            is_collaborative,
 			created_at,
 			updated_at
 		`,
@@ -220,6 +229,7 @@ func (r *PlaylistRepository) Update(
 		&playlist.Name,
 		&playlist.Description,
 		&playlist.IsPublic,
+		&playlist.IsCollaborative,
 		&playlist.CreatedAt,
 		&playlist.UpdatedAt,
 	)
@@ -274,11 +284,12 @@ func (r *PlaylistRepository) AddTrack(
 	defer tx.Rollback(ctx)
 
 	var ownerID int
+	var collaborative bool
 
 	err = tx.QueryRow(
 		ctx,
 		`
-		SELECT user_id
+		SELECT user_id, is_collaborative
 		FROM playlists
 		WHERE id = $1
 		FOR UPDATE
@@ -286,6 +297,7 @@ func (r *PlaylistRepository) AddTrack(
 		playlistID,
 	).Scan(
 		&ownerID,
+		&collaborative,
 	)
 
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -297,7 +309,16 @@ func (r *PlaylistRepository) AddTrack(
 	}
 
 	if ownerID != userID {
-		return ErrPlaylistNotFound
+		var member bool
+		if collaborative {
+			err = tx.QueryRow(ctx, playlistMemberSQL, playlistID, userID).Scan(&member)
+			if err != nil {
+				return err
+			}
+		}
+		if !member {
+			return ErrPlaylistNotFound
+		}
 	}
 
 	var musicExists bool
@@ -308,7 +329,9 @@ func (r *PlaylistRepository) AddTrack(
 		SELECT EXISTS (
 			SELECT 1
 			FROM music
-			WHERE id = $1
+            WHERE id=$1 AND NOT is_moderated
+            AND NULLIF(BTRIM(audio_url),'') IS NOT NULL
+            AND (release_id IS NULL OR EXISTS(SELECT 1 FROM releases r WHERE r.id=music.release_id AND r.is_published=TRUE AND NOT r.is_moderated AND (r.release_date IS NULL OR r.release_date<=NOW())))
 		)
 		`,
 		musicID,

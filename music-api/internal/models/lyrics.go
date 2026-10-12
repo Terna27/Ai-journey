@@ -34,10 +34,17 @@ const (
 // EndMS optionally records an explicit timing range.
 // Zero means the line is open-ended and runs until the
 // next synchronized line begins.
+type LyricWord struct {
+	StartMS int64  `json:"start_ms"`
+	EndMS   int64  `json:"end_ms"`
+	Text    string `json:"text"`
+}
+
 type LyricLine struct {
-	TimeMS int64  `json:"time_ms"`
-	EndMS  int64  `json:"end_ms,omitempty"`
-	Text   string `json:"text"`
+	Words  []LyricWord `json:"words,omitempty"`
+	TimeMS int64       `json:"time_ms"`
+	EndMS  int64       `json:"end_ms,omitempty"`
+	Text   string      `json:"text"`
 }
 
 // TrackLyrics is intentionally separate from Music so

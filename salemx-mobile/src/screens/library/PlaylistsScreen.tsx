@@ -10,6 +10,7 @@ import {
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
+import { JoinPlaylistPanel } from "../../components/playlists/JoinPlaylistPanel";
 import { getAPIErrorMessage } from "../../api/errorMessages";
 import { createPlaylist, getMyPlaylists } from "../../api/playlists";
 import { Screen } from "../../components/layout/Screen";
@@ -156,6 +157,7 @@ export function PlaylistsScreen() {
         </View>
       )}
 
+      {user?.email_verified && <JoinPlaylistPanel onJoined={id => navigation.navigate("PlaylistDetails", { playlistID: id })} />}
       <View style={styles.collection}>
         {loading ? <LoadingState title="Loading playlists" /> : null}
         {!loading && error ? (
@@ -191,7 +193,7 @@ export function PlaylistsScreen() {
                   {playlist.name}
                 </Text>
                 <Text style={styles.playlistMeta}>
-                  {playlist.is_public ? "Public" : "Private"}
+                  {playlist.is_collaborative ? "Collaborative · " : ""}{Number(user?.id) === playlist.user_id ? "Your playlist" : "Joined playlist"} · {playlist.is_public ? "Public" : "Private"}
                 </Text>
                 {playlist.description ? (
                   <Text numberOfLines={2} style={styles.playlistDescription}>

@@ -1,0 +1,1174 @@
+import {
+  createContext,
+  type PropsWithChildren,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from "expo-audio";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import {
+  completePlaybackSession,
+  createPlaybackSession,
+  updatePlaybackProgress,
+} from "../api/playback";
+import {
+  completePodcastPlaybackSession,
+  createPodcastPlaybackSession,
+  updatePodcastPlaybackProgress,
+} from "../api/podcasts";
+import type { UpdatePlaybackProgressInput } from "../api/playback";
+
+import type { MusicTrack } from "../types/music";
+import type {
+  Podcast,
+  PodcastEpisode,
+  PodcastQueueItem,
+} from "../types/podcast";
+import type { PlaybackRequest, PlaybackSource } from "../types/playback";
+import { useAuth } from "./AuthContext";
+import {
+  adjacentQueueIndex,
+  buildQueueOrder,
+  type RepeatMode,
+} from "../utils/queueOrder";
+
+type PlaybackContextValue = {
+  currentTrack: MusicTrack | null;
+  currentPodcast: Podcast | null;
+  currentEpisode: PodcastEpisode | null;
+  playableKind: "music" | "podcast" | null;
+  queue: MusicTrack[];
+  currentIndex: number;
+  source: PlaybackSource | null;
+
+  isLoaded: boolean;
+  isPlaying: boolean;
+  isBuffering: boolean;
+  playbackError: string | null;
+  positionSeconds: number;
+  durationSeconds: number;
+  progress: number;
+
+  hasPrevious: boolean;
+  hasNext: boolean;
+  shuffleEnabled: boolean;
+  repeatMode: RepeatMode;
+  toggleShuffle: () => void;
+  cycleRepeatMode: () => void;
+
+  play: (request: PlaybackRequest) => void;
+  playPodcastEpisode: (
+    podcast: Podcast,
+    episode: PodcastEpisode,
+    episodes: PodcastEpisode[],
+    startPositionSeconds?: number,
+  ) => void;
+
+  resume: () => void;
+  pause: () => void;
+  togglePlayPause: () => void;
+
+  seek: (seconds: number) => Promise<void>;
+
+  previous: () => void;
+  next: () => void;
+  retry: () => void;
+
+  clear: () => void;
+};
+
+const PlaybackContext = createContext<PlaybackContextValue | null>(null);
+
+const LAST_MUSIC_PLAYBACK_PREFIX = "@salemx:last-music-playback:";
+
+type PersistedMusicPlayback = {
+  version: 1;
+  track: MusicTrack;
+  queue: MusicTrack[];
+  currentIndex: number;
+  source: PlaybackSource | null;
+  positionSeconds: number;
+  shuffleEnabled: boolean;
+  repeatMode: RepeatMode;
+  savedAt: string;
+};
+
+function lastMusicPlaybackKey(userID: string | number) {
+  return `${LAST_MUSIC_PLAYBACK_PREFIX}${String(userID)}`;
+}
+
+function normalizePlaybackRequest(request: PlaybackRequest): PlaybackRequest {
+  const requestedQueue =
+    request.queue.length > 0 ? [...request.queue] : [request.track];
+
+  const requestedIndex =
+    Number.isInteger(request.startIndex) &&
+    request.startIndex >= 0 &&
+    request.startIndex < requestedQueue.length
+      ? request.startIndex
+      : -1;
+
+  if (
+    requestedIndex >= 0 &&
+    requestedQueue[requestedIndex]?.id === request.track.id
+  ) {
+    return {
+      ...request,
+      queue: requestedQueue,
+      startIndex: requestedIndex,
+    };
+  }
+
+  const trackIndex = requestedQueue.findIndex(
+    (candidate) => candidate.id === request.track.id,
+  );
+
+  if (trackIndex >= 0) {
+    return {
+      ...request,
+      queue: requestedQueue,
+      startIndex: trackIndex,
+    };
+  }
+
+  return {
+    ...request,
+    queue: [request.track],
+    startIndex: 0,
+  };
+}
+
+export function PlaybackProvider({ children }: PropsWithChildren) {
+  const { status: authStatus, user } = useAuth();
+
+  const previousAuthStatusRef = useRef(authStatus);
+
+  const playbackUserIDRef = useRef<string | null>(null);
+
+  const restoredUserIDRef = useRef<string | null>(null);
+  /*
+   * One player instance for the authenticated application
+   * shell. The provider survives screen navigation, so music
+   * playback will not belong to Artist, Release, Search, etc.
+   *
+   * No source is loaded initially.
+   */
+  const player = useAudioPlayer(null, {
+    updateInterval: 500,
+  });
+
+  const playerStatus = useAudioPlayerStatus(player);
+
+  /*
+   * Salem-X owns one audible music session.
+   *
+   * doNotMix requests normal media audio focus on Android,
+   * allowing the OS to coordinate interruptions such as
+   * phone calls and playback from other media applications.
+   *
+   * Background capability is configured here so this same
+   * player can later become the M10 lock-screen/background
+   * player without introducing a second music session.
+   *
+   * Artist hero video is a visual layer only. It must remain
+   * muted and must never configure or own this audio session.
+   */
+  useEffect(() => {
+    let cancelled = false;
+
+    const configureAudioSession = async () => {
+      try {
+        await setAudioModeAsync({
+          playsInSilentMode: true,
+          shouldPlayInBackground: true,
+          interruptionMode: "doNotMix",
+          shouldRouteThroughEarpiece: false,
+        });
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Unable to configure audio playback.";
+
+        setLocalPlaybackError(message);
+      }
+    };
+
+    void configureAudioSession();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
+
+  const [currentPodcast, setCurrentPodcast] = useState<Podcast | null>(null);
+
+  const [currentEpisode, setCurrentEpisode] = useState<PodcastEpisode | null>(
+    null,
+  );
+
+  const [podcastQueue, setPodcastQueue] = useState<PodcastQueueItem[]>([]);
+
+  const [playableKind, setPlayableKind] = useState<"music" | "podcast" | null>(
+    null,
+  );
+
+  const [queue, setQueue] = useState<MusicTrack[]>([]);
+
+  const [currentIndex, setCurrentIndex] = useState(-1);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>("off");
+  const toggleShuffle = useCallback(
+    () => setShuffleEnabled((value) => !value),
+    [],
+  );
+  const cycleRepeatMode = useCallback(
+    () =>
+      setRepeatMode((value) =>
+        value === "off" ? "all" : value === "all" ? "one" : "off",
+      ),
+    [],
+  );
+  const queueIndexRef = useRef(currentIndex);
+  queueIndexRef.current = currentIndex;
+  const queueOrder = useMemo(
+    () =>
+      buildQueueOrder(
+        playableKind === "podcast" ? podcastQueue.length : queue.length,
+        queueIndexRef.current,
+        shuffleEnabled,
+      ),
+    [queue, podcastQueue, playableKind, shuffleEnabled],
+  );
+
+  const [source, setSource] = useState<PlaybackSource | null>(null);
+
+  const [localPlaybackError, setLocalPlaybackError] = useState<string | null>(
+    null,
+  );
+
+  /*
+   * Detect the false -> true edge of didJustFinish.
+   *
+   * Expo Audio can leave didJustFinish=true across more
+   * than one status update. Tracking the boolean edge
+   * prevents a completed source from advancing the queue
+   * more than once.
+   */
+  const previousDidJustFinishRef = useRef(false);
+
+  /*
+   * Backend listening-history tracking.
+   *
+   * The native audio player remains the playback authority.
+   * These refs mirror enough of its latest state to report
+   * genuine progress without rerendering the provider for
+   * every tracking mutation.
+   */
+  const trackingGenerationRef = useRef(0);
+
+  const activeSessionRef = useRef<{
+    id: string;
+    kind: "music" | "podcast";
+    mediaID: number;
+    listenedMS: number;
+    lastReportedListenedMS: number;
+  } | null>(null);
+
+  const trackingMediaRef = useRef<{
+    kind: "music" | "podcast";
+    id: number;
+  } | null>(null);
+
+  const latestPositionMSRef = useRef(0);
+
+  const latestDurationMSRef = useRef(0);
+
+  const latestPlayingRef = useRef(false);
+
+  const lastSampleAtRef = useRef<number | null>(null);
+
+  const buildProgressPayload = useCallback(
+    (): UpdatePlaybackProgressInput => ({
+      duration_ms: latestDurationMSRef.current,
+      position_ms: latestPositionMSRef.current,
+      listened_ms: activeSessionRef.current?.listenedMS ?? 0,
+    }),
+    [],
+  );
+
+  const finishTrackedSession = useCallback(async () => {
+    const session = activeSessionRef.current;
+
+    activeSessionRef.current = null;
+    trackingMediaRef.current = null;
+    lastSampleAtRef.current = null;
+
+    if (!session || session.listenedMS <= 0) {
+      return;
+    }
+
+    try {
+      const complete =
+        session.kind === "music"
+          ? completePlaybackSession
+          : completePodcastPlaybackSession;
+
+      await complete(session.id, {
+        duration_ms: latestDurationMSRef.current,
+        position_ms: latestPositionMSRef.current,
+        listened_ms: session.listenedMS,
+      });
+    } catch {
+      /*
+       * Playback must continue even when analytics/history
+       * reporting is temporarily unavailable.
+       */
+    }
+  }, []);
+
+  const beginTrackedSession = useCallback(
+    (kind: "music" | "podcast", mediaID: number) => {
+      const generation = trackingGenerationRef.current + 1;
+
+      trackingGenerationRef.current = generation;
+
+      void finishTrackedSession();
+
+      trackingMediaRef.current = { kind, id: mediaID };
+
+      latestPositionMSRef.current = 0;
+      latestDurationMSRef.current = 0;
+      lastSampleAtRef.current = Date.now();
+
+      void (async () => {
+        try {
+          const session =
+            kind === "music"
+              ? await createPlaybackSession({
+                  music_id: mediaID,
+                  duration_ms: 0,
+                  position_ms: 0,
+                })
+              : await createPodcastPlaybackSession({
+                  episode_id: mediaID,
+                  duration_ms: 0,
+                  position_ms: 0,
+                });
+
+          if (
+            trackingGenerationRef.current !== generation ||
+            trackingMediaRef.current?.kind !== kind ||
+            trackingMediaRef.current.id !== mediaID
+          ) {
+            return;
+          }
+
+          activeSessionRef.current = {
+            id: session.id,
+            kind,
+            mediaID,
+            listenedMS: 0,
+            lastReportedListenedMS: 0,
+          };
+        } catch {
+          /*
+           * A history failure must not prevent the user
+           * from listening to an otherwise playable track.
+           */
+        }
+      })();
+    },
+    [finishTrackedSession],
+  );
+
+  const loadAudio = useCallback(
+    (audioSource: string, startPositionSeconds = 0) => {
+      const audioURL = audioSource.trim();
+
+      if (!audioURL) {
+        const message = "This track does not have a playable audio source.";
+
+        setLocalPlaybackError(message);
+
+        throw new Error(message);
+      }
+
+      /*
+       * A new source is also a new recovery attempt.
+       * Expo Audio's native error remains available through
+       * playerStatus.error.
+       */
+      setLocalPlaybackError(null);
+
+      try {
+        player.replace({
+          uri: audioURL,
+        });
+
+        if (startPositionSeconds > 0) {
+          void player.seekTo(startPositionSeconds).then(() => player.play());
+        } else {
+          player.play();
+        }
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Unable to start audio playback.";
+
+        setLocalPlaybackError(message);
+
+        throw error;
+      }
+    },
+    [player],
+  );
+
+  const play = useCallback(
+    (request: PlaybackRequest) => {
+      const normalized = normalizePlaybackRequest(request);
+
+      /*
+       * Validate the selected source before committing the
+       * contextual playback state.
+       */
+      if (!normalized.track.audio_url.trim()) {
+        setLocalPlaybackError(
+          "This track does not have a playable audio source.",
+        );
+        return;
+      }
+
+      /*
+       * Update the Salem-X playback session before handing
+       * the media source to the native player. The request
+       * already contains a validated contextual start index
+       * from buildPlaybackRequest().
+       */
+      setCurrentTrack(normalized.track);
+      setCurrentPodcast(null);
+      setCurrentEpisode(null);
+      setPodcastQueue([]);
+      setPlayableKind("music");
+
+      setQueue([...normalized.queue]);
+
+      setCurrentIndex(normalized.startIndex);
+
+      setSource({
+        ...normalized.source,
+      });
+
+      beginTrackedSession("music", normalized.track.id);
+
+      loadAudio(normalized.track.audio_url);
+    },
+    [beginTrackedSession, loadAudio],
+  );
+
+  const playPodcastEpisode = useCallback(
+    (
+      podcast: Podcast,
+      episode: PodcastEpisode,
+      episodes: PodcastEpisode[],
+      startPositionSeconds = 0,
+    ) => {
+      if (!episode.audio_url.trim()) {
+        setLocalPlaybackError("This episode does not have playable audio.");
+        return;
+      }
+
+      const items = episodes.map((item) => ({ podcast, episode: item }));
+      const index = Math.max(
+        0,
+        items.findIndex((item) => item.episode.id === episode.id),
+      );
+
+      setCurrentTrack(null);
+      setQueue([]);
+      setSource({ type: "podcast", id: podcast.id, title: podcast.title });
+      setCurrentPodcast(podcast);
+      setCurrentEpisode(episode);
+      setPodcastQueue(items.length > 0 ? items : [{ podcast, episode }]);
+      setCurrentIndex(index);
+      setPlayableKind("podcast");
+
+      beginTrackedSession("podcast", episode.id);
+      loadAudio(episode.audio_url, startPositionSeconds);
+    },
+    [beginTrackedSession, loadAudio],
+  );
+
+  const playQueueIndex = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= queue.length) {
+        return;
+      }
+
+      const track = queue[index];
+
+      if (!track) {
+        return;
+      }
+
+      if (!track.audio_url.trim()) {
+        setLocalPlaybackError(
+          "This track does not have a playable audio source.",
+        );
+        return;
+      }
+
+      setCurrentTrack(track);
+      setCurrentIndex(index);
+
+      beginTrackedSession("music", track.id);
+      loadAudio(track.audio_url);
+    },
+    [beginTrackedSession, loadAudio, queue],
+  );
+
+  const playPodcastQueueIndex = useCallback(
+    (index: number) => {
+      const item = podcastQueue[index];
+
+      if (!item?.episode.audio_url.trim()) {
+        return;
+      }
+
+      setCurrentPodcast(item.podcast);
+      setCurrentEpisode(item.episode);
+      setCurrentIndex(index);
+      beginTrackedSession("podcast", item.episode.id);
+      loadAudio(item.episode.audio_url);
+    },
+    [beginTrackedSession, loadAudio, podcastQueue],
+  );
+
+  useEffect(() => {
+    if (playerStatus.playing && !playerStatus.error) {
+      setLocalPlaybackError(null);
+    }
+  }, [playerStatus.error, playerStatus.playing]);
+
+  const resume = useCallback(() => {
+    if (!currentTrack && !currentEpisode) {
+      return;
+    }
+
+    player.play();
+  }, [currentEpisode, currentTrack, player]);
+
+  const pause = useCallback(() => {
+    player.pause();
+  }, [player]);
+
+  const togglePlayPause = useCallback(() => {
+    if (!currentTrack && !currentEpisode) {
+      return;
+    }
+
+    if (playerStatus.playing) {
+      player.pause();
+      return;
+    }
+
+    player.play();
+  }, [currentEpisode, currentTrack, player, playerStatus.playing]);
+
+  const seek = useCallback(
+    async (seconds: number) => {
+      if ((!currentTrack && !currentEpisode) || !Number.isFinite(seconds)) {
+        return;
+      }
+
+      const safeDuration = Number.isFinite(playerStatus.duration)
+        ? Math.max(0, playerStatus.duration)
+        : 0;
+
+      const targetSeconds =
+        safeDuration > 0
+          ? Math.min(safeDuration, Math.max(0, seconds))
+          : Math.max(0, seconds);
+
+      await player.seekTo(targetSeconds);
+    },
+    [currentEpisode, currentTrack, player, playerStatus.duration],
+  );
+
+  const previous = useCallback(() => {
+    const target = adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode);
+    if (target < 0) {
+      return;
+    }
+
+    if (playableKind === "podcast") {
+      playPodcastQueueIndex(target);
+    } else {
+      playQueueIndex(target);
+    }
+  }, [
+    currentIndex,
+    playableKind,
+    playPodcastQueueIndex,
+    playQueueIndex,
+    queueOrder,
+    repeatMode,
+  ]);
+
+  const next = useCallback(() => {
+    const target = adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
+    if (target < 0) {
+      return;
+    }
+
+    if (playableKind === "podcast") {
+      playPodcastQueueIndex(target);
+    } else {
+      playQueueIndex(target);
+    }
+  }, [
+    currentIndex,
+    playableKind,
+    playPodcastQueueIndex,
+    playQueueIndex,
+    podcastQueue.length,
+    queue.length,
+    queueOrder,
+    repeatMode,
+  ]);
+
+  const retry = useCallback(() => {
+    if (!currentTrack && !currentEpisode) {
+      return;
+    }
+
+    loadAudio(
+      playableKind === "podcast"
+        ? (currentEpisode?.audio_url ?? "")
+        : (currentTrack?.audio_url ?? ""),
+      playerStatus.currentTime,
+    );
+  }, [
+    currentEpisode,
+    currentTrack,
+    loadAudio,
+    playableKind,
+    playerStatus.currentTime,
+  ]);
+
+  const clear = useCallback(() => {
+    setShuffleEnabled(false);
+    setRepeatMode("off");
+    previousDidJustFinishRef.current = false;
+
+    trackingGenerationRef.current += 1;
+    void finishTrackedSession();
+
+    player.pause();
+
+    /*
+     * Expo Audio 57 requires replace() to receive a real AudioSource;
+     * passing null reaches the native bridge and is rejected. Pausing is
+     * sufficient to release audible playback before LiveKit takes over the
+     * microphone session. The next track still replaces this retained,
+     * paused source normally through loadAudio().
+     */
+    void player.seekTo(0).catch(() => {
+      // A player created without a source has nothing to seek.
+    });
+
+    setCurrentTrack(null);
+    setCurrentPodcast(null);
+    setCurrentEpisode(null);
+    setPodcastQueue([]);
+    setPlayableKind(null);
+    setQueue([]);
+    setCurrentIndex(-1);
+    setSource(null);
+    setLocalPlaybackError(null);
+  }, [finishTrackedSession, player]);
+
+  /*
+   * Mirror native status and accumulate genuine wall-clock
+   * listening time only while the player reports playing.
+   */
+  useEffect(() => {
+    const now = Date.now();
+    const previousSample = lastSampleAtRef.current;
+
+    latestPositionMSRef.current = Math.max(
+      0,
+      Math.round(playerStatus.currentTime * 1000),
+    );
+
+    latestDurationMSRef.current = Math.max(
+      0,
+      Math.round(playerStatus.duration * 1000),
+    );
+
+    latestPlayingRef.current = playerStatus.playing;
+
+    if (
+      previousSample !== null &&
+      playerStatus.playing &&
+      activeSessionRef.current
+    ) {
+      /*
+       * The status interval is 500 ms. Cap a single sample
+       * so app suspension cannot be counted as listening.
+       */
+      const elapsedMS = Math.min(1500, Math.max(0, now - previousSample));
+
+      activeSessionRef.current.listenedMS += elapsedMS;
+    }
+
+    lastSampleAtRef.current = now;
+  }, [playerStatus.currentTime, playerStatus.duration, playerStatus.playing]);
+
+  /*
+   * Persist progress periodically. Only one history row is
+   * maintained by the backend for each user/track pair.
+   */
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const session = activeSessionRef.current;
+
+      if (
+        !session ||
+        !latestPlayingRef.current ||
+        session.listenedMS - session.lastReportedListenedMS < 4000
+      ) {
+        return;
+      }
+
+      const payload = buildProgressPayload();
+
+      session.lastReportedListenedMS = session.listenedMS;
+
+      const update =
+        session.kind === "music"
+          ? updatePlaybackProgress
+          : updatePodcastPlaybackProgress;
+
+      void update(session.id, payload).catch(() => {
+        /*
+         * Allow a later interval to retry reporting the
+         * newest cumulative playback state.
+         */
+        if (activeSessionRef.current?.id === session.id) {
+          session.lastReportedListenedMS = Math.max(
+            0,
+            session.lastReportedListenedMS - 4000,
+          );
+        }
+      });
+    }, 5000);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [buildProgressPayload]);
+
+  useEffect(() => {
+    return () => {
+      trackingGenerationRef.current += 1;
+      void finishTrackedSession();
+    };
+  }, [finishTrackedSession]);
+
+  useEffect(() => {
+    const didJustFinish = playerStatus.didJustFinish;
+
+    const justFinished = didJustFinish && !previousDidJustFinishRef.current;
+
+    previousDidJustFinishRef.current = didJustFinish;
+
+    if (!justFinished || (!currentTrack && !currentEpisode)) {
+      return;
+    }
+
+    const nextIndex =
+      repeatMode === "one"
+        ? currentIndex
+        : adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
+
+    const activeQueueLength =
+      playableKind === "podcast" ? podcastQueue.length : queue.length;
+
+    if (nextIndex >= 0 && nextIndex < activeQueueLength) {
+      if (playableKind === "podcast") {
+        playPodcastQueueIndex(nextIndex);
+      } else {
+        playQueueIndex(nextIndex);
+      }
+    }
+  }, [
+    currentIndex,
+    currentTrack,
+    currentEpisode,
+    playQueueIndex,
+    playPodcastQueueIndex,
+    playableKind,
+    playerStatus.didJustFinish,
+    queue.length,
+    podcastQueue.length,
+    queueOrder,
+    repeatMode,
+  ]);
+
+  const playbackError = localPlaybackError ?? playerStatus.error ?? null;
+
+  const hasPrevious =
+    adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode) >= 0;
+
+  const hasNext =
+    adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0;
+
+  const positionSeconds = Number.isFinite(playerStatus.currentTime)
+    ? Math.max(0, playerStatus.currentTime)
+    : 0;
+
+  const durationSeconds = Number.isFinite(playerStatus.duration)
+    ? Math.max(0, playerStatus.duration)
+    : 0;
+
+  const progress =
+    durationSeconds > 0
+      ? Math.min(1, Math.max(0, positionSeconds / durationSeconds))
+      : 0;
+
+  const persistLastMusicPlayback = useCallback(
+    (userIDOverride?: string | null) => {
+      const userID =
+        userIDOverride ??
+        (user?.id !== undefined && user?.id !== null
+          ? String(user.id)
+          : playbackUserIDRef.current);
+
+      if (!userID || !currentTrack || playableKind !== "music") {
+        return;
+      }
+
+      const safeQueue = queue.length > 0 ? [...queue] : [currentTrack];
+
+      const safeIndex =
+        currentIndex >= 0 && currentIndex < safeQueue.length
+          ? currentIndex
+          : Math.max(
+              0,
+              safeQueue.findIndex((track) => track.id === currentTrack.id),
+            );
+
+      const snapshot: PersistedMusicPlayback = {
+        version: 1,
+        track: currentTrack,
+        queue: safeQueue,
+        currentIndex: safeIndex,
+        source,
+        positionSeconds: Number.isFinite(playerStatus.currentTime)
+          ? Math.max(0, playerStatus.currentTime)
+          : 0,
+        shuffleEnabled,
+        repeatMode,
+        savedAt: new Date().toISOString(),
+      };
+
+      void AsyncStorage.setItem(
+        lastMusicPlaybackKey(userID),
+        JSON.stringify(snapshot),
+      ).catch(() => {
+        // Playback persistence must never interrupt listening.
+      });
+    },
+    [
+      currentIndex,
+      currentTrack,
+      playableKind,
+      playerStatus.currentTime,
+      queue,
+      repeatMode,
+      shuffleEnabled,
+      source,
+      user?.id,
+    ],
+  );
+
+  /*
+   * Keep the latest music snapshot reasonably fresh without
+   * writing to AsyncStorage on every 500 ms player update.
+   */
+  useEffect(() => {
+    if (
+      authStatus !== "authenticated" ||
+      !user?.id ||
+      !currentTrack ||
+      playableKind !== "music"
+    ) {
+      return;
+    }
+
+    const userID = String(user.id);
+
+    playbackUserIDRef.current = userID;
+
+    persistLastMusicPlayback(userID);
+
+    const interval = setInterval(() => {
+      persistLastMusicPlayback(userID);
+    }, 3000);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [
+    authStatus,
+    currentTrack,
+    playableKind,
+    persistLastMusicPlayback,
+    user?.id,
+  ]);
+
+  /*
+   * Restore the last song for the authenticated user.
+   *
+   * Restoration is intentionally paused. The MiniPlayer is visible,
+   * but playback only resumes after the user taps Play.
+   */
+  useEffect(() => {
+    if (authStatus !== "authenticated" || !user?.id) {
+      return;
+    }
+
+    const userID = String(user.id);
+
+    playbackUserIDRef.current = userID;
+
+    if (restoredUserIDRef.current === userID) {
+      return;
+    }
+
+    restoredUserIDRef.current = userID;
+
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(lastMusicPlaybackKey(userID));
+
+        if (!raw || cancelled) {
+          return;
+        }
+
+        const snapshot = JSON.parse(raw) as PersistedMusicPlayback;
+
+        if (
+          snapshot.version !== 1 ||
+          !snapshot.track ||
+          !snapshot.track.audio_url?.trim()
+        ) {
+          return;
+        }
+
+        const restoredQueue =
+          Array.isArray(snapshot.queue) && snapshot.queue.length > 0
+            ? snapshot.queue
+            : [snapshot.track];
+
+        let restoredIndex = snapshot.currentIndex;
+
+        if (
+          !Number.isInteger(restoredIndex) ||
+          restoredIndex < 0 ||
+          restoredIndex >= restoredQueue.length ||
+          restoredQueue[restoredIndex]?.id !== snapshot.track.id
+        ) {
+          restoredIndex = restoredQueue.findIndex(
+            (track) => track.id === snapshot.track.id,
+          );
+        }
+
+        if (restoredIndex < 0) {
+          restoredIndex = 0;
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        setCurrentTrack(snapshot.track);
+        setCurrentPodcast(null);
+        setCurrentEpisode(null);
+        setPodcastQueue([]);
+        setPlayableKind("music");
+
+        setQueue(restoredQueue);
+        setCurrentIndex(restoredIndex);
+        setSource(snapshot.source ?? null);
+
+        setShuffleEnabled(Boolean(snapshot.shuffleEnabled));
+        setRepeatMode(snapshot.repeatMode ?? "off");
+
+        setLocalPlaybackError(null);
+
+        player.replace({
+          uri: snapshot.track.audio_url.trim(),
+        });
+
+        const restoredPosition = Number.isFinite(snapshot.positionSeconds)
+          ? Math.max(0, snapshot.positionSeconds)
+          : 0;
+
+        if (restoredPosition > 0) {
+          await player.seekTo(restoredPosition);
+        }
+
+        if (cancelled) {
+          return;
+        }
+
+        /*
+         * Do not autoplay restored music.
+         */
+        player.pause();
+
+        beginTrackedSession("music", snapshot.track.id);
+      } catch {
+        /*
+         * Invalid or stale local playback state must never
+         * block authentication or Home rendering.
+         */
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, beginTrackedSession, player, user?.id]);
+
+  useEffect(() => {
+    const previousStatus = previousAuthStatusRef.current;
+
+    previousAuthStatusRef.current = authStatus;
+
+    if (
+      previousStatus === "authenticated" &&
+      authStatus === "unauthenticated"
+    ) {
+      /*
+       * Save before clearing the in-memory player.
+       * The persisted snapshot belongs to the previous user.
+       */
+      persistLastMusicPlayback(playbackUserIDRef.current);
+
+      restoredUserIDRef.current = null;
+
+      clear();
+    }
+  }, [authStatus, clear, persistLastMusicPlayback]);
+
+  const value = useMemo<PlaybackContextValue>(
+    () => ({
+      currentTrack,
+      currentPodcast,
+      currentEpisode,
+      playableKind,
+      queue,
+      currentIndex,
+      source,
+
+      isLoaded: playerStatus.isLoaded,
+
+      isPlaying: playerStatus.playing,
+
+      isBuffering: playerStatus.isBuffering,
+
+      playbackError,
+
+      positionSeconds,
+      durationSeconds,
+      progress,
+
+      hasPrevious,
+      hasNext,
+      shuffleEnabled,
+      repeatMode,
+      toggleShuffle,
+      cycleRepeatMode,
+
+      play,
+      playPodcastEpisode,
+      resume,
+      pause,
+      togglePlayPause,
+      seek,
+      previous,
+      next,
+      retry,
+      clear,
+    }),
+    [
+      currentTrack,
+      currentPodcast,
+      currentEpisode,
+      playableKind,
+      queue,
+      currentIndex,
+      source,
+      playerStatus.isLoaded,
+      playerStatus.playing,
+      playerStatus.isBuffering,
+      playbackError,
+      positionSeconds,
+      durationSeconds,
+      progress,
+      hasPrevious,
+      hasNext,
+      shuffleEnabled,
+      repeatMode,
+      toggleShuffle,
+      cycleRepeatMode,
+      play,
+      playPodcastEpisode,
+      resume,
+      pause,
+      togglePlayPause,
+      seek,
+      previous,
+      next,
+      retry,
+      clear,
+    ],
+  );
+
+  return (
+    <PlaybackContext.Provider value={value}>
+      {children}
+    </PlaybackContext.Provider>
+  );
+}
+
+export function usePlayback() {
+  const context = useContext(PlaybackContext);
+
+  if (!context) {
+    throw new Error("usePlayback must be used within PlaybackProvider");
+  }
+
+  return context;
+}

@@ -1823,6 +1823,9 @@ func main() {
 	// HOME RECOMMENDATIONS
 	// =========================
 
+	radioHandler := handler.NewRadioHandler(services.NewRadioService(recommendationRepo))
+	mux.HandleFunc("GET /api/v1/music/{id}/radio", radioHandler.ForTrack)
+
 	mux.HandleFunc(
 		"GET /api/v1/recommendations",
 		recommendationHandler.Popular,
@@ -2021,6 +2024,17 @@ func main() {
 	// =========================
 	// PLAYLISTS
 	// =========================
+
+	collaborationHandler := handler.NewPlaylistCollaborationHandler(services.NewPlaylistCollaborationService(playlistRepo))
+	collaborationAuth := func(fn http.HandlerFunc) http.Handler {
+		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
+	}
+	mux.Handle("GET /api/v1/playlists/{id}/collaboration", collaborationAuth(collaborationHandler.State))
+	mux.Handle("PUT /api/v1/playlists/{id}/collaboration", collaborationAuth(collaborationHandler.SetEnabled))
+	mux.Handle("POST /api/v1/playlists/{id}/invite", collaborationAuth(collaborationHandler.Invite))
+	mux.Handle("POST /api/v1/playlists/join", collaborationAuth(collaborationHandler.Join))
+	mux.Handle("DELETE /api/v1/playlists/{id}/members/{userID}", collaborationAuth(collaborationHandler.Remove))
+	mux.Handle("DELETE /api/v1/playlists/{id}/membership", collaborationAuth(collaborationHandler.Leave))
 
 	mux.Handle(
 		"POST /api/v1/playlists",

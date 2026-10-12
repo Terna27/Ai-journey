@@ -90,16 +90,18 @@ type EmailVerificationToken struct {
 }
 
 type Playlist struct {
-	ID          int64     `json:"id"`
-	UserID      int       `json:"user_id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	IsPublic    bool      `json:"is_public"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	IsCollaborative bool      `json:"is_collaborative"`
+	ID              int64     `json:"id"`
+	UserID          int       `json:"user_id"`
+	Name            string    `json:"name"`
+	Description     string    `json:"description"`
+	IsPublic        bool      `json:"is_public"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type PlaylistDetails struct {
-	Playlist Playlist `json:"playlist"`
-	Tracks   []Music  `json:"tracks"`
+	CanAddTracks bool     `json:"can_add_tracks"`
+	Playlist     Playlist `json:"playlist"`
+	Tracks       []Music  `json:"tracks"`
 }

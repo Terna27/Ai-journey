@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.salemx.music",
+      "sha256_cert_fingerprints": [
+        "F1:14:7A:A4:6E:C2:F1:5F:0C:FC:36:80:D9:A0:C1:7F:5A:30:6A:5B:C5:E2:AE:8D:B1:F6:EF:12:EA:27:3D:98"
+      ]
+    }
+  }
+]
