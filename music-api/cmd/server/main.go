@@ -2200,6 +2200,17 @@ func main() {
 	// LISTENING HISTORY
 	// =========================
 
+	trivia := &handler.TriviaHandler{Repo: &repository.TriviaRepository{DB: playlistRepo.DB}}
+	mux.Handle("POST /api/v1/trivia", collaborationAuth(trivia.Create))
+	mux.Handle("POST /api/v1/trivia/join", collaborationAuth(trivia.Join))
+	mux.Handle("GET /api/v1/trivia/{id}", collaborationAuth(trivia.State))
+	mux.Handle("POST /api/v1/trivia/{id}/start", collaborationAuth(trivia.Start))
+	mux.Handle("POST /api/v1/trivia/{id}/answer", collaborationAuth(trivia.Answer))
+	artistAlerts := &handler.ArtistAlertsHandler{Repo: repository.NewArtistFollowRepository(playlistRepo.DB)}
+	mux.Handle("GET /api/v1/me/artist-alerts", collaborationAuth(artistAlerts.Get))
+	mux.Handle("POST /api/v1/me/artist-alerts/read", collaborationAuth(artistAlerts.Read))
+	mux.Handle("PUT /api/v1/me/artist-alerts/preferences", collaborationAuth(artistAlerts.Preferences))
+	mux.Handle("GET /api/v1/me/listening-recap", collaborationAuth((&handler.ListeningRecapHandler{Repo: playbackRepo}).Get))
 	mux.Handle(
 		"GET /api/v1/me/listening-history",
 		middleware.JWTAuth(

@@ -67,6 +67,10 @@ func TestListeningPartyDatabase(t *testing.T) {
 	must(e)
 	_, e = pool.Exec(ctx, string(durationMigration))
 	must(e)
+	burstMigration, e := os.ReadFile("../../migrations/0051_party_reaction_bursts.up.sql")
+	must(e)
+	_, e = pool.Exec(ctx, string(burstMigration))
+	must(e)
 	r := NewListeningPartyRepository(pool)
 	must(r.Create(ctx, 15, "timed-room", "Timed", "timed-code", []int32{1}, 30))
 	timed, e := r.Snapshot(ctx, "timed-room", 15)
@@ -108,6 +112,15 @@ func TestListeningPartyDatabase(t *testing.T) {
 	}
 	socialSnap := func() models.ListeningParty { v, e := r.Snapshot(ctx, "social-room", 10); must(e); return v }
 	socialRev := socialSnap().Revision
+	must(r.Event(ctx, "social-room", 11, "chat", "Still chatting"))
+	must(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "burst", Bursts: []PartyBurst{{Emoji: "fire", Count: 5}, {Emoji: "love", Count: 3}}}))
+	want(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "burst", Bursts: []PartyBurst{{Emoji: "fire", Count: 1}}}), ErrPartyRateLimit)
+	want(r.Social(ctx, "social-room", 12, PartySocialAction{Kind: "burst", Bursts: []PartyBurst{{Emoji: "fire", Count: 9}}}), ErrPartyConflict)
+	burstState := socialSnap()
+	if len(burstState.Events) != 3 || burstState.Events[1].Count != 5 || burstState.Events[2].Count != 3 {
+		t.Fatal("burst counts lost")
+	}
+
 	want(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "pin", Text: "bad", Revision: socialRev}), ErrPartyForbidden)
 	want(r.Social(ctx, "social-room", 10, PartySocialAction{Kind: "pin", Text: "bad", Revision: 0}), ErrPartyConflict)
 	want(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "request", TrackID: 3}), ErrPartyTrackUnavailable)

@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+import { crossfadeGains, crossfadeDuration, validCrossfadeSeconds } from '../utils/crossfade';
 import type { AudioPlayer } from 'expo-audio';
 import {
   createContext,
@@ -46,6 +48,8 @@ import {
 
 export type PartyPlaybackTarget = { id: string; queue: MusicTrack[]; index: number; positionSeconds: number; playing: boolean };
 type PlaybackContextValue = {
+ sleepMode:"off"|"minutes"|"end";sleepRemainingSeconds:number|null;setSleepTimer:(value:number|"end"|null)=>void;
+ crossfadeSeconds:number;crossfadeActive:boolean;setCrossfadeSeconds:(seconds:number)=>void;
   audioPlayer: AudioPlayer;
   partyMode: boolean;
   didJustFinish: boolean;
@@ -179,11 +183,26 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
    *
    * No source is loaded initially.
    */
-  const player = useAudioPlayer(null, {
-    updateInterval: 100,
-  });
-
-  const playerStatus = useAudioPlayerStatus(player);
+  const firstPlayer=useAudioPlayer(null,{updateInterval:100});
+  const secondPlayer=useAudioPlayer(null,{updateInterval:100});
+  const firstStatus=useAudioPlayerStatus(firstPlayer);const secondStatus=useAudioPlayerStatus(secondPlayer);
+  const [activePlayer,setActivePlayer]=useState(0);const activePlayerRef=useRef(activePlayer);activePlayerRef.current=activePlayer;
+  const player=activePlayer===0?firstPlayer:secondPlayer;const playerStatus=activePlayer===0?firstStatus:secondStatus;
+  const pairStatus=useRef([firstStatus,secondStatus]);pairStatus.current=[firstStatus,secondStatus];
+  const [crossfadeSeconds,setCrossfadeValue]=useState(0);const [crossfadeActive,setCrossfadeActive]=useState(false);
+  const crossfadeTouched=useRef(false);const fadeTimer=useRef<ReturnType<typeof setInterval>|null>(null);
+  const fadeRunning=useRef(false);const preparedFade=useRef<{key:string;index:number;slot:number;at:number}|null>(null);const failedFade=useRef('');const fadeBlockedUntil=useRef(0);
+  const cancelFade=useRef<()=>void>(()=>{});
+  cancelFade.current=()=>{const wasFading=fadeRunning.current;if(fadeTimer.current)clearInterval(fadeTimer.current);fadeTimer.current=null;fadeRunning.current=false;preparedFade.current=null;if(wasFading&&pairStatus.current[activePlayerRef.current]?.didJustFinish)previousDidJustFinishRef.current=false;fadeBlockedUntil.current=performance.now()+500;
+   const outgoing=activePlayerRef.current===0?firstPlayer:secondPlayer;const incoming=activePlayerRef.current===0?secondPlayer:firstPlayer;
+   try{incoming.pause();incoming.volume=0;outgoing.volume=1}catch{}setCrossfadeActive(false);
+  };
+  const setCrossfadeSeconds=useCallback((seconds:number)=>{crossfadeTouched.current=true;failedFade.current='';cancelFade.current();const value=validCrossfadeSeconds(seconds);setCrossfadeValue(value);void AsyncStorage.setItem('@salemx:crossfade-seconds',String(value)).catch(()=>{})},[]);
+  useEffect(()=>{let active=true;void AsyncStorage.getItem('@salemx:crossfade-seconds').then(value=>{if(active&&!crossfadeTouched.current)setCrossfadeValue(validCrossfadeSeconds(Number(value)))}).catch(()=>{});return()=>{active=false}},[]);
+  useEffect(()=>{const listener=AppState.addEventListener('change',state=>{if(state!=='active')cancelFade.current()});return()=>{listener.remove();if(fadeTimer.current)clearInterval(fadeTimer.current);try{firstPlayer.pause();secondPlayer.pause()}catch{}}},[firstPlayer,secondPlayer]);
+  const [sleepMode,setSleepMode]=useState<'off'|'minutes'|'end'>('off');const [sleepRemainingSeconds,setSleepRemainingSeconds]=useState<number|null>(null);
+  const sleepRef=useRef<{mode:'off'|'minutes'|'end';deadline:number;key:string}>({mode:'off',deadline:0,key:''});const sleepStop=useRef<()=>void>(()=>{});
+  const cancelSleep=useCallback(()=>{sleepRef.current={mode:'off',deadline:0,key:''};setSleepMode('off');setSleepRemainingSeconds(null)},[]);
   const [partyMode, setPartyMode] = useState(false);
   const partyModeRef = useRef(false);
   const partyTrackRef = useRef('');
@@ -247,6 +266,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const autoplayRef = useRef(false);
   const preferenceTouched = useRef(false);
   const invalidateRadio = useCallback(() => {
+ failedFade.current='';cancelFade.current();
     radioGeneration.current += 1;
     radioController.current?.abort();
     radioController.current = null;
@@ -648,6 +668,14 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     player.pause();
   }, [player, invalidateRadio]);
 
+  sleepStop.current=()=>{cancelSleep();invalidateRadio();player.pause()};
+  const setSleepTimer=useCallback((value:number|'end'|null)=>{
+   cancelSleep();if(value===null||partyModeRef.current||(!currentTrack&&!currentEpisode))return;
+   if(value==='end'){cancelFade.current();sleepRef.current={mode:'end',deadline:0,key:playableKind==='podcast'?`podcast:${currentEpisode?.id}`:`music:${currentTrack?.id}`};setSleepMode('end');return}
+   if(!Number.isFinite(value)||value<1||value>180)return;const seconds=Math.round(value*60);sleepRef.current={mode:'minutes',deadline:performance.now()+seconds*1000,key:''};setSleepMode('minutes');setSleepRemainingSeconds(seconds);
+  },[cancelSleep,currentTrack,currentEpisode,playableKind]);
+  useEffect(()=>{if(sleepMode!=='minutes')return;const check=()=>{const timer=sleepRef.current;if(timer.mode!=='minutes')return;const remaining=Math.max(0,Math.ceil((timer.deadline-performance.now())/1000));setSleepRemainingSeconds(remaining);if(remaining===0)sleepStop.current()};const timer=setInterval(check,1000);const listener=AppState.addEventListener('change',state=>{if(state==='active')check()});check();return()=>{clearInterval(timer);listener.remove()}},[sleepMode]);
+  useEffect(()=>{if(sleepRef.current.mode!=='end')return;const key=playableKind==='podcast'?`podcast:${currentEpisode?.id}`:`music:${currentTrack?.id}`;if(key!==sleepRef.current.key)cancelSleep()},[playableKind,currentTrack?.id,currentEpisode?.id,cancelSleep]);
   const togglePlayPause = useCallback(() => {
     invalidateRadio();
     if (!currentTrack && !currentEpisode) {
@@ -792,6 +820,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   ]);
 
   const clear = useCallback(() => {
+ cancelSleep();
     invalidateRadio();
     radioHistory.current = [];
     setShuffleEnabled(false);
@@ -823,7 +852,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     setCurrentIndex(-1);
     setSource(null);
     setLocalPlaybackError(null);
-  }, [finishTrackedSession, player, invalidateRadio]);
+  }, [finishTrackedSession, player, invalidateRadio,cancelSleep]);
 
   /*
    * Mirror native status and accumulate genuine wall-clock
@@ -920,7 +949,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
     previousDidJustFinishRef.current = didJustFinish;
 
-    if (partyModeRef.current || !justFinished || (!currentTrack && !currentEpisode)) {
+    if(justFinished&&sleepRef.current.mode==='end'&&!partyModeRef.current){sleepStop.current();return}
+    if (fadeRunning.current || partyModeRef.current || !justFinished || (!currentTrack && !currentEpisode)) {
       return;
     }
 
@@ -949,6 +979,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     playPodcastQueueIndex,
     playableKind,
     playerStatus.didJustFinish,
+    crossfadeActive,
     queue.length,
     podcastQueue.length,
     queueOrder,
@@ -957,7 +988,44 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     requestRadio,
   ]);
 
+  useEffect(()=>{
+   if(fadeRunning.current)return;
+   if(sleepRef.current.mode==='end'||crossfadeSeconds===0||partyModeRef.current||playableKind!=='music'||repeatMode==='one'||!currentTrack||!playerStatus.playing||playerStatus.isBuffering||AppState.currentState!=='active'){
+    if(preparedFade.current)cancelFade.current();return;
+   }
+   const target=adjacentQueueIndex(queueOrder,currentIndex,1,repeatMode);const track=queue[target];
+   const remaining=playerStatus.duration-playerStatus.currentTime;
+   if(target<0||target===currentIndex||!track?.audio_url.trim()||playerStatus.duration<=0)return;
+   const key=`${currentTrack.id}:${currentIndex}:${target}:${track.id}:${track.audio_url}`;
+   if(failedFade.current===key||performance.now()<fadeBlockedUntil.current)return;
+   if(preparedFade.current?.key!==key){if(preparedFade.current)cancelFade.current();if(remaining>crossfadeSeconds+6)return;
+    const slot=activePlayer===0?1:0;const incoming=slot===0?firstPlayer:secondPlayer;
+    try{incoming.pause();incoming.volume=0;incoming.replace({uri:track.audio_url.trim()});preparedFade.current={key,index:target,slot,at:performance.now()}}catch{failedFade.current=key;cancelFade.current()}return;
+   }
+   const prepared=preparedFade.current;const incoming=prepared.slot===0?firstPlayer:secondPlayer;const status=pairStatus.current[prepared.slot];
+   if(status.error){failedFade.current=key;cancelFade.current();return}
+   if(remaining>crossfadeSeconds||remaining<0.25||!status.isLoaded||status.isBuffering||performance.now()-prepared.at<250)return;
+   const duration=crossfadeDuration(crossfadeSeconds,remaining,status.duration);if(duration<0.25)return;
+   const outgoing=player;const outgoingSlot=activePlayer;const started=performance.now();
+   fadeRunning.current=true;setCrossfadeActive(true);
+   try{incoming.volume=0;incoming.play()}catch{failedFade.current=key;cancelFade.current();return}
+   fadeTimer.current=setInterval(()=>{
+    const inStatus=pairStatus.current[prepared.slot],outStatus=pairStatus.current[outgoingSlot];
+    if(AppState.currentState!=='active'||partyModeRef.current||inStatus.error||inStatus.isBuffering||(!outStatus.playing&&!outStatus.didJustFinish)||(performance.now()-started>750&&!inStatus.playing)){
+     failedFade.current=key;cancelFade.current();return;
+    }
+    const progress=Math.min(1,(performance.now()-started)/(duration*1000));const gains=crossfadeGains(progress);
+    try{outgoing.volume=gains.outgoing;incoming.volume=gains.incoming}catch{failedFade.current=key;cancelFade.current();return}
+    if(progress>=1){if(fadeTimer.current)clearInterval(fadeTimer.current);fadeTimer.current=null;
+     outgoing.pause();outgoing.volume=1;incoming.volume=1;activePlayerRef.current=prepared.slot;setActivePlayer(prepared.slot);
+     preparedFade.current=null;fadeRunning.current=false;setCrossfadeActive(false);previousDidJustFinishRef.current=false;
+     radioHistory.current=rememberRadioTracks(radioHistory.current,[track.id]);setCurrentTrack(track);setCurrentIndex(target);beginTrackedSession('music',track.id);
+    }
+   },50);
+  },[sleepMode,crossfadeSeconds,partyMode,playableKind,repeatMode,currentTrack,currentIndex,queue,queueOrder,playerStatus,firstStatus,secondStatus,activePlayer,player,firstPlayer,secondPlayer,beginTrackedSession]);
+
   const enterParty = useCallback(() => {
+ cancelSleep();
     invalidateRadio();
     partyModeRef.current = true;
     partyTrackRef.current = '';
@@ -966,7 +1034,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     setShuffleEnabled(false);
     setRepeatMode('off');
     player.pause();
-  }, [invalidateRadio, player]);
+  }, [invalidateRadio, player,cancelSleep]);
   const suspendParty = useCallback(() => {
     partySyncGeneration.current += 1;
     player.pause();
@@ -1241,7 +1309,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     return () => {
       cancelled = true;
     };
-  }, [authStatus, beginTrackedSession, player, user?.id]);
+  }, [authStatus, beginTrackedSession, user?.id]);
 
   useEffect(() => {
     const previousStatus = previousAuthStatusRef.current;
@@ -1266,6 +1334,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<PlaybackContextValue>(
     () => ({
+      sleepMode,sleepRemainingSeconds,setSleepTimer,
+      crossfadeSeconds,crossfadeActive,setCrossfadeSeconds,
       audioPlayer: player,
       partyMode, didJustFinish: playerStatus.didJustFinish, enterParty, exitParty, suspendParty, syncParty,
       autoplayEnabled, radioBusy, radioError,
@@ -1311,6 +1381,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       clear: partyMode ? () => {} : clear,
     }),
     [
+      sleepMode,sleepRemainingSeconds,setSleepTimer,
+      crossfadeSeconds,crossfadeActive,setCrossfadeSeconds,player,
       partyMode, playerStatus.didJustFinish, enterParty, exitParty, suspendParty, syncParty,
       autoplayEnabled, radioBusy, radioError, toggleAutoplay, startRadio, retryRadio,
       currentTrack,

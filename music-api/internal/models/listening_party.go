@@ -8,6 +8,7 @@ type PartyMember struct {
 	IsHost bool   `json:"is_host"`
 }
 type PartyEvent struct {
+	Count     int       `json:"count"`
 	ID        int64     `json:"id"`
 	UserID    int       `json:"user_id"`
 	Name      string    `json:"name"`

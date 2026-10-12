@@ -1,3 +1,8 @@
+import { MusicTriviaScreen } from "../screens/library/MusicTriviaScreen";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ArtistAlertsProvider } from "../context/ArtistAlertsContext";
+import { ArtistAlertsScreen, ArtistAlertBell } from "../screens/library/ArtistAlertsScreen";
+import { ListeningRecapScreen } from "../screens/library/ListeningRecapScreen";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -48,6 +53,7 @@ const Tab = createBottomTabNavigator<RootTabParamList>();
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 function MainTabs() {
+ const alertInsets=useSafeAreaInsets();
   const { status } = useAuth();
   const [menuVisible, setMenuVisible] = useState(false);
 
@@ -172,6 +178,7 @@ function MainTabs() {
         />
       </Tab.Navigator>
 
+<View style={{position:"absolute",top:alertInsets.top+8,right:16,backgroundColor:colors.surface,borderRadius:24}}><ArtistAlertBell/></View>
       <MenuSheet visible={menuVisible} onClose={() => setMenuVisible(false)} />
 
       <View pointerEvents="box-none" style={styles.miniPlayerLayer}>
@@ -187,8 +194,8 @@ function MainTabs() {
 
 export function RootNavigator() {
   return (
-    <Stack.Navigator
-      screenOptions={{
+    <ArtistAlertsProvider><Stack.Navigator
+      screenOptions={{headerRight:()=> <ArtistAlertBell/>,
         headerStyle: {
           backgroundColor: colors.background,
         },
@@ -266,6 +273,9 @@ export function RootNavigator() {
         options={{ title: "Liked Songs" }}
       />
 
+      <Stack.Screen name="MusicTrivia" component={MusicTriviaScreen} options={{title:"Music trivia"}} />
+      <Stack.Screen name="ArtistAlerts" component={ArtistAlertsScreen} options={{title:"Artist alerts"}} />
+      <Stack.Screen name="ListeningRecap" component={ListeningRecapScreen} options={{title:"Listening recap"}} />
       <Stack.Screen name="ListeningParties" component={ListeningPartiesScreen} options={{title:"Listening parties"}} />
       <Stack.Screen name="ListeningParty" component={ListeningPartyScreen} options={{title:"Listening party"}} />
       <Stack.Screen
@@ -389,7 +399,7 @@ export function RootNavigator() {
           title: route.params.name,
         })}
       />
-    </Stack.Navigator>
+    </Stack.Navigator></ArtistAlertsProvider>
   );
 }
 

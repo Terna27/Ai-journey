@@ -7,6 +7,9 @@ import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
 
 const sections = [
+ {symbol:"?",title:"Music trivia",subtitle:"Guess songs and challenge friends",route:"MusicTrivia" as const},
+ {symbol:"🔔",title:"Artist alerts",subtitle:"New releases and live broadcasts",route:"ArtistAlerts" as const},
+ {symbol:"◷",title:"Listening recap",subtitle:"Your month in music",route:"ListeningRecap" as const},
   { symbol: "♫", title: "Listening parties", subtitle: "Listen together with friends", route: "ListeningParties" as const },
   {
     symbol: "♥",

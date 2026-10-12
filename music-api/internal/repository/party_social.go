@@ -23,13 +23,18 @@ type PartySocial struct {
 	VoteRevision int64            `json:"vote_revision"`
 	Banned       []int            `json:"-"`
 }
+type PartyBurst struct {
+	Emoji string `json:"emoji"`
+	Count int    `json:"count"`
+}
 type PartySocialAction struct {
-	Kind      string `json:"kind"`
-	TrackID   int32  `json:"track_id"`
-	UserID    int    `json:"user_id"`
-	RequestID string `json:"request_id"`
-	Text      string `json:"text"`
-	Revision  int64  `json:"revision"`
+	Bursts    []PartyBurst `json:"bursts"`
+	Kind      string       `json:"kind"`
+	TrackID   int32        `json:"track_id"`
+	UserID    int          `json:"user_id"`
+	RequestID string       `json:"request_id"`
+	Text      string       `json:"text"`
+	Revision  int64        `json:"revision"`
 }
 
 func (r *ListeningPartyRepository) Social(ctx context.Context, id string, user int, a PartySocialAction) error {
@@ -74,6 +79,41 @@ func (r *ListeningPartyRepository) Social(ctx context.Context, id string, user i
 		return ErrPartyConflict
 	}
 	switch a.Kind {
+	case "burst":
+		if len(a.Bursts) < 1 || len(a.Bursts) > 3 {
+			return ErrPartyConflict
+		}
+		total := 0
+		seen := map[string]bool{}
+		for _, b := range a.Bursts {
+			if b.Emoji != "love" && b.Emoji != "fire" && b.Emoji != "clap" {
+				return ErrPartyConflict
+			}
+			if b.Count < 1 || b.Count > 8 || seen[b.Emoji] {
+				return ErrPartyConflict
+			}
+			seen[b.Emoji] = true
+			total += b.Count
+		}
+		if total > 8 {
+			return ErrPartyConflict
+		}
+		tag, e := tx.Exec(ctx, `UPDATE listening_party_members SET last_reaction_at=clock_timestamp() WHERE party_id=$1 AND user_id=$2 AND last_reaction_at<clock_timestamp()-INTERVAL '1 second'`, id, user)
+		if e != nil {
+			return e
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrPartyRateLimit
+		}
+		for _, b := range a.Bursts {
+			if _, e = tx.Exec(ctx, `INSERT INTO listening_party_events(party_id,user_id,kind,body,burst_count) VALUES($1,$2,'reaction',$3,$4)`, id, user, b.Emoji, b.Count); e != nil {
+				return e
+			}
+		}
+		if _, e = tx.Exec(ctx, `DELETE FROM listening_party_events WHERE party_id=$1 AND id NOT IN(SELECT id FROM (SELECT id FROM listening_party_events WHERE party_id=$1 AND kind='chat' ORDER BY id DESC LIMIT 200)c UNION ALL SELECT id FROM (SELECT id FROM listening_party_events WHERE party_id=$1 AND kind='reaction' ORDER BY id DESC LIMIT 64)r)`, id); e != nil {
+			return e
+		}
+
 	case "request":
 		for _, track := range p.ids {
 			if track == a.TrackID {

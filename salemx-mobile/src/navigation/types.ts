@@ -60,6 +60,9 @@ export type RootStackParamList = {
   PlaylistDetails: {
     playlistID: number;
   };
+  MusicTrivia: undefined;
+  ArtistAlerts: undefined;
+  ListeningRecap: undefined;
   RecentlyPlayed: undefined;
   PodcastDetails: {
     slug: string;

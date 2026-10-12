@@ -24,6 +24,8 @@ func (h *PartySocialHandler) Action(w http.ResponseWriter, r *http.Request) {
 	_, decodeErr := hex.DecodeString(id)
 	valid := len(id) == 32 && decodeErr == nil && utf8.ValidString(body.Text) && utf8.RuneCountInString(body.Text) <= 500
 	switch body.Kind {
+	case "burst":
+		valid = valid && len(body.Bursts) > 0 && len(body.Bursts) <= 3
 	case "request":
 		valid = valid && body.TrackID > 0
 	case "approve", "reject":

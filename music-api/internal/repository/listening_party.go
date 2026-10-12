@@ -257,13 +257,13 @@ func (r *ListeningPartyRepository) Snapshot(ctx context.Context, id string, user
 	if err = rows.Err(); err != nil {
 		return result, err
 	}
-	rows, err = tx.Query(ctx, `SELECT e.id,e.user_id,u.name,e.kind,e.body,e.created_at FROM (SELECT * FROM listening_party_events WHERE party_id=$1 ORDER BY id DESC LIMIT 50)e JOIN users u ON u.id=e.user_id ORDER BY e.id`, id)
+	rows, err = tx.Query(ctx, `SELECT e.id,e.user_id,u.name,e.kind,e.body,e.created_at,e.burst_count FROM ((SELECT * FROM listening_party_events WHERE party_id=$1 AND kind='chat' ORDER BY id DESC LIMIT 50) UNION ALL (SELECT * FROM listening_party_events WHERE party_id=$1 AND kind='reaction' ORDER BY id DESC LIMIT 24))e JOIN users u ON u.id=e.user_id ORDER BY e.id`, id)
 	if err != nil {
 		return result, err
 	}
 	for rows.Next() {
 		var e models.PartyEvent
-		if err = rows.Scan(&e.ID, &e.UserID, &e.Name, &e.Kind, &e.Body, &e.CreatedAt); err != nil {
+		if err = rows.Scan(&e.ID, &e.UserID, &e.Name, &e.Kind, &e.Body, &e.CreatedAt, &e.Count); err != nil {
 			rows.Close()
 			return result, err
 		}
@@ -398,7 +398,7 @@ func (r *ListeningPartyRepository) Event(ctx context.Context, id string, user in
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM listening_party_events WHERE party_id=$1 AND id NOT IN(SELECT id FROM listening_party_events WHERE party_id=$1 ORDER BY id DESC LIMIT 200)`, id)
+	_, err = tx.Exec(ctx, `DELETE FROM listening_party_events WHERE party_id=$1 AND id NOT IN(SELECT id FROM (SELECT id FROM listening_party_events WHERE party_id=$1 AND kind='chat' ORDER BY id DESC LIMIT 200)c UNION ALL SELECT id FROM (SELECT id FROM listening_party_events WHERE party_id=$1 AND kind='reaction' ORDER BY id DESC LIMIT 64)r)`, id)
 	if err != nil {
 		return err
 	}
