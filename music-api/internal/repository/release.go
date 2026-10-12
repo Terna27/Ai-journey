@@ -874,10 +874,6 @@ func (r *ReleaseRepository) Delete(
 		return err
 	}
 
-	if isPublished {
-		return ErrReleasePublishedLocked
-	}
-
 	_, err = tx.Exec(
 		ctx,
 		`

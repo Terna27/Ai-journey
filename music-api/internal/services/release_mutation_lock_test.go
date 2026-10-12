@@ -163,34 +163,32 @@ func TestReleaseServicePublishedReleaseBlocksUpdate(t *testing.T) {
 	}
 }
 
-func TestReleaseServicePublishedReleaseBlocksDelete(t *testing.T) {
+func TestReleaseServicePublishedReleaseAllowsDelete(t *testing.T) {
 	repo := &releaseMutationTestRepository{
 		release: publishedReleaseFixture(),
 	}
-
 	service := NewReleaseService(repo)
 
-	err := service.DeleteRelease(
-		context.Background(),
-		9,
-		4,
-	)
-
-	if !errors.Is(
-		err,
-		ErrPublishedReleaseLocked,
-	) {
-		t.Fatalf(
-			"DeleteRelease() error = %v, want %v",
-			err,
-			ErrPublishedReleaseLocked,
-		)
+	if err := service.DeleteRelease(context.Background(), 9, 4); err != nil {
+		t.Fatalf("DeleteRelease() error = %v", err)
 	}
+	if !repo.deleteCalled {
+		t.Fatal("repository Delete must be called for an owned published release")
+	}
+}
 
+func TestReleaseServicePublishedReleaseRejectsOtherArtistDelete(t *testing.T) {
+	repo := &releaseMutationTestRepository{
+		release: publishedReleaseFixture(),
+	}
+	service := NewReleaseService(repo)
+
+	err := service.DeleteRelease(context.Background(), 9, 99)
+	if !errors.Is(err, ErrReleaseNotFound) {
+		t.Fatalf("DeleteRelease() error = %v, want %v", err, ErrReleaseNotFound)
+	}
 	if repo.deleteCalled {
-		t.Fatal(
-			"repository Delete must not be called for a published release",
-		)
+		t.Fatal("repository Delete must not be called for another artist's release")
 	}
 }
 

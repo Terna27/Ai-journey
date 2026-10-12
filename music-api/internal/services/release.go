@@ -494,12 +494,16 @@ func (s *ReleaseService) DeleteRelease(
 		return ErrReleaseNotFound
 	}
 
-	if _, err := s.getMutableArtistRelease(
-		ctx,
-		id,
-		artistID,
-	); err != nil {
-		return err
+	release, lookupErr := s.repo.GetByID(ctx, id)
+	if lookupErr != nil {
+		if errors.Is(lookupErr, pgx.ErrNoRows) {
+			return ErrReleaseNotFound
+		}
+		return lookupErr
+	}
+
+	if release.ArtistID != artistID {
+		return ErrReleaseNotFound
 	}
 
 	err := s.repo.Delete(

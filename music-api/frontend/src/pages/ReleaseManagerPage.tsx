@@ -312,7 +312,7 @@ function ReleaseManagerPage() {
   }
 
   async function handleDelete() {
-    if (!token || !details || deleting) {
+    if (!token || !details || deleting || saving || workingTrackID !== null) {
       return;
     }
 
@@ -398,6 +398,16 @@ function ReleaseManagerPage() {
         </div>
 
         <div className="release-manager-header-actions">
+
+          <button
+            type="button"
+            className="release-delete-button"
+            disabled={deleting || saving || workingTrackID !== null}
+            onClick={() => void handleDelete()}
+          >
+            {deleting ? "Deleting..." : "Delete Release"}
+          </button>
+
           {release.is_published && (
             <Link
               to={`/releases/${release.id}`}
