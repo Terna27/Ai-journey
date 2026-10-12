@@ -14936,3 +14936,38 @@ body {
   color: var(--text);
   border-color: var(--border);
 }
+
+/* ADMIN PROMOTION FORM THEME FIX */
+.main-content[data-admin-theme] .admin-promotion-panel :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+  select,
+  textarea
+) {
+  background: var(--surface-soft);
+  color: var(--text);
+  border-color: var(--border);
+  color-scheme: inherit;
+}
+
+.main-content[data-admin-theme] .admin-promotion-panel :is(
+  input, textarea
+)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.main-content[data-admin-theme] .admin-promotion-panel :is(
+  input, select, textarea
+):focus-visible {
+  outline: 2px solid var(--color-primary-orange, #ff5e3a);
+  outline-offset: 2px;
+}
+
+.main-content[data-admin-theme] .admin-promotion-panel input[type="file"]::file-selector-button {
+  background: var(--surface-hover);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
