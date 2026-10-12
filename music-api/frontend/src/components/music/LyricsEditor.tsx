@@ -26,6 +26,7 @@ import type {
 
 import type { Music } from '../../types/music'
 
+import QuickLyricsImport from './QuickLyricsImport'
 import './LyricsEditorWorkstation.css'
 
 type LyricsEditorProps = {
@@ -2326,6 +2327,19 @@ function LyricsEditor({
         aria-modal="true"
         aria-labelledby="lyrics-editor-title"
       >
+        <QuickLyricsImport
+          musicID={track.id}
+          audioURL={track.audio_url ?? ''}
+          token={token}
+          disabled={isBusy}
+          onBusyChange={setSaving}
+          onSaved={saved => {
+            applySavedLyrics(saved)
+            setHasExistingLyrics(true)
+            setError('')
+            setSuccess('Lyrics imported and saved automatically.')
+          }}
+        />
         <header className="lyrics-editor-header">
           <div>
             <p className="eyebrow">

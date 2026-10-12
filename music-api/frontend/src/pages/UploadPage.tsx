@@ -4,6 +4,10 @@ import { useEffect,
   type ChangeEvent,
   type FormEvent,
 } from 'react'
+// SALEM_AUTO_LYRICS_V1
+import { useRef } from 'react'
+import { saveTrackLyrics } from '../lib/api'
+import { getAudioDurationMS, readLyricsFile } from '../lib/lyricsImport'
 import MoodPicker from "../components/music/MoodPicker"
 
 
@@ -89,6 +93,8 @@ function createClientID() {
 }
 
 function UploadPage() {
+  const [lyricsFile, setLyricsFile] = useState<File | null>(null)
+  const uploadedTrackID = useRef<number | null>(null)
   const navigate = useNavigate()
   const { artist, token } = useAuth()
 
@@ -448,6 +454,24 @@ function UploadPage() {
     )
   }
 
+  async function uploadWithLyrics(payload: Parameters<typeof uploadMusic>[0], authToken: string) {
+    // Validate before uploading media. Retry the same track if lyrics saving fails.
+    const lyrics = lyricsFile
+      ? await readLyricsFile(lyricsFile, await getAudioDurationMS(payload.audio))
+      : null
+    if (uploadedTrackID.current === null) {
+      const created = await uploadMusic(payload, authToken)
+      uploadedTrackID.current = created.id
+    }
+    if (lyrics) {
+      try {
+        await saveTrackLyrics(uploadedTrackID.current, lyrics, authToken)
+      } catch (err) {
+        throw new Error(`Song uploaded (ID ${uploadedTrackID.current}), but lyrics were not saved. Keep this page open and press Publish song again to retry saving lyrics without uploading the song again. ${err instanceof Error ? err.message : ''}`)
+      }
+    }
+  }
+
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>,
   ) {
@@ -490,7 +514,7 @@ function UploadPage() {
     setIsSubmitting(true)
 
     try {
-      await uploadMusic(
+      await uploadWithLyrics(
         {
           artistName: artist.name,
           songTitle: songTitle.trim(),
@@ -932,6 +956,18 @@ function UploadPage() {
                 {error}
               </div>
             )}
+
+            <div className="upload-form-section">
+              <h3>Synchronized lyrics (optional)</h3>
+              <p>Upload the JSON made from the LRC for this audio. It will be checked and saved automatically.</p>
+              <label>
+                Lyrics JSON
+                <input type="file" accept=".json,application/json"
+                  disabled={isSubmitting}
+                  onChange={event => setLyricsFile(event.target.files?.[0] ?? null)} />
+              </label>
+              {lyricsFile && <p>{lyricsFile.name}</p>}
+            </div>
 
             <div className="upload-submit-row">
               <p>
