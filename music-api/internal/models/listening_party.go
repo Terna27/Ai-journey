@@ -16,6 +16,7 @@ type PartyEvent struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 type ListeningParty struct {
+	Social        any           `json:"social"`
 	ID            string        `json:"id"`
 	Title         string        `json:"title"`
 	HostUserID    int           `json:"host_user_id"`
@@ -25,7 +26,7 @@ type ListeningParty struct {
 	IsPlaying     bool          `json:"is_playing"`
 	Revision      int64         `json:"revision"`
 	ServerTime    time.Time     `json:"server_time"`
-	ExpiresAt     time.Time     `json:"expires_at"`
+	ExpiresAt     *time.Time    `json:"expires_at"`
 	HostConnected bool          `json:"host_connected"`
 	Members       []PartyMember `json:"members"`
 	Events        []PartyEvent  `json:"events"`

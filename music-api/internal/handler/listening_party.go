@@ -11,7 +11,7 @@ import (
 )
 
 type ListeningPartyService interface {
-	Create(context.Context, int, string, []int) (string, string, error)
+	Create(context.Context, int, string, []int, ...int) (string, string, error)
 	Join(context.Context, int, string) (string, error)
 	Snapshot(context.Context, string, int) (models.ListeningParty, error)
 	Control(context.Context, string, int, models.PartyControl) error
@@ -61,13 +61,38 @@ func (h *ListeningPartyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Title string `json:"title"`
-		Queue []int  `json:"queue_ids"`
+		Title    string `json:"title"`
+		Mode     string `json:"mode"`
+		Duration *int   `json:"duration_minutes"`
+		Queue    []int  `json:"queue_ids"`
 	}
 	if !collaborationBody(w, r, &body) {
 		return
 	}
-	id, code, err := h.Service.Create(r.Context(), user, body.Title, body.Queue)
+	minutes := 360
+	switch body.Mode {
+	case "":
+		if body.Duration != nil {
+			WriteError(w, 400, "INVALID_PARTY_DURATION", "choose a party mode")
+			return
+		}
+	case "host":
+		if body.Duration != nil {
+			WriteError(w, 400, "INVALID_PARTY_DURATION", "host-ended parties have no timer")
+			return
+		}
+		minutes = -1
+	case "timed":
+		if body.Duration == nil || *body.Duration < 1 || *body.Duration > 1440 {
+			WriteError(w, 400, "INVALID_PARTY_DURATION", "choose 1 to 1440 minutes")
+			return
+		}
+		minutes = *body.Duration
+	default:
+		WriteError(w, 400, "INVALID_PARTY_DURATION", "choose timed or host")
+		return
+	}
+	id, code, err := h.Service.Create(r.Context(), user, body.Title, body.Queue, minutes)
 	if err != nil {
 		partyFailure(w, err)
 		return

@@ -14,7 +14,7 @@ type partyHandlerFake struct {
 	calls int
 }
 
-func (f *partyHandlerFake) Create(context.Context, int, string, []int) (string, string, error) {
+func (f *partyHandlerFake) Create(context.Context, int, string, []int, ...int) (string, string, error) {
 	f.calls++
 	return "room", "secret", nil
 }
@@ -52,6 +52,28 @@ func TestPartyHTTPErrorMapping(t *testing.T) {
 		partyFailure(w, tc.err)
 		if w.Code != tc.status {
 			t.Fatal(w.Code, tc.status)
+		}
+	}
+}
+
+func TestPartyDurationValidation(t *testing.T) {
+	for _, test := range []struct {
+		mode     string
+		duration string
+		want     int
+	}{{"host", "", 201}, {"timed", ",\"duration_minutes\":30", 201}, {"timed", "", 400}, {"timed", ",\"duration_minutes\":0", 400}, {"timed", ",\"duration_minutes\":1441", 400}, {"host", ",\"duration_minutes\":30", 400}, {"invalid", "", 400}} {
+		f := &partyHandlerFake{}
+		h := NewListeningPartyHandler(f)
+		body := `{"title":"Friends","queue_ids":[1],"mode":"` + test.mode + `"` + test.duration + `}`
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		r = r.WithContext(middleware.WithUserID(r.Context(), 1))
+		w := httptest.NewRecorder()
+		h.Create(w, r)
+		if w.Code != test.want {
+			t.Fatalf("%s: %d", body, w.Code)
+		}
+		if test.want == 400 && f.calls != 0 {
+			t.Fatal("invalid timer reached service")
 		}
 	}
 }

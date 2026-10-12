@@ -16,7 +16,7 @@ type partyServiceFake struct {
 	ids   []int32
 }
 
-func (f *partyServiceFake) Create(_ context.Context, _ int, _ string, _ string, hash string, ids []int32) error {
+func (f *partyServiceFake) Create(_ context.Context, _ int, _ string, _ string, hash string, ids []int32, duration ...int) error {
 	f.calls++
 	f.hash = hash
 	f.ids = ids

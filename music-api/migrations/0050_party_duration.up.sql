@@ -1,0 +1,3 @@
+BEGIN;
+ALTER TABLE listening_parties ALTER COLUMN expires_at DROP NOT NULL;
+COMMIT;

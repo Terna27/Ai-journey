@@ -2030,6 +2030,7 @@ func main() {
 		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
 	}
 	partyHandler := handler.NewListeningPartyHandler(services.NewListeningPartyService(repository.NewListeningPartyRepository(playlistRepo.DB)))
+	mux.Handle("POST /api/v1/listening-parties/{id}/social", collaborationAuth((&handler.PartySocialHandler{Repo: repository.NewListeningPartyRepository(playlistRepo.DB)}).Action))
 	mux.Handle("POST /api/v1/listening-parties", collaborationAuth(partyHandler.Create))
 	mux.Handle("POST /api/v1/listening-parties/join", collaborationAuth(partyHandler.Join))
 	mux.Handle("GET /api/v1/listening-parties/{id}", collaborationAuth(partyHandler.Snapshot))

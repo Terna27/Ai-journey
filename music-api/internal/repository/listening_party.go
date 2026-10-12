@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"music-api/internal/models"
@@ -27,20 +29,21 @@ func NewListeningPartyRepository(db *pgxpool.Pool) *ListeningPartyRepository {
 }
 
 type partyRow struct {
-	id, title                   string
-	host                        int
-	ids                         []int32
-	index                       int
-	position, revision          int64
-	playing                     bool
-	sampled, seen, expires, now time.Time
+	id, title          string
+	host               int
+	ids                []int32
+	index              int
+	position, revision int64
+	playing            bool
+	sampled, seen, now time.Time
+	expires            *time.Time
 }
 
 func (r *ListeningPartyRepository) begin(ctx context.Context) (pgx.Tx, error) { return r.DB.Begin(ctx) }
 func partyLock(ctx context.Context, tx pgx.Tx, id string) (partyRow, error) {
 	var p partyRow
 	p.id = id
-	err := tx.QueryRow(ctx, `SELECT title,host_user_id,queue_ids,current_index,position_ms,is_playing,revision,sampled_at,host_seen_at,expires_at,clock_timestamp() FROM listening_parties WHERE id=$1 AND ended_at IS NULL AND expires_at>NOW() FOR UPDATE`, id).Scan(&p.title, &p.host, &p.ids, &p.index, &p.position, &p.playing, &p.revision, &p.sampled, &p.seen, &p.expires, &p.now)
+	err := tx.QueryRow(ctx, `SELECT title,host_user_id,queue_ids,current_index,position_ms,is_playing,revision,sampled_at,host_seen_at,expires_at,clock_timestamp() FROM listening_parties WHERE id=$1 AND ended_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()) FOR UPDATE`, id).Scan(&p.title, &p.host, &p.ids, &p.index, &p.position, &p.playing, &p.revision, &p.sampled, &p.seen, &p.expires, &p.now)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrPartyNotFound
 	}
@@ -94,7 +97,14 @@ func partyTracks(ctx context.Context, tx pgx.Tx, ids []int32) ([]models.Music, e
 	}
 	return tracks, nil
 }
-func (r *ListeningPartyRepository) Create(ctx context.Context, host int, id, title, hash string, ids []int32) error {
+func (r *ListeningPartyRepository) Create(ctx context.Context, host int, id, title, hash string, ids []int32, duration ...int) error {
+	minutes := 360
+	if len(duration) > 0 {
+		minutes = duration[0]
+	}
+	if minutes != -1 && (minutes < 1 || minutes > 1440) {
+		return ErrPartyConflict
+	}
 	tx, err := r.begin(ctx)
 	if err != nil {
 		return err
@@ -108,7 +118,7 @@ func (r *ListeningPartyRepository) Create(ctx context.Context, host int, id, tit
 	if _, err = partyTracks(ctx, tx, ids); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE listening_parties SET ended_at=NOW(),is_playing=FALSE WHERE host_user_id=$1 AND ended_at IS NULL AND (expires_at<=NOW() OR host_seen_at<NOW()-INTERVAL '2 minutes')`, host)
+	_, err = tx.Exec(ctx, `UPDATE listening_parties SET ended_at=NOW(),is_playing=FALSE WHERE host_user_id=$1 AND ended_at IS NULL AND expires_at<=NOW()`, host)
 	if err != nil {
 		return err
 	}
@@ -121,10 +131,10 @@ func (r *ListeningPartyRepository) Create(ctx context.Context, host int, id, tit
 		return ErrPartyConflict
 	}
 	// Retain at most seven days of closed/expired rooms and their cascading messages.
-	if _, err = tx.Exec(ctx, `DELETE FROM listening_parties WHERE expires_at<NOW()-INTERVAL '7 days'`); err != nil {
+	if _, err = tx.Exec(ctx, `DELETE FROM listening_parties WHERE expires_at<NOW()-INTERVAL '7 days' OR ended_at<NOW()-INTERVAL '7 days'`); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO listening_parties(id,host_user_id,title,invite_hash,queue_ids) VALUES($1,$2,$3,$4,$5)`, id, host, title, hash, ids)
+	_, err = tx.Exec(ctx, `INSERT INTO listening_parties(id,host_user_id,title,invite_hash,queue_ids,expires_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6::integer=-1 THEN NULL ELSE clock_timestamp()+($6::integer*INTERVAL '1 minute') END)`, id, host, title, hash, ids, minutes)
 	if err != nil {
 		return err
 	}
@@ -162,6 +172,13 @@ func (r *ListeningPartyRepository) Join(ctx context.Context, user int, hash stri
 	}
 	if _, err = partyTracks(ctx, tx, p.ids); err != nil {
 		return "", err
+	}
+	var blocked bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM listening_parties, jsonb_array_elements_text(CASE WHEN jsonb_typeof(social->'banned')='array' THEN social->'banned' ELSE '[]'::jsonb END) b WHERE id=$1 AND b.value=$2)`, id, fmt.Sprint(user)).Scan(&blocked); err != nil {
+		return "", err
+	}
+	if blocked {
+		return "", ErrPartyNotFound
 	}
 	// Retire abandoned guest seats before admitting another listener.
 	if _, err = tx.Exec(ctx, `DELETE FROM listening_party_members WHERE party_id=$1 AND user_id<>$2 AND last_seen_at<NOW()-INTERVAL '2 minutes'`, id, p.host); err != nil {
@@ -256,6 +273,29 @@ func (r *ListeningPartyRepository) Snapshot(ctx context.Context, id string, user
 	if err = rows.Err(); err != nil {
 		return result, err
 	}
+	var socialJSON []byte
+	if err = tx.QueryRow(ctx, `SELECT social FROM listening_parties WHERE id=$1`, id).Scan(&socialJSON); err != nil {
+		return result, err
+	}
+	var social PartySocial
+	if err = json.Unmarshal(socialJSON, &social); err != nil {
+		return result, err
+	}
+	if social.VoteRevision != p.revision {
+		social.Votes = nil
+	}
+	activeMembers := map[int]bool{}
+	for _, member := range result.Members {
+		activeMembers[member.UserID] = true
+	}
+	activeVotes := []int{}
+	for _, v := range social.Votes {
+		if activeMembers[v] {
+			activeVotes = append(activeVotes, v)
+		}
+	}
+	social.Votes = activeVotes
+	result.Social = social
 	return result, tx.Commit(ctx)
 }
 func (r *ListeningPartyRepository) Control(ctx context.Context, id string, user int, c models.PartyControl) error {

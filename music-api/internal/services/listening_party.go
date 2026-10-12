@@ -18,7 +18,7 @@ var ErrInvalidPartyRequest = errors.New("invalid party request")
 var partyIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 type ListeningPartyRepo interface {
-	Create(context.Context, int, string, string, string, []int32) error
+	Create(context.Context, int, string, string, string, []int32, ...int) error
 	Join(context.Context, int, string) (string, error)
 	Snapshot(context.Context, string, int) (models.ListeningParty, error)
 	Control(context.Context, string, int, models.PartyControl) error
@@ -54,7 +54,10 @@ func partyActor(id string, user int) error {
 	}
 	return nil
 }
-func (s *ListeningPartyService) Create(ctx context.Context, user int, title string, queue []int) (string, string, error) {
+func (s *ListeningPartyService) Create(ctx context.Context, user int, title string, queue []int, duration ...int) (string, string, error) {
+	if len(duration) > 1 || len(duration) == 1 && (duration[0] != -1 && (duration[0] < 1 || duration[0] > 1440)) {
+		return "", "", ErrInvalidPartyRequest
+	}
 	if user <= 0 {
 		return "", "", ErrUserAuthenticationRequired
 	}
@@ -79,7 +82,7 @@ func (s *ListeningPartyService) Create(ctx context.Context, user int, title stri
 	if err != nil {
 		return "", "", err
 	}
-	err = s.repo.Create(ctx, user, id, title, partyHash(code), ids)
+	err = s.repo.Create(ctx, user, id, title, partyHash(code), ids, duration...)
 	return id, code, err
 }
 func (s *ListeningPartyService) Join(ctx context.Context, user int, code string) (string, error) {

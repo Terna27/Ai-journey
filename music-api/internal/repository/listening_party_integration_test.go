@@ -56,8 +56,113 @@ func TestListeningPartyDatabase(t *testing.T) {
 	}
 	var legacyCode string
 	must(pool.QueryRow(ctx, `SELECT code FROM listening_parties_legacy`).Scan(&legacyCode))
-	if legacyCode != "legacy-room" { t.Fatal("legacy room was not preserved") }
+	if legacyCode != "legacy-room" {
+		t.Fatal("legacy room was not preserved")
+	}
+	socialMigration, e := os.ReadFile("../../migrations/0049_party_social.up.sql")
+	must(e)
+	_, e = pool.Exec(ctx, string(socialMigration))
+	must(e)
+	durationMigration, e := os.ReadFile("../../migrations/0050_party_duration.up.sql")
+	must(e)
+	_, e = pool.Exec(ctx, string(durationMigration))
+	must(e)
 	r := NewListeningPartyRepository(pool)
+	must(r.Create(ctx, 15, "timed-room", "Timed", "timed-code", []int32{1}, 30))
+	timed, e := r.Snapshot(ctx, "timed-room", 15)
+	must(e)
+	if timed.ExpiresAt == nil || timed.ExpiresAt.Sub(timed.ServerTime).Minutes() < 29.9 || timed.ExpiresAt.Sub(timed.ServerTime).Minutes() > 30.1 {
+		t.Fatal("wrong timer", timed.ExpiresAt)
+	}
+	_, e = pool.Exec(ctx, `UPDATE listening_parties SET expires_at=NOW()-INTERVAL '1 second' WHERE id='timed-room'`)
+	must(e)
+	_, e = r.Snapshot(ctx, "timed-room", 15)
+	want(e, ErrPartyNotFound)
+	_, e = r.Join(ctx, 16, "timed-code")
+	want(e, ErrPartyNotFound)
+	want(r.Control(ctx, "timed-room", 15, models.PartyControl{Kind: "play", Revision: 1}), ErrPartyNotFound)
+	must(r.Create(ctx, 15, "open-room", "Open", "open-code", []int32{1}, -1))
+	open, e := r.Snapshot(ctx, "open-room", 15)
+	must(e)
+	if open.ExpiresAt != nil {
+		t.Fatal("host-ended room has a deadline")
+	}
+	_, e = pool.Exec(ctx, `UPDATE listening_parties SET host_seen_at=NOW()-INTERVAL '1 day' WHERE id='open-room'`)
+	must(e)
+	want(r.Create(ctx, 15, "replacement", "Replacement", "replacement", []int32{1}, -1), ErrPartyConflict)
+	_, e = r.Join(ctx, 16, "open-code")
+	must(e)
+	open, e = r.Snapshot(ctx, "open-room", 15)
+	must(e)
+	if open.ExpiresAt != nil {
+		t.Fatal("disconnect introduced deadline")
+	}
+	must(r.Leave(ctx, "open-room", 15))
+	_, e = r.Join(ctx, 16, "open-code")
+	want(e, ErrPartyNotFound)
+	want(r.Create(ctx, 17, "invalid", "Invalid", "invalid", []int32{1}, 0), ErrPartyConflict)
+	must(r.Create(ctx, 10, "social-room", "Social friends", "social-code", []int32{1}))
+	for _, u := range []int{11, 12} {
+		_, e = r.Join(ctx, u, "social-code")
+		must(e)
+	}
+	socialSnap := func() models.ListeningParty { v, e := r.Snapshot(ctx, "social-room", 10); must(e); return v }
+	socialRev := socialSnap().Revision
+	want(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "pin", Text: "bad", Revision: socialRev}), ErrPartyForbidden)
+	want(r.Social(ctx, "social-room", 10, PartySocialAction{Kind: "pin", Text: "bad", Revision: 0}), ErrPartyConflict)
+	want(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "request", TrackID: 3}), ErrPartyTrackUnavailable)
+	must(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "request", TrackID: 2}))
+	want(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "request", TrackID: 2}), ErrPartyConflict)
+	social := socialSnap().Social.(PartySocial)
+	if len(social.Requests) != 1 {
+		t.Fatal("missing song request")
+	}
+	requestID := social.Requests[0].ID
+	want(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "approve", RequestID: requestID, Revision: socialRev}), ErrPartyForbidden)
+	must(r.Social(ctx, "social-room", 10, PartySocialAction{Kind: "approve", RequestID: requestID, Revision: socialRev}))
+	v := socialSnap()
+	if len(v.Queue) != 2 || len(v.Social.(PartySocial).Requests) != 0 {
+		t.Fatal("request approval failed")
+	}
+	must(r.Social(ctx, "social-room", 10, PartySocialAction{Kind: "pin", Text: "Welcome", Revision: v.Revision}))
+	must(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "typing"}))
+	v = socialSnap()
+	if v.Social.(PartySocial).Pinned != "Welcome" || v.Social.(PartySocial).Typing["11"] == 0 {
+		t.Fatal("pin or typing missing")
+	}
+	must(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "vote", Revision: v.Revision}))
+	must(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "vote", Revision: v.Revision}))
+	if len(socialSnap().Social.(PartySocial).Votes) != 1 {
+		t.Fatal("duplicate vote counted")
+	}
+	must(r.Social(ctx, "social-room", 12, PartySocialAction{Kind: "vote", Revision: v.Revision}))
+	v = socialSnap()
+	if v.CurrentIndex != 1 || v.Revision == socialRev {
+		t.Fatal("majority did not skip")
+	}
+	want(r.Social(ctx, "social-room", 11, PartySocialAction{Kind: "remove", UserID: 12, Revision: v.Revision}), ErrPartyForbidden)
+	must(r.Social(ctx, "social-room", 10, PartySocialAction{Kind: "remove", UserID: 12, Revision: v.Revision}))
+	_, e = r.Join(ctx, 12, "social-code")
+	want(e, ErrPartyNotFound)
+	want(r.Social(ctx, "social-room", 12, PartySocialAction{Kind: "vote", Revision: v.Revision}), ErrPartyNotFound)
+	_, e = r.Join(ctx, 14, "social-code")
+	must(e)
+	must(r.Leave(ctx, "social-room", 14))
+	must(r.Create(ctx, 13, "other-host-room", "Other host", "other-host", []int32{1}))
+	_, e = r.Join(ctx, 13, "social-code")
+	must(e)
+	want(r.Social(ctx, "social-room", 10, PartySocialAction{Kind: "handover", UserID: 13, Revision: v.Revision}), ErrPartyConflict)
+	must(r.Social(ctx, "social-room", 10, PartySocialAction{Kind: "handover", UserID: 11, Revision: v.Revision}))
+	v, e = r.Snapshot(ctx, "social-room", 11)
+	must(e)
+	if v.HostUserID != 11 {
+		t.Fatal("host handover failed")
+	}
+	want(r.Control(ctx, "social-room", 10, models.PartyControl{Kind: "play", Revision: v.Revision}), ErrPartyForbidden)
+	must(r.Control(ctx, "social-room", 11, models.PartyControl{Kind: "play", Revision: v.Revision}))
+	must(r.Leave(ctx, "social-room", 11))
+	must(r.Leave(ctx, "other-host-room", 13))
+
 	for _, id := range []int32{3, 4, 5, 6, 7} {
 		want(r.Create(ctx, 1, "hidden", "Test", "hidden-code", []int32{id}), ErrPartyTrackUnavailable)
 	}
