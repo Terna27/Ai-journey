@@ -14999,3 +14999,32 @@ body {
 .main-content[data-admin-theme] .admin-promotion-meta a {
   color: var(--primary-light);
 }
+
+/* ADMIN PROMOTION BORDERS AND SHADOWS */
+.main-content[data-admin-theme] :is(
+  .admin-promotion-panel,
+  .admin-promotion-card
+) {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.main-content[data-admin-theme="light"] :is(
+  .admin-promotion-panel,
+  .admin-promotion-card
+) {
+  border-color: #d5dde7;
+  box-shadow:
+    0 2px 4px rgba(15, 23, 42, 0.04),
+    0 8px 24px rgba(15, 23, 42, 0.07);
+}
+
+.main-content[data-admin-theme="dark"] :is(
+  .admin-promotion-panel,
+  .admin-promotion-card
+) {
+  border-color: #374151;
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.15),
+    0 8px 24px rgba(0, 0, 0, 0.22);
+}
