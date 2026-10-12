@@ -1,3 +1,4 @@
+import type { AudioPlayer } from 'expo-audio';
 import {
   createContext,
   type PropsWithChildren,
@@ -45,6 +46,7 @@ import {
 
 export type PartyPlaybackTarget = { id: string; queue: MusicTrack[]; index: number; positionSeconds: number; playing: boolean };
 type PlaybackContextValue = {
+  audioPlayer: AudioPlayer;
   partyMode: boolean;
   didJustFinish: boolean;
   enterParty: () => void;
@@ -1264,6 +1266,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<PlaybackContextValue>(
     () => ({
+      audioPlayer: player,
       partyMode, didJustFinish: playerStatus.didJustFinish, enterParty, exitParty, suspendParty, syncParty,
       autoplayEnabled, radioBusy, radioError,
       toggleAutoplay: partyMode ? () => {} : toggleAutoplay,
