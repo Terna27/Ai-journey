@@ -14769,3 +14769,163 @@ body {
   background: rgba(255, 94, 58, 0.12);
   box-shadow: inset 2px 0 var(--color-primary-orange, #ff5e3a);
 }
+
+/* ARTIST PAGE THEME V1 */
+.main-content[data-artist-theme="light"],
+.app-shell:has(.main-content[data-artist-theme="light"]) > .sidebar {
+  color-scheme: light;
+  --background: #ffffff;
+  --bg-primary: #ffffff;
+  --bg-secondary: #f8fafc;
+  --surface: #ffffff;
+  --surface-soft: #f1f5f9;
+  --surface-hover: #e2e8f0;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f1f5f9;
+  --text: #172033;
+  --text-primary: #172033;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --muted: #64748b;
+  --border: #dce3eb;
+  --border-subtle: #e2e8f0;
+  --primary-light: #c2410c;
+}
+
+.main-content[data-artist-theme="dark"],
+.app-shell:has(.main-content[data-artist-theme="dark"]) > .sidebar {
+  color-scheme: dark;
+  --background: #111318;
+  --bg-primary: #111318;
+  --bg-secondary: #181c24;
+  --surface: #1b2029;
+  --surface-soft: #252c38;
+  --surface-hover: #303949;
+  --bg-card: #1b2029;
+  --bg-card-hover: #252c38;
+  --text: #f1f5f9;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --muted: #94a3b8;
+  --border: #374151;
+  --border-subtle: #303949;
+  --primary-light: #fb923c;
+}
+
+.main-content[data-artist-theme],
+.app-shell:has(.main-content[data-artist-theme]) > .sidebar {
+  background: var(--background);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.main-content[data-artist-theme] {
+  min-height: 100dvh;
+}
+
+.artist-themed-page {
+  min-width: 0;
+}
+
+.artist-theme-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.artist-theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.artist-theme-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.artist-theme-toggle:hover {
+  background: var(--surface-soft);
+}
+
+.artist-theme-toggle:focus-visible {
+  outline: 2px solid var(--color-primary-orange, #ff5e3a);
+  outline-offset: 3px;
+}
+
+.main-content[data-artist-theme] :is(
+  .content-panel, .release-manager-item,
+  .release-track-manager-item, .upload-help,
+  .upload-form, .bulk-track-card, .file-drop
+) {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.main-content[data-artist-theme] :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select, textarea
+) {
+  background: var(--surface-soft);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.main-content[data-artist-theme] :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.main-content[data-artist-theme] :is(
+  .release-manager-link, .release-secondary-button, .secondary-button
+) {
+  background: var(--surface-soft);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.main-content[data-artist-theme="light"] :is(
+  .release-delete-button, .release-remove-track-button,
+  .bulk-remove-button, .form-error, .bulk-track-error
+) {
+  color: #b91c1c;
+}
+
+.app-shell:has(.main-content[data-artist-theme]) .sidebar :is(
+  .nav-link, .brand-name, .compact-nav-group > summary
+) {
+  color: var(--text-primary);
+}
+
+.app-shell:has(.main-content[data-artist-theme]) .sidebar :is(
+  .nav-link:hover, .compact-nav-group > summary:hover
+) {
+  background: var(--bg-card-hover);
+}
+
+.app-shell:has(.main-content[data-artist-theme]) .sidebar :is(
+  .compact-nav-group, .compact-group-links, .compact-download
+) {
+  border-color: var(--border-subtle);
+}
+
+.app-shell:has(.main-content[data-artist-theme]) .sidebar .sidebar-footer .nav-link {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+.app-shell:has(.main-content[data-artist-theme]) .sidebar .sidebar-nav .nav-link.active {
+  color: var(--text-primary);
+  background: rgba(255, 94, 58, 0.12);
+  box-shadow: inset 2px 0 var(--color-primary-orange, #ff5e3a);
+}
+/* END ARTIST PAGE THEME V1 */

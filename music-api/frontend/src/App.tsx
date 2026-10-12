@@ -1,3 +1,4 @@
+import ArtistPageTheme from "./components/layout/ArtistPageTheme";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import ProtectedRoute from "./components/auth/ProtectedRoute";
@@ -110,7 +111,7 @@ function App() {
         </Route>
 
         <Route element={<ProtectedRoute requireArtist />}>
-          <Route path="/upload" element={<UploadPage />} />
+          <Route path="/upload" element={<ArtistPageTheme><UploadPage /></ArtistPageTheme>} />
 
           <Route path="/my-music" element={<MyMusicPage />} />
 
@@ -119,9 +120,9 @@ function App() {
             element={<EditTrackMoodsPage />}
           />
 
-          <Route path="/my-releases" element={<MyReleasesPage />} />
+          <Route path="/my-releases" element={<ArtistPageTheme><MyReleasesPage /></ArtistPageTheme>} />
 
-          <Route path="/my-releases/:id" element={<ReleaseManagerPage />} />
+          <Route path="/my-releases/:id" element={<ArtistPageTheme><ReleaseManagerPage /></ArtistPageTheme>} />
 
           <Route path="/creator" element={<CreatorOverviewPage />} />
 
