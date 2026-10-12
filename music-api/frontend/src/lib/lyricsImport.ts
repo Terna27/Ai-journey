@@ -18,7 +18,16 @@ export function parseLyricsJSON(source: string, durationMS?: number): SaveTrackL
   if (data.lines !== undefined && data.synced_lines !== undefined) fail('Provide lines or synced_lines, not both.')
   const rows = data.lines ?? data.synced_lines
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > 5000) return fail('Provide between 1 and 5000 lyric lines.')
-  const language = data.language ?? data.language_code ?? 'und'
+  const rawLanguage = data.language ?? data.language_code ?? 'und'
+  const languageNames: Record<string, string> = {
+    english: 'en', french: 'fr', spanish: 'es', portuguese: 'pt',
+    german: 'de', italian: 'it', arabic: 'ar', chinese: 'zh',
+    japanese: 'ja', korean: 'ko', hindi: 'hi', yoruba: 'yo',
+    igbo: 'ig', hausa: 'ha', swahili: 'sw', undetermined: 'und',
+  }
+  const language = typeof rawLanguage === 'string'
+    ? languageNames[rawLanguage.trim().toLowerCase()] ?? rawLanguage.trim()
+    : rawLanguage
   if (typeof language !== 'string' || language.length > 35 || !/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/.test(language)) fail('Invalid lyrics language code.')
   const bounded = durationMS !== undefined && Number.isFinite(durationMS) && durationMS > 0
   let previous = -1
@@ -26,14 +35,26 @@ export function parseLyricsJSON(source: string, durationMS?: number): SaveTrackL
     const row = object(value)
     if (row.words !== undefined) fail(`Line ${index + 1}: word timing is not supported by this player yet.`)
     if (row.start_ms !== undefined && row.time_ms !== undefined && row.start_ms !== row.time_ms) fail(`Line ${index + 1}: conflicting timestamps.`)
-    const start = milliseconds(row.start_ms ?? row.time_ms, `Line ${index + 1} timestamp`)
+    const secondsToMS = (value: unknown, label: string) => {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fail(`${label} must be a nonnegative number in seconds.`)
+      return milliseconds(Math.round(value * 1000), label)
+    }
+    const usesSeconds = row.start_ms === undefined && row.time_ms === undefined && row.start !== undefined
+    if ((row.start_ms !== undefined || row.time_ms !== undefined) && row.start !== undefined) fail(`Line ${index + 1}: use either seconds or milliseconds, not both.`)
+    if (usesSeconds && row.end_ms !== undefined) fail(`Line ${index + 1}: use end with start (seconds).`)
+    if (!usesSeconds && row.end !== undefined) fail(`Line ${index + 1}: use end_ms with millisecond timestamps.`)
+    const start = usesSeconds
+      ? secondsToMS(row.start, `Line ${index + 1} timestamp`)
+      : milliseconds(row.start_ms ?? row.time_ms, `Line ${index + 1} timestamp`)
     if (start <= previous) fail(`Line ${index + 1}: timestamps must be strictly increasing.`)
     previous = start
     if (bounded && start >= durationMS!) fail(`Line ${index + 1}: timestamp falls outside the audio.`)
     if (typeof row.text !== 'string') fail(`Line ${index + 1}: text must be a string.`)
     const text = (row.text as string).trim()
     if (characters(text) > 1000) fail(`Line ${index + 1}: text exceeds 1000 characters.`)
-    const end = row.end_ms === undefined || row.end_ms === 0 ? undefined : milliseconds(row.end_ms, `Line ${index + 1} end`)
+    const end = usesSeconds
+      ? row.end === undefined ? undefined : secondsToMS(row.end, `Line ${index + 1} end`)
+      : row.end_ms === undefined || row.end_ms === 0 ? undefined : milliseconds(row.end_ms, `Line ${index + 1} end`)
     if (end !== undefined && (end <= start || (bounded && end > durationMS!))) fail(`Line ${index + 1}: invalid end timestamp.`)
     return { time_ms: start, text, ...(end === undefined ? {} : { end_ms: end }) }
   })
