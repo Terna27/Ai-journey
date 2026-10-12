@@ -14978,3 +14978,24 @@ body {
   color: var(--text);
   border-color: var(--border);
 }
+
+/* ADMIN PROMOTION META TEXT FIX */
+.main-content[data-admin-theme] .admin-promotion-meta {
+  color: var(--text-secondary);
+}
+
+.main-content[data-admin-theme] .admin-promotion-meta :is(
+  p, span, small, label, dt
+) {
+  color: var(--text-secondary);
+}
+
+.main-content[data-admin-theme] .admin-promotion-meta :is(
+  h3, h4, strong, b, dd
+) {
+  color: var(--text-primary);
+}
+
+.main-content[data-admin-theme] .admin-promotion-meta a {
+  color: var(--primary-light);
+}
