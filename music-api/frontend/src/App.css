@@ -15028,3 +15028,29 @@ body {
     0 2px 4px rgba(0, 0, 0, 0.15),
     0 8px 24px rgba(0, 0, 0, 0.22);
 }
+
+/* PROMOTION SECONDARY BUTTON THEME FIX */
+.main-content[data-admin-theme]
+.admin-promotion-actions .admin-secondary-button {
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-actions .admin-secondary-button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-actions .admin-secondary-button:focus-visible {
+  outline: 2px solid var(--color-primary-orange, #ff5e3a);
+  outline-offset: 2px;
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-actions .admin-secondary-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
