@@ -14971,3 +14971,10 @@ body {
   padding: 6px 10px;
   cursor: pointer;
 }
+
+/* ADMIN PROMOTION CARD THEME FIX */
+.main-content[data-admin-theme] .admin-promotion-card {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
