@@ -15054,3 +15054,128 @@ body {
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* PROMOTION CARD BODY REDESIGN V1 */
+.main-content[data-admin-theme] .admin-promotion-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px;
+  background: var(--surface);
+  color: var(--text);
+  border-top: 1px solid var(--border);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body :is(h2, h3, h4) {
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body :is(p, small, label, dt) {
+  color: var(--text-secondary);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body p {
+  margin: 0;
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body :is(strong, b, dd) {
+  color: var(--text-primary);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body a {
+  color: var(--primary-light);
+  text-underline-offset: 3px;
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body .admin-promotion-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body .admin-promotion-meta :is(p, span, small) {
+  color: var(--text-secondary);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body .admin-promotion-meta :is(strong, b) {
+  color: var(--text-primary);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body .admin-promotion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body .admin-secondary-button {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body .admin-secondary-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+  select, textarea
+) {
+  background: var(--surface-soft);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.main-content[data-admin-theme]
+.admin-promotion-card-body :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--color-primary-orange, #ff5e3a);
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .main-content[data-admin-theme] .admin-promotion-card-body {
+    padding: 16px;
+  }
+}
+/* END PROMOTION CARD BODY REDESIGN V1 */
