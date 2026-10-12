@@ -181,6 +181,8 @@ function LyricsEditor({
     seek,
   } = usePlayer()
 
+  const importedWordTimingRef = useRef(false)
+
   const syncedSectionRef =
     useRef<HTMLElement | null>(null)
 
@@ -352,6 +354,7 @@ function LyricsEditor({
           return
         }
 
+        importedWordTimingRef.current = existing.synced_lines.some(line => Boolean(line.words?.length))
         setLyricsType(
           existing.lyrics_type,
         )
@@ -2110,6 +2113,10 @@ function LyricsEditor({
   }
 
   async function handleSave() {
+    if (importedWordTimingRef.current) {
+      setError('These lyrics have word timings. Reimport updated JSON to preserve word synchronization; manual line saving would remove it.')
+      return
+    }
     if (isBusy) {
       return
     }
@@ -2211,6 +2218,7 @@ function LyricsEditor({
   function applySavedLyrics(
     saved: TrackLyrics,
   ) {
+    importedWordTimingRef.current = saved.synced_lines.some(line => Boolean(line.words?.length))
     setLyricsType(
       saved.lyrics_type,
     )

@@ -13,10 +13,11 @@ const characters = (text: string) => Array.from(text).length
 
 export function parseLyricsJSON(source: string, durationMS?: number): SaveTrackLyricsInput {
   const data = object(JSON.parse(source.replace(/^\uFEFF/, '')))
-  if (data.sync_type !== undefined && data.sync_type !== 'line') fail('This importer supports line synchronization only.')
+  if (data.sync_type !== undefined && !['line', 'word'].includes(String(data.sync_type))) fail('Unsupported synchronization type.')
   if (data.lyrics_type !== undefined && data.lyrics_type !== 'SYNCED') fail('Upload synchronized lyrics JSON.')
   if (data.lines !== undefined && data.synced_lines !== undefined) fail('Provide lines or synced_lines, not both.')
-  const rows = data.lines ?? data.synced_lines
+  let rows = data.lines ?? data.synced_lines
+  rows = attachImportedWords(data, rows)
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > 5000) return fail('Provide between 1 and 5000 lyric lines.')
   const rawLanguage = data.language ?? data.language_code ?? 'und'
   const languageNames: Record<string, string> = {
@@ -33,7 +34,6 @@ export function parseLyricsJSON(source: string, durationMS?: number): SaveTrackL
   let previous = -1
   const parsed = rows.map((value, index) => {
     const row = object(value)
-    if (row.words !== undefined) fail(`Line ${index + 1}: word timing is not supported by this player yet.`)
     if (row.start_ms !== undefined && row.time_ms !== undefined && row.start_ms !== row.time_ms) fail(`Line ${index + 1}: conflicting timestamps.`)
     const secondsToMS = (value: unknown, label: string) => {
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fail(`${label} must be a nonnegative number in seconds.`)
@@ -56,7 +56,8 @@ export function parseLyricsJSON(source: string, durationMS?: number): SaveTrackL
       ? row.end === undefined ? undefined : secondsToMS(row.end, `Line ${index + 1} end`)
       : row.end_ms === undefined || row.end_ms === 0 ? undefined : milliseconds(row.end_ms, `Line ${index + 1} end`)
     if (end !== undefined && (end <= start || (bounded && end > durationMS!))) fail(`Line ${index + 1}: invalid end timestamp.`)
-    return { time_ms: start, text, ...(end === undefined ? {} : { end_ms: end }) }
+    const words = validateWords(row.words, start, end, text)
+    return { time_ms: start, text, ...(end === undefined ? {} : { end_ms: end }), ...(words.length ? { words } : {}) }
   })
   for (let i = 0; i < parsed.length - 1; i++) {
     if ((parsed[i]!.end_ms ?? 0) > parsed[i + 1]!.time_ms) fail(`Line ${i + 1}: timing overlaps the following line.`)
@@ -111,4 +112,54 @@ export function getAudioDurationMS(source: File | string): Promise<number> {
     audio.preload = 'metadata'
     audio.src = url
   })
+}
+
+// Match flattened converter words by text order, preserving punctuation.
+function attachImportedWords(data: Record<string, unknown>, rows: unknown): unknown {
+  if (!Array.isArray(rows) || data.words === undefined) return rows
+  if (!Array.isArray(data.words) || data.words.length > 30000) return fail('Invalid word list (maximum 30000 words).')
+  if (data.words.length === 0) return rows
+  if (rows.some(value => object(value).words !== undefined)) return fail('Provide flattened words or per-line words, not both.')
+  const normal = (text: string) => text.toLowerCase().replace(/[’]/g, "'").replace(/[^\p{L}\p{N}']/gu, '')
+  const flatWords = data.words
+  let cursor = 0
+  const result = rows.map(value => {
+    const row = object(value)
+    if (typeof row.text !== 'string') return fail('Each lyric line needs text.')
+    const tokens = row.text.trim().split(/\s+/).filter(Boolean)
+    if (!tokens.length) return row
+    const words = tokens.map(token => {
+      const raw = object(flatWords[cursor++])
+      if (typeof raw.text !== 'string' || normal(raw.text) !== normal(token)) return fail('Word text does not match the lyric lines. Check the exported file.')
+      const seconds = raw.start_ms === undefined && raw.time_ms === undefined
+      const start = seconds ? secondsMilliseconds(raw.start) : milliseconds(raw.start_ms ?? raw.time_ms, 'Word start')
+      const end = seconds ? secondsMilliseconds(raw.end) : milliseconds(raw.end_ms, 'Word end')
+      return { start_ms: start, end_ms: end, text: token }
+    })
+    const first = words[0]!, last = words.at(-1)!
+    // Use supplied word timing as the authoritative line envelope.
+    return { text: row.text, start_ms: first.start_ms, end_ms: last.end_ms, words }
+  })
+  if (cursor !== data.words.length) return fail('Some exported words do not belong to a lyric line.')
+  return result
+}
+function secondsMilliseconds(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fail('Word timestamps must be nonnegative seconds.')
+  return milliseconds(Math.round(value * 1000), 'Word timestamp')
+}
+function validateWords(value: unknown, start: number, end: number | undefined, text: string) {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > 1000) return fail('Invalid per-line words (maximum 1000).')
+  let previous = start
+  const words = value.map(raw => {
+    const word = object(raw)
+    const from = milliseconds(word.start_ms, 'Word start')
+    const to = milliseconds(word.end_ms, 'Word end')
+    if (from < previous || to < from || (end !== undefined && to > end)) return fail('Word timings must be ordered and stay inside their lyric line.')
+    previous = to
+    if (typeof word.text !== 'string' || !word.text.trim() || Array.from(word.text).length > 1000) return fail('Each timed word needs text.')
+    return { start_ms: from, end_ms: to, text: word.text.trim() }
+  })
+  if (words.length && words.map(word => word.text).join(' ') !== text.replace(/\s+/g, ' ')) return fail('Timed words must match the lyric line text.')
+  return words
 }

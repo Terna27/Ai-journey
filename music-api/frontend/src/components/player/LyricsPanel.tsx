@@ -1,3 +1,4 @@
+import './LyricsWordHighlight.css'
 import {
   useEffect,
   useMemo,
@@ -299,7 +300,11 @@ function LyricsPanel({
                         )
                       }
                     >
-                      {line.text}
+                      {line.words?.length ? line.words.map((word, wordIndex) => {
+                        const active = isActive && currentTimeMS >= word.start_ms && currentTimeMS < word.end_ms
+                        const passed = currentTimeMS >= word.end_ms
+                        return <span key={wordIndex} className={['lyric-word', active ? 'is-word-active' : '', passed ? 'is-word-past' : ''].filter(Boolean).join(' ')}>{wordIndex > 0 ? ' ' : ''}{word.text}</span>
+                      }) : line.text}
                     </button>
                   )
                 },

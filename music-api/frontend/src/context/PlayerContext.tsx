@@ -939,6 +939,24 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       podcastTrackingEngine.finishSession("unload");
     };
 
+    // Read the real audio clock each animation frame for short sung words.
+    let lyricsFrame = 0;
+    const updateLyricsClock = () => {
+      setCurrentTime(audio.currentTime);
+      if (!audio.paused && !audio.ended) lyricsFrame = requestAnimationFrame(updateLyricsClock);
+    };
+    const startLyricsClock = () => {
+      cancelAnimationFrame(lyricsFrame);
+      updateLyricsClock();
+    };
+    const stopLyricsClock = () => {
+      cancelAnimationFrame(lyricsFrame);
+      setCurrentTime(audio.currentTime);
+    };
+    audio.addEventListener("play", startLyricsClock);
+    audio.addEventListener("pause", stopLyricsClock);
+    audio.addEventListener("ended", stopLyricsClock);
+    if (!audio.paused) startLyricsClock();
     audio.addEventListener("timeupdate", handleTimeUpdate);
 
     audio.addEventListener("loadedmetadata", handleLoadedMetadata);
@@ -1040,6 +1058,10 @@ export function PlayerProvider({ children }: PlayerProviderProps) {
       audio.removeAttribute("src");
       audio.load();
 
+      cancelAnimationFrame(lyricsFrame);
+      audio.removeEventListener("play", startLyricsClock);
+      audio.removeEventListener("pause", stopLyricsClock);
+      audio.removeEventListener("ended", stopLyricsClock);
       audio.removeEventListener("timeupdate", handleTimeUpdate);
 
       audio.removeEventListener("loadedmetadata", handleLoadedMetadata);

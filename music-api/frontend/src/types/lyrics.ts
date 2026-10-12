@@ -1,4 +1,11 @@
+export type LyricWord = {
+  start_ms: number
+  end_ms: number
+  text: string
+}
+
 export type LyricLine = {
+  words?: LyricWord[]
   time_ms: number
 
   /*

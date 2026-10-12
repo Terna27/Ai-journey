@@ -1,0 +1,4 @@
+.synced-lyric-line .lyric-word { opacity: .55; transition: opacity 100ms ease; }
+.synced-lyric-line .lyric-word.is-word-past { opacity: .8; }
+.synced-lyric-line .lyric-word.is-word-active { opacity: 1; color: inherit; text-decoration: underline; text-decoration-thickness: .12em; text-underline-offset: .18em; text-shadow: 0 0 .7em currentColor; }
+@media (prefers-reduced-motion: reduce) { .synced-lyric-line .lyric-word { transition: none; } }
