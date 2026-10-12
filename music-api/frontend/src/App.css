@@ -14929,3 +14929,10 @@ body {
   box-shadow: inset 2px 0 var(--color-primary-orange, #ff5e3a);
 }
 /* END ARTIST PAGE THEME V1 */
+
+/* ADMIN PROMOTION PANEL THEME FIX */
+.main-content[data-admin-theme] .admin-promotion-panel {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
