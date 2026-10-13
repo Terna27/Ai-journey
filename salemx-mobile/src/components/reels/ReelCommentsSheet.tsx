@@ -1302,12 +1302,12 @@ const styles = StyleSheet.create({
     height: COMMENT_SHEET_HEIGHT,
     borderTopLeftRadius: 10,
     borderTopRightRadius: 10,
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
     overflow: "hidden",
   },
 
   dragHeader: {
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
   },
 
   handle: {
@@ -1522,7 +1522,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 0,
     borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
   },
 
   reactionButtonSelected: {
@@ -1602,7 +1602,7 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === "ios" ? 24 : 14,
     borderTopLeftRadius: 10,
     borderTopRightRadius: 10,
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
   },
 
   reactorHandle: {
@@ -1682,7 +1682,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
   },
 
   reactorAvatar: {
@@ -1691,7 +1691,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
   },
 
   reactorAvatarText: {
@@ -1759,7 +1759,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     borderTopWidth: 0,
     borderTopColor: "#E6BE55",
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
   },
 
   composerModeText: {
@@ -1790,7 +1790,7 @@ const styles = StyleSheet.create({
     gap: 8,
     borderTopWidth: 0,
     borderTopColor: "#E6BE55",
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
   },
 
   input: {

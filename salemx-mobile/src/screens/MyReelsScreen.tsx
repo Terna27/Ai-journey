@@ -396,7 +396,7 @@ function SalemxReelInsightsPanel({
   ] as const;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "#171629", padding: 20, paddingTop: 64 }}>
+      <View style={{ flex: 1, backgroundColor: "#000000", padding: 20, paddingTop: 64 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close Insights"
           onPress={onClose} style={{ alignSelf: "flex-end", padding: 12 }}>
           <Text style={{ color: "#FFFFFF", fontSize: 18 }}>Close ×</Text>
@@ -855,7 +855,7 @@ const styles = StyleSheet.create({
   profileAction: { width: "48%", minHeight: 50, justifyContent: "center", alignItems: "center",
     borderRadius: 12, borderWidth: 1, borderColor: "#6D63A4", backgroundColor: "#36315D", padding: 8 },
   profileActionText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
-  profileInsightsScreen: { flex: 1, backgroundColor: "#171629", padding: 22, paddingTop: 58 },
+  profileInsightsScreen: { flex: 1, backgroundColor: "#000000", padding: 22, paddingTop: 58 },
   profileInsightsClose: { alignSelf: "flex-end", padding: 12 },
   profileInsightsTitle: { color: "#FFFFFF", fontSize: 26, fontWeight: "900", marginBottom: 8 },
   profileInsightsNote: { color: "#C9C7DC", marginBottom: 18, marginTop: 12 },
@@ -881,7 +881,7 @@ const styles = StyleSheet.create({
   profileSectionTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "900", marginTop: 24 },
   profileHint: { color: "#D1CDF4", fontSize: 12, marginTop: 6 },
   manageBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" },
-  manageSheet: { backgroundColor: "#27244B", borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 22, paddingBottom: 40 },
+  manageSheet: { backgroundColor: "#000000", borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 22, paddingBottom: 40 },
   manageTitle: { color: "#FFFFFF", fontWeight: "900", fontSize: 20 },
   manageCaption: { color: "#D2CEEB", marginTop: 8, marginBottom: 20 },
   manageDelete: { padding: 16, backgroundColor: "#9F263A", borderRadius: 12, alignItems: "center" },
@@ -890,7 +890,7 @@ const styles = StyleSheet.create({
   manageCancelText: { color: "#FFFFFF", fontWeight: "700" },
   screen: {
     flex: 1,
-    backgroundColor: "#312E81",
+    backgroundColor: "#000000",
   },
 
   header: {

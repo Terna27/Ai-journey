@@ -4,11 +4,11 @@ export const colors = {
   ember: "#818CF8",
   amber: "#818CF8",
 
-  background: "#171412",
-  nightshade: "#211A2E",
-  surface: "#211D1A",
-  surfaceSoft: "#292420",
-  surfaceElevated: "#322B26",
+  background: "#000000",
+  nightshade: "#000000",
+  surface: "#171719",
+  surfaceSoft: "#202024",
+  surfaceElevated: "#29292E",
 
   textPrimary: "#FFFFFF",
   textSecondary: "rgba(255,255,255,0.65)",

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
+  Platform,
+  Alert,
+  TextInput,
   Image,
   Pressable,
   StyleSheet,
@@ -9,6 +13,7 @@ import {
 } from "react-native";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { Ionicons } from "@expo/vector-icons";
+import { createReelComment } from "../../api/reels";
 
 import { useReelViewTracking } from "../../hooks/useReelViewTracking";
 import type { ReelFeedItem } from "../../types/reel";
@@ -24,6 +29,8 @@ type Props = {
   onSavePress?: (item: ReelFeedItem) => void;
   onFollowPress?: (item: ReelFeedItem) => void;
   onCommentPress?: (item: ReelFeedItem) => void;
+  onInlineCommentAuth?: (item: ReelFeedItem) => boolean;
+  onCommentCreated?: (reelID: number) => void;
   onSharePress?: (item: ReelFeedItem) => void;
   ownArtistID?: number | null;
 };
@@ -51,11 +58,46 @@ export function ReelCard({
   onSavePress,
   onFollowPress,
   onCommentPress,
+  onInlineCommentAuth,
+  onCommentCreated,
   onSharePress,
   ownArtistID,
 }: Props) {
   const [manuallyPaused, setManuallyPaused] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  // SalemxInlineCommentComposerV1
+  const [commentText, setCommentText] = useState("");
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  // SalemxKeyboardLiftV1: lift the playing video and composer while typing.
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const show = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(Math.max(0, event.endCoordinates.height));
+    });
+    const hide = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  const [sendingComment, setSendingComment] = useState(false);
+  const commentInput = useRef<TextInput>(null);
+  const sendInlineComment = async () => {
+    const body = commentText.trim();
+    if (!body || sendingComment || !active || !screenFocused) return;
+    if (onInlineCommentAuth && !onInlineCommentAuth(item)) return;
+    setSendingComment(true);
+    try {
+      await createReelComment(item.reel.id, body);
+      setCommentText("");
+      Keyboard.dismiss();
+      setEmojiOpen(false);
+      onCommentCreated?.(item.reel.id);
+    } catch {
+      Alert.alert("Comment not sent", "Please try again.");
+    } finally {
+      setSendingComment(false);
+    }
+  };
 
   const videoURL = item.reel.video_url.trim();
 
@@ -170,16 +212,14 @@ export function ReelCard({
 
   return (
     <View style={[styles.container, { height }]}>
-      <Pressable
-        accessibilityLabel={manuallyPaused ? "Play Reel" : "Pause Reel"}
-        accessibilityRole="button"
-        onPress={togglePlayback}
-        style={StyleSheet.absoluteFill}
-      >
+      {/* SalemxLetterboxVideoRegion: top 15%, video 63%, bottom 22%. */}
+      <View style={[styles.videoRegion, keyboardHeight > 0 && {
+        bottom: keyboardHeight + height * 0.08,
+      }]}>
         {item.reel.poster_url ? (
           <Image
             source={{ uri: item.reel.poster_url }}
-            resizeMode="cover"
+            resizeMode="contain"
             style={StyleSheet.absoluteFill}
           />
         ) : null}
@@ -187,7 +227,7 @@ export function ReelCard({
         <VideoView
           player={player}
           nativeControls={false}
-          contentFit="cover"
+          contentFit="contain"
           style={[
             StyleSheet.absoluteFill,
             {
@@ -199,25 +239,36 @@ export function ReelCard({
           }}
         />
 
+        {/* SalemxTapToPauseOverlay: above native video, below interactive controls. */}
+        <Pressable
+          accessibilityLabel={manuallyPaused ? "Play Reel" : "Pause Reel"}
+          accessibilityRole="button"
+          onPress={togglePlayback}
+          style={StyleSheet.absoluteFill}
+        />
+
         {!videoReady && active ? (
-          <View style={styles.loading}>
+          <View pointerEvents="none" style={styles.loading}>
             <ActivityIndicator size="small" color="#FFFFFF" />
           </View>
         ) : null}
 
         {manuallyPaused && active ? (
-          <View style={styles.pauseIndicator}>
+          <View pointerEvents="none" style={styles.pauseIndicator}>
             <View style={styles.playCircle}>
               <Text style={styles.playIcon}>▶</Text>
             </View>
           </View>
         ) : null}
-      </Pressable>
+      </View>
 
       <View pointerEvents="none" style={styles.topShade} />
       <View pointerEvents="none" style={styles.bottomShade} />
 
-      <View pointerEvents="box-none" style={styles.content}>
+      <View pointerEvents="box-none" style={[
+        styles.content,
+        keyboardHeight > 0 && { bottom: keyboardHeight + 12 },
+      ]}>
         <View pointerEvents="box-none" style={styles.details}>
           <Pressable
             disabled={!artist?.id}
@@ -321,6 +372,46 @@ export function ReelCard({
               />
             </Pressable>
           ) : null}
+          <View style={styles.inlineCommentArea}>
+            <View style={styles.inlineCommentRow}>
+              <TextInput
+                ref={commentInput}
+                accessibilityLabel="Write a Reel comment"
+                placeholder="Write a comment..."
+                placeholderTextColor="#A9A9B3"
+                value={commentText}
+                onChangeText={setCommentText}
+                style={styles.inlineCommentInput}
+                maxLength={1000}
+                returnKeyType="send"
+                onSubmitEditing={() => { void sendInlineComment(); }}
+              />
+              <Pressable accessibilityRole="button" accessibilityLabel="Choose emoji"
+                onPress={() => setEmojiOpen((value) => !value)} style={styles.inlineCommentIcon}>
+                <Ionicons name="happy-outline" size={21} color="#FFFFFF" />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Mention a user"
+                onPress={() => { setCommentText((value) => `${value}${value && !value.endsWith(" ") ? " " : ""}@`); commentInput.current?.focus(); }}
+                style={styles.inlineCommentIcon}>
+                <Ionicons name="at" size={21} color="#FFFFFF" />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Send comment"
+                disabled={!commentText.trim() || sendingComment}
+                onPress={() => { void sendInlineComment(); }} style={styles.inlineCommentIcon}>
+                <Ionicons name="send" size={20} color={commentText.trim() ? "#B7A5FF" : "#777780"} />
+              </Pressable>
+            </View>
+            {emojiOpen ? (
+              <View style={styles.inlineEmojiRow}>
+                {["❤️", "😂", "🔥", "😍", "👏", "😮", "🙏", "👍"].map((emoji) => (
+                  <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={`Insert ${emoji}`}
+                    onPress={() => { setCommentText((value) => value + emoji); setEmojiOpen(false); commentInput.current?.focus(); }}>
+                    <Text style={styles.inlineEmoji}>{emoji}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
         </View>
 
         <View pointerEvents="box-none" style={styles.actions}>
@@ -415,6 +506,16 @@ const styles = StyleSheet.create({
     backgroundColor: "#000000",
   },
 
+  videoRegion: {
+    position: "absolute",
+    top: "8%",
+    bottom: "8%",
+    left: 0,
+    right: 0,
+    backgroundColor: "#000000",
+    overflow: "hidden",
+  },
+
   loading: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",
@@ -464,8 +565,9 @@ const styles = StyleSheet.create({
   content: {
     position: "absolute",
     right: 14,
-    bottom: 30,
+    bottom: "3%",
     left: 14,
+    paddingBottom: 12,
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 12,
@@ -477,6 +579,15 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
 
+  inlineCommentArea: { marginTop: 8, width: "100%" },
+  inlineCommentRow: { flexDirection: "row", alignItems: "center", borderRadius: 20,
+    backgroundColor: "#23232B", paddingHorizontal: 8, minHeight: 40 },
+  inlineCommentInput: { flex: 1, minWidth: 0, color: "#FFFFFF", fontSize: 12,
+    paddingVertical: 7, paddingHorizontal: 4 },
+  inlineCommentIcon: { paddingHorizontal: 5, paddingVertical: 7 },
+  inlineEmojiRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 9,
+    backgroundColor: "#23232B", borderRadius: 12, marginTop: 4 },
+  inlineEmoji: { fontSize: 20 },
   creatorRow: {
     alignSelf: "flex-start",
     maxWidth: "92%",

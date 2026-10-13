@@ -664,6 +664,12 @@ export function ReelsScreen() {
               void handleFollowPress(reelItem);
             }}
             onCommentPress={handleCommentPress}
+            onInlineCommentAuth={() => {
+              if (authStatus === "authenticated") return true;
+              navigation.navigate("LoginGate", { message: "Sign in to comment on a Reel." });
+              return false;
+            }}
+            onCommentCreated={(reelID) => updateReelCommentCount(reelID, 1)}
             onSharePress={(reelItem) => {
               void handleSharePress(reelItem);
             }}
@@ -810,27 +816,6 @@ export function ReelsScreen() {
             <Text style={styles.myReelsText}>My</Text>
           </Pressable>
 
-          <Pressable
-            accessibilityLabel="Create Reel"
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={() => {
-              if (authStatus !== "authenticated") {
-                navigation.navigate("LoginGate", {
-                  message: "Sign in to create a Reel.",
-                });
-                return;
-              }
-
-              navigation.navigate("CreateReel");
-            }}
-            style={({ pressed }) => [
-              styles.createReelButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.createReelIcon}>＋</Text>
-          </Pressable>
         </View>
       </View>
     </View>
