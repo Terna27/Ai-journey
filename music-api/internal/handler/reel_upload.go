@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -595,6 +596,8 @@ func (h *ReelHandler) CreateMyReel(
 		captionPtr = &caption
 	}
 
+	publishedAt := time.Now().UTC()
+
 	created, err :=
 		h.Service.Create(
 			r.Context(),
@@ -624,17 +627,16 @@ func (h *ReelHandler) CreateMyReel(
 				Visibility: visibility,
 
 				/*
-				 * Direct Cloudinary upload is technically
-				 * playable immediately. When Salem-X moves to
-				 * FFmpeg/R2 processing, this will begin as
-				 * PENDING and the worker will promote it to
-				 * READY.
+				 * Cloudinary has already accepted the uploaded video.
+				 * This direct-upload path needs no separate FFmpeg render.
+				 * Publish automatically; admin moderation can still
+				 * reject or block the Reel afterward.
 				 */
-				ProcessingStatus: models.ReelProcessingPending,
+				ProcessingStatus: models.ReelProcessingReady,
 
-				ModerationStatus: models.ReelModerationPending,
+				ModerationStatus: models.ReelModerationApproved,
 
-				PublishedAt: nil,
+				PublishedAt: &publishedAt,
 			},
 		)
 

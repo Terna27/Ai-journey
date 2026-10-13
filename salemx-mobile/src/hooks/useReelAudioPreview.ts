@@ -24,6 +24,18 @@ export function useReelAudioPreview({
 
   const [error, setError] = useState("");
 
+  const mountedRef = useRef(true);
+  const previewGenerationRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      previewGenerationRef.current += 1;
+    };
+  }, []);
+
   const previewStartMSRef = useRef(0);
 
   const previewEndMSRef = useRef(0);
@@ -51,6 +63,7 @@ export function useReelAudioPreview({
   }, [musicVolume, player]);
 
   useEffect(() => {
+    previewGenerationRef.current += 1;
     setPreviewing(false);
     setError("");
 
@@ -106,6 +119,8 @@ export function useReelAudioPreview({
   }, [player, previewing, status.currentTime]);
 
   const stop = useCallback(() => {
+    previewGenerationRef.current += 1;
+
     /*
      * stop() is called only from active editor actions.
      * Still protect against native lifecycle races.
@@ -132,6 +147,8 @@ export function useReelAudioPreview({
 
       setError("");
 
+      const generation = ++previewGenerationRef.current;
+
       previewStartMSRef.current = Math.max(0, musicStartMS);
 
       previewEndMSRef.current = Math.max(previewStartMSRef.current, musicEndMS);
@@ -141,6 +158,13 @@ export function useReelAudioPreview({
          * START indicator is authoritative.
          */
         await player.seekTo(previewStartMSRef.current / 1000);
+
+        if (
+          !mountedRef.current ||
+          generation !== previewGenerationRef.current
+        ) {
+          return;
+        }
 
         player.volume = musicVolume;
 

@@ -14,6 +14,13 @@ import type {
   ReelShareResult,
 } from "../types/reel";
 
+export function deleteMyReel(reelID: number) {
+  return apiRequest<void>(`/api/v1/me/reels/${reelID}`, {
+    method: "DELETE",
+    authenticated: true,
+  });
+}
+
 export type ReelFeedMode = "for_you" | "following";
 
 type GetReelsOptions = {

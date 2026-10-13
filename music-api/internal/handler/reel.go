@@ -53,6 +53,35 @@ func optionalReelViewerUserID(
 	return &userID
 }
 
+// DeleteMyReel handles DELETE /api/v1/me/reels/{id}.
+// Only the Reel creator can delete it, regardless of processing or moderation status.
+func (h *ReelHandler) DeleteMyReel(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		WriteError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "user authentication is required")
+		return
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("id")), 10, 64)
+	if err != nil || id <= 0 {
+		WriteError(w, http.StatusBadRequest, "INVALID_REEL_ID", "reel id must be a positive integer")
+		return
+	}
+	err = h.Service.Delete(r.Context(), int64(userID), id)
+	switch {
+	case errors.Is(err, services.ErrReelForbidden):
+		WriteError(w, http.StatusForbidden, "REEL_FORBIDDEN", "you can only delete your own Reel")
+	case errors.Is(err, services.ErrReelNotFound):
+		WriteError(w, http.StatusNotFound, "REEL_NOT_FOUND", "reel not found")
+	case errors.Is(err, services.ErrReelInvalidInput):
+		WriteError(w, http.StatusBadRequest, "INVALID_REEL_ID", "invalid Reel id")
+	case err != nil:
+		log.Printf("DeleteMyReel: %v", err)
+		WriteError(w, http.StatusInternalServerError, "REEL_DELETE_FAILED", "could not delete Reel")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // GetMyReels handles:
 //
 //	GET /api/v1/me/reels?cursor=<cursor>&limit=20

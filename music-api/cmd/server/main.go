@@ -974,6 +974,17 @@ func main() {
 		),
 	)
 
+	mux.Handle(
+		"DELETE /api/v1/me/reels/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(reelHandler.DeleteMyReel),
+			),
+		),
+	)
+
 	// =========================
 	// REEL VIEW TRACKING
 	// =========================

@@ -516,7 +516,7 @@ export function CreateReelScreen() {
         </Pressable>
 
         <Text style={styles.moderationHint}>
-          New Reels are reviewed before appearing publicly.
+          Reels publish automatically after a successful upload. Community rules still apply.
         </Text>
       </ScrollView>
     </View>

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   Modal,
@@ -17,6 +18,7 @@ import { VideoView, useVideoPlayer } from "expo-video";
 
 import { APIError } from "../api/errors";
 import { getMyReels } from "../api/myReels";
+import { deleteMyReel } from "../api/reels";
 import { usePlayback } from "../context/PlaybackContext";
 import type { RootStackParamList } from "../navigation/types";
 import { colors } from "../theme";
@@ -180,10 +182,14 @@ function MyReelPlayer({
   item,
   visible,
   onClose,
+  onDelete,
+  deleting,
 }: {
   item: ReelFeedItem | null;
   visible: boolean;
   onClose: () => void;
+  onDelete: () => void;
+  deleting: boolean;
 }) {
   const videoURL = item?.reel.video_url?.trim() ?? null;
 
@@ -312,6 +318,20 @@ function MyReelPlayer({
           <Text style={styles.closeText}>×</Text>
         </Pressable>
 
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Delete Reel"
+          disabled={deleting}
+          onPress={onDelete}
+          style={{ position: "absolute", top: 75, right: 18, zIndex: 20,
+            paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10,
+            backgroundColor: "rgba(170,25,35,0.94)" }}
+        >
+          <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>
+            {deleting ? "Deleting..." : "Delete Reel"}
+          </Text>
+        </Pressable>
+
         <View pointerEvents="none" style={styles.playerDetails}>
           <Text numberOfLines={3} style={styles.playerCaption}>
             {item.reel.caption?.trim() || "Untitled Reel"}
@@ -354,6 +374,7 @@ export function MyReelsScreen() {
   const [items, setItems] = useState<ReelFeedItem[]>([]);
 
   const [selectedItem, setSelectedItem] = useState<ReelFeedItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [nextCursor, setNextCursor] = useState<string | null>(null);
 
@@ -464,6 +485,28 @@ export function MyReelsScreen() {
 
       resumeNormalMusic();
     }
+  };
+
+  const confirmDelete = () => {
+    if (!selectedItem || deleting) return;
+    const reelID = selectedItem.reel.id;
+    Alert.alert("Delete Reel?", "This Reel will disappear from Salemx. This action cannot be undone in the app.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => {
+        setDeleting(true);
+        void (async () => {
+          try {
+            await deleteMyReel(reelID);
+            closeReel();
+            setItems((current) => current.filter((entry) => entry.reel.id !== reelID));
+          } catch (deleteError) {
+            Alert.alert("Could not delete Reel", resolveErrorMessage(deleteError));
+          } finally {
+            setDeleting(false);
+          }
+        })();
+      } },
+    ]);
   };
 
   return (
@@ -594,6 +637,8 @@ export function MyReelsScreen() {
         item={selectedItem}
         visible={selectedItem !== null}
         onClose={closeReel}
+        onDelete={confirmDelete}
+        deleting={deleting}
       />
     </View>
   );
