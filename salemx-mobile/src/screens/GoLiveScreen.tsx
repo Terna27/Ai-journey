@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
   Pressable,
@@ -28,6 +28,7 @@ import {
   updatePodcast,
   uploadPodcastArtwork,
 } from "../api/podcasts";
+import { preparePodcastArtworkUpload } from "../utils/podcastArtworkUpload";
 import { APIError } from "../api/errors";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
 import { useAuth } from "../context/AuthContext";
@@ -222,7 +223,11 @@ export function GoLiveScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
-  const { status } = useAuth();
+  const { status, user } = useAuth();
+  const accountRef=useRef(user?.id);accountRef.current=user?.id;
+  const createdDraftRef=useRef<number|null>(null);
+  const creatingRef=useRef(false);
+  useEffect(()=>{createdDraftRef.current=null;creatingRef.current=false;setBusy(null)},[user?.id]);
 
   const authenticated = status === "authenticated";
 
@@ -390,50 +395,33 @@ export function GoLiveScreen() {
   }
 
   async function handleCreatePodcast() {
-    if (!newTitle.trim()) {
-      setError("Podcast title is required.");
-      return;
-    }
-
-    if (!newArtwork) {
-      setError("Choose podcast artwork before creating the show.");
-      return;
-    }
-
-    setBusy("create-podcast");
-    setError(null);
-    setNotice(null);
-
+    if(creatingRef.current||busy!==null)return;
+    if(!authenticated){setError("Sign in before creating a podcast.");return}
+    if(!newTitle.trim()){setError("Podcast title is required.");return}
+    if(!newArtwork){setError("Choose podcast artwork before creating the show.");return}
+    const account=user?.id;creatingRef.current=true;setBusy("create-podcast");setError(null);setNotice(null);
+    let stage="Preparing artwork";let prepared:ReturnType<typeof preparePodcastArtworkUpload>|undefined;
     try {
-      const created = await createPodcast({
-        title: newTitle.trim(),
-        description: newDescription.trim(),
-        category: newCategory.trim() || "Talk",
-        is_explicit: false,
-      });
-
-      await uploadPodcastArtwork(created.id, artworkFormData(newArtwork));
-
-      const published = await updatePodcast(created.id, {
-        status: "PUBLISHED",
-      });
-
-      setNewTitle("");
-      setNewDescription("");
-      setNewCategory("Talk");
-      setNewArtwork(null);
-      setShowCreateForm(false);
-      setSelectedPodcastID(published.id);
-      setNotice(
-        "Podcast created and published. You can schedule your first live episode now.",
-      );
-
-      await refreshMyPodcasts();
-    } catch (error) {
-      setError(messageFromError(error));
-    } finally {
-      setBusy(null);
-    }
+      prepared=preparePodcastArtworkUpload(newArtwork);
+      const input={title:newTitle.trim(),description:newDescription.trim(),category:newCategory.trim()||"Talk",is_explicit:false};
+      stage="Creating podcast draft";
+      let id=createdDraftRef.current;
+      if(id===null){const created=await createPodcast(input);if(accountRef.current!==account)return;id=created.id;createdDraftRef.current=id;setSelectedPodcastID(id)}
+      else{stage="Updating saved draft";await updatePodcast(id,input);if(accountRef.current!==account)return}
+      stage="Uploading podcast artwork";setNotice("Draft saved. Uploading artwork…");
+      await uploadPodcastArtwork(id,prepared.form);if(accountRef.current!==account)return;
+      stage="Publishing podcast";setNotice("Artwork uploaded. Publishing…");
+      const published=await updatePodcast(id,{status:"PUBLISHED"});if(accountRef.current!==account)return;
+      createdDraftRef.current=null;setNewTitle("");setNewDescription("");setNewCategory("Talk");setNewArtwork(null);setShowCreateForm(false);setSelectedPodcastID(published.id);
+      setNotice("Podcast created and published. You can schedule your first live episode now.");
+      stage="Refreshing your podcast list";await refreshMyPodcasts();
+    } catch(error) {
+      if(accountRef.current!==account)return;
+      const detail=messageFromError(error);const saved=createdDraftRef.current;
+      setError(`${stage} failed: ${detail}${saved!==null?` Your draft (#${saved}) is saved. Tap Create & publish again to continue that draft.`:""}`);
+      setNotice(saved!==null?"Your podcast draft is saved; the remaining step can be retried.":null);
+      if(saved!==null)void refreshMyPodcasts().catch(()=>{});
+    } finally {prepared?.cleanup();if(accountRef.current===account){creatingRef.current=false;setBusy(null)}}
   }
 
   async function handlePublishSelectedPodcast() {

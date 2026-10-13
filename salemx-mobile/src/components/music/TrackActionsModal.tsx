@@ -1,250 +1,56 @@
-import { usePlayback } from "../../context/PlaybackContext";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-
-import type { MusicTrack } from "../../types/music";
-
-import type { TrackAction, TrackActionID } from "../../types/trackActions";
-
-import { colors, radius, spacing } from "../../theme";
-
-import { Artwork } from "./Artwork";
-
-type Props = {
-  visible: boolean;
-  track: MusicTrack | null;
-  actions: TrackAction[];
-  busyAction?: TrackActionID | null;
-  error?: string;
-  onAction: (action: TrackAction, track: MusicTrack) => void;
-  onClose: () => void;
-};
-
-export function TrackActionsModal({
-  visible,
-  track,
-  actions,
-  busyAction = null,
-  error = "",
-  onAction,
-  onClose,
-}: Props) {
-  const playback = usePlayback();
-  if (!track) {
-    return null;
-  }
-
-  const busy = busyAction !== null;
-
-  const handleClose = () => {
-    if (!busy) {
-      onClose();
-    }
-  };
-
-  return (
-    <Modal
-      animationType="none"
-      hardwareAccelerated
-      onRequestClose={handleClose}
-      statusBarTranslucent
-      transparent
-      visible={visible}
-    >
-      <View style={styles.root}>
-        <Pressable
-          accessibilityLabel="Close track options"
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={handleClose}
-          style={styles.backdrop}
-        />
-
-        <View accessibilityViewIsModal style={styles.sheet}>
-          <View style={styles.handle} />
-
-          <View style={styles.trackHeader}>
-            <Artwork
-              uri={track.image_url}
-              label={`${track.song_title} artwork`}
-              size={56}
-              radiusValue={radius.sm}
-            />
-
-            <View style={styles.trackCopy}>
-              <Text numberOfLines={1} style={styles.trackTitle}>
-                {track.song_title}
-              </Text>
-
-              <Text numberOfLines={1} style={styles.artistName}>
-                {track.artist_name}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          {error ? (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {error}
-            </Text>
-          ) : null}
-
-          {!playback.partyMode && Boolean(track.audio_url?.trim()) && <>
-            <Pressable accessibilityRole="button" disabled={busy} style={styles.action} onPress={() => {playback.enqueueTrack(track, true); onClose();}}><Text style={styles.actionText}>Play next</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={busy} style={styles.action} onPress={() => {playback.enqueueTrack(track); onClose();}}><Text style={styles.actionText}>Add to queue</Text></Pressable>
-          </>}
-          {actions.map((action) => {
-            const actionBusy = busyAction === action.id;
-
-            return (
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                key={action.id}
-                onPress={() => {
-                  onAction(action, track);
-                }}
-                style={({ pressed }) => [
-                  styles.action,
-                  pressed && !busy && styles.pressed,
-                  busy && styles.disabled,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.actionText,
-                    action.destructive && styles.destructiveText,
-                  ]}
-                >
-                  {actionBusy ? "Working..." : action.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={handleClose}
-            style={({ pressed }) => [
-              styles.cancel,
-              pressed && !busy && styles.pressed,
-            ]}
-          >
-            <Text style={styles.cancelText}>Cancel</Text>
-          </Pressable>
-        </View>
-      </View>
-    </Modal>
-  );
+import {useEffect,useRef,useState} from 'react';
+import {ActivityIndicator,Modal,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useNavigation} from '@react-navigation/native';
+import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
+import {Ionicons} from '@expo/vector-icons';
+import type {MusicTrack} from '../../types/music';
+import type {TrackAction,TrackActionID} from '../../types/trackActions';
+import type {RootStackParamList} from '../../navigation/types';
+import type {Playlist} from '../../types/playlist';
+import {getMyPlaylists,addTrackToPlaylist} from '../../api/playlists';
+import {getSongRadio} from '../../api/radio';
+import {getAPIErrorMessage} from '../../api/errorMessages';
+import {excludedRecommendationIDs,setRecommendationExcluded} from '../../utils/recommendationPreferences';
+import {useAuth} from '../../context/AuthContext';
+import {usePlayback} from '../../context/PlaybackContext';
+import {useLikedMusic} from '../../hooks/useLikedMusic';
+import {colors} from '../../theme';
+import {Artwork} from './Artwork';
+import {SongShareCode} from './SongShareCode';
+type Props={visible:boolean;track:MusicTrack|null;actions?:TrackAction[];busyAction?:TrackActionID|null;error?:string;onAction?:(action:TrackAction,track:MusicTrack)=>void;onClose:()=>void;onRemoveFromPlaylist?:()=>void};
+export function TrackActionsModal(props:Props){const {user}=useAuth();return <SongActionMenu key={`${user?.id??'guest'}:${props.track?.id??'none'}`} {...props}/>;}
+function SongActionMenu({visible,track,actions=[],busyAction=null,error='',onAction,onClose,onRemoveFromPlaylist}:Props){
+ const playback=usePlayback(),auth=useAuth(),navigation=useNavigation<NativeStackNavigationProp<RootStackParamList>>();const liked=useLikedMusic(visible&&auth.status==='authenticated');const {height}=useWindowDimensions();const insets=useSafeAreaInsets();
+ const [page,setPage]=useState<'menu'|'playlists'|'connections'|'credits'|'code'>('menu'),[playlists,setPlaylists]=useState<Playlist[]>([]),[related,setRelated]=useState<MusicTrack[]>([]),[excluded,setExcluded]=useState(false),[busy,setBusy]=useState(false),[localError,setError]=useState('');const generation=useRef(0),controller=useRef<AbortController|null>(null),working=useRef(false);
+ useEffect(()=>{if(visible&&auth.status==='authenticated')void liked.refresh?.()},[auth.user?.id]);
+ useEffect(()=>{generation.current++;controller.current?.abort();setPage('menu');setError('');setBusy(false);working.current=false;setPlaylists([]);setRelated([]);setExcluded(false);const token=generation.current;if(visible&&track)void excludedRecommendationIDs().then(ids=>{if(token===generation.current)setExcluded(ids.includes(track.id))});return()=>{generation.current++;controller.current?.abort()}},[visible,track?.id,auth.user?.id]);
+ if(!track)return null;const selected=track;const blocked=busy||busyAction!==null;
+ const close=()=>{generation.current++;controller.current?.abort();onClose()};
+ const authenticated=(work:()=>void)=>{if(auth.status!=='authenticated'){close();navigation.navigate('LoginGate',{message:'Sign in to use this song action.'});return}work()};
+ async function run(work:(signal:AbortSignal)=>Promise<void>){if(working.current||busyAction!==null)return;working.current=true;setBusy(true);setError('');const token=++generation.current;controller.current?.abort();const request=new AbortController();controller.current=request;try{await work(request.signal)}catch(err){if(token===generation.current&&!request.signal.aborted)setError(getAPIErrorMessage(err))}finally{if(token===generation.current){working.current=false;setBusy(false)}}}
+ const current=(signal:AbortSignal)=>!signal.aborted;
+ async function radio(signal:AbortSignal,connections:boolean){const result=await getSongRadio(selected.id,[],signal);if(!current(signal))return;if(connections){setRelated(result.tracks);setPage('connections');return}if(!playback.autoplayEnabled)playback.toggleAutoplay();playback.play({track:selected,queue:[selected,...result.tracks],startIndex:0,source:{type:'radio',id:selected.id,title:`${selected.song_title} Radio`}});close();navigation.navigate('NowPlaying')}
+ const item=(label:string,icon:React.ComponentProps<typeof Ionicons>['name'],work:()=>void,disabled=false)=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label} disabled={blocked||disabled} onPress={work} style={[styles.action,(blocked||disabled)&&styles.disabled]}><Ionicons name={icon} size={25} color={colors.textSecondary}/><Text style={styles.actionText}>{label}</Text></Pressable>;
+ return <Modal visible={visible} transparent animationType="fade" hardwareAccelerated onRequestClose={close}><View style={styles.root}><Pressable accessibilityRole="button" accessibilityLabel="Close song menu" onPress={close} style={styles.backdrop}/><View accessibilityViewIsModal style={[styles.sheet,{maxHeight:height*0.88,paddingBottom:Math.max(16,insets.bottom)}]}><View style={styles.handle}/><View style={styles.trackHeader}><Artwork uri={selected.image_url} label={`${selected.song_title} artwork`} size={60} radiusValue={10}/><View style={styles.copy}><Text numberOfLines={2} style={styles.trackTitle}>{selected.song_title}</Text><Text numberOfLines={2} style={styles.subtitle}>{selected.artist_name}{selected.genre?` · ${selected.genre}`:''}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close song menu" style={styles.close} onPress={close}><Ionicons name="close" size={24} color={colors.textPrimary}/></Pressable></View><View style={styles.divider}/>{blocked&&<ActivityIndicator color={colors.primaryOrange}/>}{!!(localError||error)&&<Text accessibilityRole="alert" style={styles.error}>{localError||error}</Text>}
+ <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:12}}>{page!=='menu'&&item('Back to song menu','arrow-back',()=>{controller.current?.abort();setPage('menu')})}
+ {page==='menu'?<>
+ {item(liked.isLiked(selected.id)?'Remove from Liked Songs':'Add to Liked Songs',liked.isLiked(selected.id)?'heart':'heart-outline',()=>authenticated(()=>void run(async()=>{if(liked.isLiked(selected.id))await liked.unlike(selected.id);else await liked.like(selected.id)})),liked.loading)}
+ {item('Add to playlist','add-circle-outline',()=>authenticated(()=>void run(async signal=>{const values=await getMyPlaylists();if(current(signal)){setPlaylists(values);setPage('playlists')}})))}
+ {item('Play next','play-forward-outline',()=>authenticated(()=>{playback.enqueueTrack(selected,true);close()}),playback.partyMode||!selected.audio_url?.trim())}
+ {item('Add to Queue','list-outline',()=>authenticated(()=>{playback.enqueueTrack(selected);close()}),playback.partyMode||!selected.audio_url?.trim())}
+ {item('Go to Queue','albums-outline',()=>{close();navigation.navigate('SongQueue')},playback.partyMode)}
+ {item('Go to album','disc-outline',()=>{if(selected.release_id!=null){close();navigation.navigate('ReleaseDetails',{releaseID:selected.release_id})}},selected.release_id==null)}
+ {item('Go to artist','person-outline',()=>{if(selected.artist_id!=null){close();navigation.navigate('ArtistDetails',{artistID:selected.artist_id})}},selected.artist_id==null)}
+ {item('Explore song connections','git-network-outline',()=>void run(signal=>radio(signal,true)))}
+ {item('Start a listening party','people-outline',()=>authenticated(()=>{close();navigation.navigate('ListeningParties',{track:selected})}),playback.partyMode||!selected.audio_url?.trim())}
+ {item(excluded?'Include in recommendations':'Exclude from recommendations','remove-circle-outline',()=>authenticated(()=>void run(async signal=>{await setRecommendationExcluded(selected.id,!excluded);if(current(signal))setExcluded(!excluded)})))}
+ {item('Go to song radio','radio-outline',()=>authenticated(()=>void run(signal=>radio(signal,false))),playback.partyMode||!selected.audio_url?.trim())}
+ {item('View song credits','document-text-outline',()=>setPage('credits'))}
+ {item('Show Salemx code','qr-code-outline',()=>setPage('code'))}
+ {onRemoveFromPlaylist&&item('Remove from this playlist','trash-outline',()=>{close();onRemoveFromPlaylist()})}
+ {item('View lyrics','musical-notes-outline',()=>authenticated(()=>{if(!playback.partyMode){if(playback.currentTrack?.id!==selected.id)playback.play({track:selected,queue:[selected],startIndex:0,source:{type:'library'}});close();navigation.navigate('NowPlaying')}}),playback.partyMode)}
+ </>:page==='playlists'?<><Text style={styles.heading}>Choose a playlist</Text>{!playlists.length&&<Text style={styles.subtitle}>You have no playlists yet.</Text>}{playlists.map(playlist=>item(playlist.name,'musical-notes-outline',()=>void run(async signal=>{await addTrackToPlaylist(playlist.id,selected.id);if(current(signal))close()})))}{item('Create a playlist','add',()=>{close();navigation.navigate('Playlists')})}</>:page==='connections'?<><Text style={styles.heading}>Song connections</Text><Text style={styles.subtitle}>Related music based on this artist and genre. Sample and collaborator information has not been supplied.</Text>{!related.length&&<Text style={styles.subtitle}>No related songs are available yet.</Text>}{related.map(song=>item(`${song.song_title} · ${song.artist_name}`,'musical-note',()=>authenticated(()=>{playback.play({track:song,queue:related,startIndex:related.findIndex(value=>value.id===song.id),source:{type:'radio',id:selected.id,title:'Song connections'}});close();navigation.navigate('NowPlaying')}),playback.partyMode))}</>:page==='credits'?<><Text style={styles.heading}>Song credits</Text><Text style={styles.subtitle}>Performing artist</Text><Text style={styles.trackTitle}>{selected.artist_name}</Text><Text style={styles.subtitle}>Genre</Text><Text style={styles.trackTitle}>{selected.genre||'Not provided'}</Text><Text style={styles.subtitle}>Songwriter, producer and label credits have not been supplied for this track.</Text></>:<SongShareCode track={selected}/>}
+ </ScrollView>{page==='menu'&&<Text style={styles.note}>Recommendation exclusions apply to song radio and discovery mixes on this device. Songs remain playable directly.</Text>}</View></View></Modal>;
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    justifyContent: "flex-end",
-  },
-
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0,0,0,0.68)",
-  },
-
-  sheet: {
-    backgroundColor: colors.surfaceElevated,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    borderWidth: 0,
-    borderBottomWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xxl,
-  },
-
-  handle: {
-    alignSelf: "center",
-    width: 42,
-    height: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.borderStrong,
-    marginBottom: spacing.lg,
-  },
-
-  trackHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-
-  trackCopy: {
-    flex: 1,
-    minWidth: 0,
-  },
-
-  trackTitle: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: "800",
-  },
-
-  artistName: {
-    marginTop: 4,
-    color: colors.textSecondary,
-    fontSize: 13,
-  },
-
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginTop: spacing.lg,
-    marginBottom: spacing.sm,
-  },
-
-  error: {
-    marginBottom: spacing.sm,
-    color: colors.error,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-
-  action: {
-    minHeight: 52,
-    justifyContent: "center",
-    borderBottomWidth: 0,
-    borderBottomColor: "#E6BE55",
-  },
-
-  actionText: {
-    color: colors.textPrimary,
-    fontSize: 15,
-    fontWeight: "600",
-  },
-
-  destructiveText: {
-    color: colors.error,
-  },
-
-  cancel: {
-    minHeight: 52,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceSoft,
-  },
-
-  cancelText: {
-    color: colors.textSecondary,
-    fontSize: 15,
-    fontWeight: "700",
-  },
-
-  pressed: {
-    opacity: 0.62,
-  },
-
-  disabled: {
-    opacity: 0.55,
-  },
-});
+const styles=StyleSheet.create({root:{flex:1,justifyContent:'flex-end'},backdrop:{...StyleSheet.absoluteFill,backgroundColor:'rgba(0,0,0,0.65)'},sheet:{backgroundColor:colors.nightshade,borderTopLeftRadius:10,borderTopRightRadius:10,paddingHorizontal:20,paddingTop:12},handle:{width:44,height:4,backgroundColor:'#777',alignSelf:'center',borderRadius:10,marginBottom:20},trackHeader:{flexDirection:'row',alignItems:'center',gap:12},copy:{flex:1},trackTitle:{color:colors.textPrimary,fontWeight:'800',fontSize:18},subtitle:{color:colors.textSecondary,lineHeight:21,marginVertical:6},close:{width:44,height:44,alignItems:'center',justifyContent:'center'},divider:{height:1,backgroundColor:'rgba(255,255,255,0.2)',marginVertical:18},action:{flexDirection:'row',alignItems:'center',gap:18,minHeight:58,paddingVertical:10},actionText:{color:colors.textPrimary,fontSize:16,flex:1},heading:{color:colors.textPrimary,fontSize:22,fontWeight:'800',marginVertical:12},disabled:{opacity:0.4},error:{color:colors.error,lineHeight:20,marginBottom:8},note:{color:colors.textMuted,fontSize:11,lineHeight:16,marginTop:8,marginBottom:8}});

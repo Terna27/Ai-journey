@@ -97,7 +97,8 @@
       "expo-video",
       "@react-native-google-signin/google-signin",
       "expo-font",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-iap"
     ],
     "extra": {
       "eas": {

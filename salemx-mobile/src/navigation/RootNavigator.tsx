@@ -2,6 +2,8 @@ import { PersistentMiniPlayer } from "../components/playback/PersistentMiniPlaye
 import { MusicTriviaScreen } from "../screens/library/MusicTriviaScreen";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArtistAlertsProvider } from "../context/ArtistAlertsContext";
+import { SongQueueScreen } from "../screens/playback/SongQueueScreen";
+import { PremiumScreen } from "../screens/library/PremiumScreen";
 import { ArtistAlertsScreen, ArtistAlertBell } from "../screens/library/ArtistAlertsScreen";
 import { ListeningRecapScreen } from "../screens/library/ListeningRecapScreen";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
@@ -191,7 +193,7 @@ export function RootNavigator() {
  useEffect(()=>{const show=Keyboard.addListener('keyboardDidShow',()=>setKeyboard(true));const hide=Keyboard.addListener('keyboardDidHide',()=>setKeyboard(false));return()=>{show.remove();hide.remove()}},[]);
 
   return (
-    <ArtistAlertsProvider><View style={{flex:1}}><Stack.Navigator screenListeners={({navigation})=>{openPlayer.current=()=>navigation.navigate('NowPlaying');return {state:event=>{const navState=event.data.state;const route=navState.routes[navState.index??0];setActiveRoute(route?.name??'MainTabs');const nested=route?.state;setActiveTab(nested?.routes[nested.index??0]?.name??'Home')}}}}
+    <ArtistAlertsProvider><View style={{flex:1}}><Stack.Navigator initialRouteName="MainTabs" screenListeners={({navigation})=>{openPlayer.current=()=>navigation.navigate('NowPlaying');return {state:event=>{const navState=event.data.state;const route=navState.routes[navState.index??0];setActiveRoute(route?.name??'MainTabs');const nested=route?.state;setActiveTab(nested?.routes[nested.index??0]?.name??'Home')}}}}
       screenOptions={{headerRight:()=> <ArtistAlertBell/>,
         headerStyle: {
           backgroundColor: colors.background,
@@ -219,6 +221,8 @@ export function RootNavigator() {
         navigationBarColor: colors.background,
       }}
     >
+      <Stack.Screen name="SongQueue" component={SongQueueScreen} options={{headerShown:false,presentation:"transparentModal"}}/>
+      <Stack.Screen name="Premium" component={PremiumScreen} options={{title:"Premium"}}/>
       <Stack.Screen
         name="MainTabs"
         component={MainTabs}

@@ -9,6 +9,8 @@ import {
   SafeAreaProvider,
 } from 'react-native-safe-area-context'
 
+import { RecommendationAccount } from './src/components/music/RecommendationAccount'
+import { PremiumProvider } from './src/context/PremiumContext'
 import { AuthProvider } from './src/context/AuthContext'
 import { PlatformSettingsProvider } from './src/context/PlatformSettingsContext'
 import { PlaybackProvider } from './src/context/PlaybackContext'
@@ -56,9 +58,9 @@ export default function App() {
 
           <PlatformSettingsProvider>
             <AuthProvider>
-              <PlaybackProvider>
+              <RecommendationAccount/><PremiumProvider><PlaybackProvider>
                 <AppNavigator />
-              </PlaybackProvider>
+              </PlaybackProvider></PremiumProvider>
             </AuthProvider>
           </PlatformSettingsProvider>
         </NavigationContainer>

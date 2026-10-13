@@ -9,6 +9,7 @@ import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
 
 const menuItems = [
+  { symbol: "✦", title: "Premium", subtitle: "Plans and subscription management", route: "Premium" as const },
   {
     symbol: "↺",
     title: "Recents",

@@ -1,3 +1,4 @@
+import { excludedRecommendationIDs } from './recommendationPreferences';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getDiscovery } from "../api/discovery";
 import { getMusic } from "../api/music";
@@ -16,7 +17,7 @@ export const personalKey = (userID: number, name: string) => `salemx:home:v1:${u
 export const mixKey = (id: MixID) => `salemx:mix:v1:${id}`;
 
 export async function readCache<T>(key: string): Promise<T | null> {
-  try { const raw = await AsyncStorage.getItem(key); return raw ? JSON.parse(raw) as T : null; }
+  try { const raw = await AsyncStorage.getItem(key); const value=raw?JSON.parse(raw):null; if(key.startsWith('salemx:mix:v1:')&&Array.isArray(value)){const excluded=await excludedRecommendationIDs();return value.filter(track=>!excluded.includes(track.id)) as T}return value as T|null; }
   catch { return null; }
 }
 export async function writeCache(key: string, value: unknown) {
@@ -34,9 +35,10 @@ export async function loadMix(id: MixID): Promise<MusicTrack[]> {
     const partyMoods = moods.filter(mood => mood.is_active && /party/i.test(`${mood.slug} ${mood.name}`));
     groups = await Promise.all(partyMoods.map(async mood => (await getMoodTracks(mood.slug)).tracks));
   }
+  const excluded = await excludedRecommendationIDs();
   const tracks = [...new Map(groups.flat().filter(track => track.audio_url?.trim()).map(track => [track.id, track])).values()].slice(0, 100);
   await writeCache(mixKey(id), tracks);
-  return tracks;
+  return tracks.filter(track=>!excluded.includes(track.id));
 }
 
 // Read every history page: the most recent page alone cannot identify the favourite.

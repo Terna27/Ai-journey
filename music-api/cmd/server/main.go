@@ -2200,6 +2200,16 @@ func main() {
 	// LISTENING HISTORY
 	// =========================
 
+	premium := &handler.PremiumHandler{Service: services.NewPremiumService(playlistRepo.DB)}
+	paystackPremium := &handler.PaystackPremiumHandler{Service: premium.Service.Paystack, Premium: premium.Service}
+	mux.HandleFunc("GET /premium", paystackPremium.Page)
+	mux.HandleFunc("GET /api/v1/premium/paystack/config", paystackPremium.Config)
+	mux.Handle("POST /api/v1/premium/paystack/checkout", collaborationAuth(paystackPremium.Initialize))
+	mux.Handle("POST /api/v1/premium/paystack/verify", collaborationAuth(paystackPremium.Verify))
+	mux.HandleFunc("POST /api/v1/premium/paystack/webhook", paystackPremium.Webhook)
+	mux.Handle("GET /api/v1/premium/config", collaborationAuth(premium.Config))
+	mux.Handle("GET /api/v1/me/premium", collaborationAuth(premium.Status))
+	mux.Handle("POST /api/v1/me/premium/verify", collaborationAuth(premium.Verify))
 	trivia := &handler.TriviaHandler{Repo: &repository.TriviaRepository{DB: playlistRepo.DB}}
 	mux.Handle("POST /api/v1/trivia", collaborationAuth(trivia.Create))
 	mux.Handle("POST /api/v1/trivia/join", collaborationAuth(trivia.Join))

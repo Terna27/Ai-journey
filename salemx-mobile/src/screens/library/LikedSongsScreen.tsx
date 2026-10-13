@@ -106,7 +106,7 @@ export function LikedSongsScreen() {
                   },
                 })
               }
-              onMorePress={() => confirmUnlike(track)}
+              onMenuClose={() => void load()}
             />
           ))}
         </View>

@@ -54,8 +54,10 @@ export type RootStackParamList = {
     name: string;
   };
   LikedSongs: undefined;
-  ListeningParties: undefined;
+  ListeningParties: { track?: import("../types/music").MusicTrack } | undefined;
+  SongQueue: undefined;
   ListeningParty: { id: string; code?: string };
+  Premium: undefined;
   Playlists: undefined;
   PlaylistDetails: {
     playlistID: number;

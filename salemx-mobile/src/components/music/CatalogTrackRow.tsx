@@ -1,5 +1,6 @@
-import { usePlayback } from "../../context/PlaybackContext";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import {useState} from "react";
+import {TrackActionsModal} from "./TrackActionsModal";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { MusicTrack } from "../../types/music";
 import { colors, radius, spacing } from "../../theme";
@@ -11,6 +12,8 @@ type Props = {
   showArtist?: boolean;
   onPress?: () => void;
   onMorePress?: () => void;
+  onMenuClose?:()=>void;
+  onRemoveFromPlaylist?:()=>void;
 };
 
 export function CatalogTrackRow({
@@ -18,19 +21,15 @@ export function CatalogTrackRow({
   index,
   showArtist = true,
   onPress,
-  onMorePress,
+  onMorePress,onMenuClose,onRemoveFromPlaylist,
 }: Props) {
-  const playback = usePlayback();
-  const showQueueOptions = () => Alert.alert(track.song_title, 'Queue options', [
-    {text: 'Play next', onPress: () => playback.enqueueTrack(track, true)},
-    {text: 'Add to queue', onPress: () => playback.enqueueTrack(track)},
-    {text: 'Cancel', style: 'cancel'},
-  ]);
-  const moreAction = onMorePress ?? (!playback.partyMode && track.audio_url?.trim() ? showQueueOptions : undefined);
+  const [menuOpen,setMenuOpen]=useState(false);
+  const moreAction = onMorePress ?? (()=>setMenuOpen(true));
   const trackNumber = track.track_number ?? index;
 
   return (
     <View style={styles.container}>
+      {menuOpen&&<TrackActionsModal visible track={track} onRemoveFromPlaylist={onRemoveFromPlaylist} onClose={()=>{setMenuOpen(false);onMenuClose?.()}}/>}
       {trackNumber !== undefined ? (
         <View style={styles.trackNumber}>
           <Text style={styles.trackNumberText}>{trackNumber}</Text>

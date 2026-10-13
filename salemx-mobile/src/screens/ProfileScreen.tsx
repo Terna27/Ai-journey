@@ -101,6 +101,8 @@ export function ProfileScreen() {
     return (
       <View style={styles.centered}>
         <PlatformBrand compact />
+      <Pressable accessibilityRole="button" onPress={() => navigation.navigate("Premium")} style={{minHeight:48,padding:12,backgroundColor:colors.nightshade,borderRadius:10,marginVertical:12}}><Text style={{color:colors.primaryOrange,fontWeight:"800"}}>✦ Premium · Plans and subscription</Text></Pressable>
+
 
         <Text style={styles.guestTitle}>Your Salem-X account</Text>
 

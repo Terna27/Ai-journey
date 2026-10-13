@@ -1,0 +1,10 @@
+import {authApi} from './client';
+export type PremiumStatus={provider?:'google_play'|'paystack';active:boolean;expires_at:string|null;auto_renew:boolean;state:string};
+export type PremiumConfig={enabled:boolean;account_id:string;monthly_product:string;annual_product:string;package_name:string};
+export const getPremiumStatus=()=>authApi.get<PremiumStatus>('/api/v1/me/premium');
+export const getPremiumConfig=()=>authApi.get<PremiumConfig>('/api/v1/premium/config');
+export const verifyPremiumPurchase=(purchase_token:string)=>authApi.post<PremiumStatus>('/api/v1/me/premium/verify',{purchase_token});
+export type PaystackPremiumConfig={enabled:boolean;currency:string;monthly_amount:number;annual_amount:number;renewal:'manual'};
+export const getPaystackPremiumConfig=()=>authApi.get<PaystackPremiumConfig>('/api/v1/premium/paystack/config');
+export const startPaystackPremium=(period:'monthly'|'annual')=>authApi.post<{authorization_url:string;reference:string}>('/api/v1/premium/paystack/checkout',{period});
+export const verifyPaystackPremium=(reference:string)=>authApi.post<PremiumStatus>('/api/v1/premium/paystack/verify',{reference});

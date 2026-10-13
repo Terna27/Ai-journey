@@ -185,7 +185,7 @@ export function PlaylistDetailsScreen({ route, navigation }: Props) {
                     },
                   })
                 }
-                onMorePress={isOwner ? () => confirmRemoveTrack(track.id, track.song_title) : undefined}
+                onRemoveFromPlaylist={isOwner ? () => confirmRemoveTrack(track.id, track.song_title) : undefined}
               />
             ))}
           </View>

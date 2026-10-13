@@ -20,6 +20,7 @@ import { getAPIErrorMessage } from "../api/errorMessages";
 
 import { getListeningHistory } from "../api/playback";
 
+import { usePremium } from "../context/PremiumContext";
 import { getHomePromotions } from "../api/homePromotions";
 
 import { getPodcastByID } from "../api/podcasts";
@@ -189,8 +190,10 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
     ListeningHistoryItem[]
   >([]);
 
-  const [homePromotions, setHomePromotions] =
+  const {active: premiumActive} = usePremium();
+  const [allHomePromotions, setHomePromotions] =
     useState<PublicHomePromotions>(emptyPromotions);
+  const homePromotions = premiumActive ? {after_new_music: allHomePromotions.after_new_music.filter(item => !item.content_type.endsWith("_AD")),after_new_releases: allHomePromotions.after_new_releases.filter(item => !item.content_type.endsWith("_AD"))} : allHomePromotions;
 
   const loadHome = useCallback(async () => {
     setDiscoveryState("loading");
@@ -451,6 +454,8 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
         <Text style={styles.greeting}>
           {firstName ? `Good to see you, ${firstName}.` : "Good to see you."}
         </Text>
+
+        <Pressable accessibilityRole="button" accessibilityLabel="Open Premium subscriptions" onPress={() => navigation.navigate("Premium")} style={{alignSelf:"flex-start",minHeight:44,justifyContent:"center",paddingHorizontal:12,backgroundColor:colors.nightshade,borderRadius:10,marginBottom:12}}><Text style={{color:colors.primaryOrange,fontWeight:"800"}}>✦ Premium · View plans</Text></Pressable>
 
         {featuredArtist ? (
           <FeaturedArtistHero
