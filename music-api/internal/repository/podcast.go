@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -12,6 +11,7 @@ import (
 )
 
 var (
+	ErrPodcastBusy       = errors.New("End the live broadcast and wait for its recording to finish before deleting this podcast.")
 	ErrPodcastSlugExists = errors.New(
 		"podcast slug already exists",
 	)
@@ -439,25 +439,40 @@ func (r *PodcastRepository) DeletePodcast(
 	id int64,
 	ownerUserID int,
 ) error {
-	commandTag, err := r.db.Exec(
-		ctx,
-		`
-			DELETE FROM podcasts
-			WHERE id = $1
-			  AND owner_user_id = $2
-		`,
-		id,
-		ownerUserID,
-	)
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
-
-	if commandTag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
+	defer tx.Rollback(ctx)
+	var locked int64
+	if err = tx.QueryRow(ctx, `SELECT id FROM podcasts WHERE id=$1 AND owner_user_id=$2 FOR UPDATE`, id, ownerUserID).Scan(&locked); err != nil {
+		return err
 	}
-
-	return nil
+	rows, err := tx.Query(ctx, `SELECT l.status,l.recording_status FROM podcast_live_sessions l JOIN podcast_episodes e ON e.id=l.episode_id WHERE e.podcast_id=$1 FOR UPDATE OF l`, id)
+	if err != nil {
+		return err
+	}
+	busy := false
+	for rows.Next() {
+		var status, recording string
+		if err = rows.Scan(&status, &recording); err != nil {
+			rows.Close()
+			return err
+		}
+		busy = busy || status == "LIVE" || recording == "STARTING" || recording == "RECORDING" || recording == "PROCESSING"
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if busy {
+		return ErrPodcastBusy
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM podcasts WHERE id=$1 AND owner_user_id=$2`, id, ownerUserID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (r *PodcastRepository) CreateEpisode(
@@ -844,27 +859,40 @@ func (r *PodcastRepository) DeleteEpisode(
 	id int64,
 	ownerUserID int,
 ) error {
-	commandTag, err := r.db.Exec(
-		ctx,
-		`
-			DELETE FROM podcast_episodes pe
-			USING podcasts p
-			WHERE pe.id = $1
-			  AND p.id = pe.podcast_id
-			  AND p.owner_user_id = $2
-		`,
-		id,
-		ownerUserID,
-	)
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return err
 	}
-
-	if commandTag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
+	defer tx.Rollback(ctx)
+	var locked int64
+	if err = tx.QueryRow(ctx, `SELECT pe.id FROM podcast_episodes pe JOIN podcasts p ON p.id=pe.podcast_id WHERE pe.id=$1 AND p.owner_user_id=$2 FOR UPDATE OF pe`, id, ownerUserID).Scan(&locked); err != nil {
+		return err
 	}
-
-	return nil
+	rows, err := tx.Query(ctx, `SELECT status,recording_status FROM podcast_live_sessions WHERE episode_id=$1 FOR UPDATE`, id)
+	if err != nil {
+		return err
+	}
+	busy := false
+	for rows.Next() {
+		var status, recording string
+		if err = rows.Scan(&status, &recording); err != nil {
+			rows.Close()
+			return err
+		}
+		busy = busy || status == "LIVE" || recording == "STARTING" || recording == "RECORDING" || recording == "PROCESSING"
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if busy {
+		return ErrPodcastBusy
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM podcast_episodes WHERE id=$1`, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func mapPodcastDatabaseError(

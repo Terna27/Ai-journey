@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { RouteProp } from "@react-navigation/native";
 
-import { getPodcastBySlug } from "../../api/podcasts";
+import { recordPodcastVisit, getPodcastBySlug } from "../../api/podcasts";
 import { Screen } from "../../components/layout/Screen";
 import { PodcastArtwork } from "../../components/podcast/PodcastArtwork";
 import { ErrorState, LoadingState } from "../../components/states";
@@ -39,7 +39,7 @@ export function PodcastDetailsScreen({ route }: Props) {
     setLoading(true);
     setError("");
     void getPodcastBySlug(route.params.slug)
-      .then((value) => active && setDetails(value))
+      .then((value) => {if(active){setDetails(value);void recordPodcastVisit(value.podcast.id).catch(()=>{})}})
       .catch((reason) => {
         if (active)
           setError(

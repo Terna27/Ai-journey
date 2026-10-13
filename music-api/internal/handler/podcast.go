@@ -1084,6 +1084,10 @@ func writePodcastServiceError(
 	err error,
 	internalMessage string,
 ) {
+	if errors.Is(err, repository.ErrPodcastBusy) {
+		WriteError(w, http.StatusConflict, "PODCAST_BUSY", err.Error())
+		return
+	}
 	switch {
 	case errors.Is(
 		err,

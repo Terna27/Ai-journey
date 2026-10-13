@@ -1197,6 +1197,8 @@ func main() {
 	// PUBLIC PODCASTS
 	// =========================
 
+	mux.HandleFunc("GET /api/v1/podcasts/monthly-top", podcastHandler.MonthlyPodcasts)
+	mux.HandleFunc("POST /api/v1/podcasts/{id}/visit", podcastHandler.RecordPodcastVisit)
 	mux.HandleFunc(
 		"GET /api/v1/podcasts",
 		podcastHandler.GetPublishedPodcasts,

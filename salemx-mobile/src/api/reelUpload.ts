@@ -24,6 +24,12 @@ export type CreateReelUploadInput = {
 };
 
 export function createReelUpload(input: CreateReelUploadInput) {
+  if (!Number.isFinite(input.durationMS) ||
+      input.durationMS <= 0 ||
+      Math.round(input.durationMS) > 180_000) {
+    throw new Error("Reels must be between 1 millisecond and 3 minutes long.");
+  }
+
   const form = new FormData();
 
   /*

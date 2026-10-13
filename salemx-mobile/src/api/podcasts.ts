@@ -198,3 +198,9 @@ export function getPodcastListeningHistory(limit = 20, offset = 0) {
     `/api/v1/me/podcast-listening-history?limit=${limit}&offset=${offset}`,
   );
 }
+
+export function deletePodcast(id:number){return authApi.delete<void>(`/api/v1/me/podcasts/${id}`)}
+export function updatePodcastEpisode(id:number,input:{status?:"PUBLISHED"|"DRAFT";duration_ms?:number}){return authApi.patch<PodcastEpisode>(`/api/v1/me/podcast-episodes/${id}`,input)}
+export type MonthlyPodcast = {podcast:Podcast;monthly_visits:number};
+export function getMonthlyPodcasts(){return api.get<MonthlyPodcast[]>("/api/v1/podcasts/monthly-top")}
+export async function recordPodcastVisit(id:number){const storage=(await import('@react-native-async-storage/async-storage')).default;let visitor=await storage.getItem('podcast-visitor');if(!visitor){visitor=`visitor_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;await storage.setItem('podcast-visitor',visitor)}return api.post<void>(`/api/v1/podcasts/${id}/visit`,{visitor})}

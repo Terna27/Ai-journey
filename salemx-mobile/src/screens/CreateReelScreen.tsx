@@ -43,6 +43,8 @@ function errorMessage(error: unknown) {
   return "Could not upload your Reel.";
 }
 
+const MAX_REEL_DURATION_MS = 180_000;
+
 export function CreateReelScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -165,6 +167,18 @@ export function CreateReelScreen() {
       return;
     }
 
+    const durationMS = Math.round(asset.duration ?? 0);
+
+    if (!Number.isFinite(durationMS) || durationMS <= 0) {
+      setError("Could not determine the video duration. Please choose another video.");
+      return;
+    }
+
+    if (durationMS > MAX_REEL_DURATION_MS) {
+      setError("Reels must be 3 minutes or shorter. Choose a shorter video.");
+      return;
+    }
+
     audioPreview.stop();
     setVideo(asset);
   };
@@ -196,6 +210,11 @@ export function CreateReelScreen() {
 
     if (!video) {
       setError("Choose a video before posting.");
+      return;
+    }
+
+    if (videoDurationMS > MAX_REEL_DURATION_MS) {
+      setError("Reels must be 3 minutes or shorter.");
       return;
     }
 
@@ -278,6 +297,10 @@ export function CreateReelScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
+        <Text style={{ color: "#FFFFFF", marginBottom: 10, fontSize: 12 }}>
+          Maximum Reel length: 3 minutes (180 seconds)
+        </Text>
+
         <ReelVideoPreview
           video={video}
           originalAudioVolume={editor.originalAudioVolume}

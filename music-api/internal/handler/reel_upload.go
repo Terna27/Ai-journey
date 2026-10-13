@@ -20,6 +20,7 @@ import (
 
 const (
 	maxReelVideoSize         = int64(100 << 20)
+	maxReelDurationMS        = int64(180_000)
 	maxReelPosterSize        = int64(10 << 20)
 	maxReelUploadRequestSize = int64(115 << 20)
 	reelMultipartMemory      = int64(16 << 20)
@@ -320,12 +321,13 @@ func (h *ReelHandler) CreateMyReel(
 		)
 
 	if parseErr != nil ||
-		durationMS <= 0 {
+		durationMS <= 0 ||
+		durationMS > maxReelDurationMS {
 		WriteError(
 			w,
 			http.StatusBadRequest,
 			"INVALID_REEL_DURATION",
-			"duration_ms must be a positive integer",
+			"duration_ms must be between 1 and 180000 milliseconds",
 		)
 		return
 	}

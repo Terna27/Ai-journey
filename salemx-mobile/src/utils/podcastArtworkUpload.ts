@@ -10,5 +10,5 @@ export function preparePodcastArtworkUpload(asset:ImagePickerAsset){
  const size=source.size??asset.fileSize??0;if(size>10*1024*1024)throw Error('Podcast artwork must be 10 MB or smaller. Choose a smaller image.');if(size<=0)throw Error('The selected image is empty or unreadable. Choose it again.');
  const file=new File(Paths.cache,`podcast-artwork-${Date.now()}-${Math.random().toString(16).slice(2)}.${extension}`);source.copy(file);
  const form=new FormData();form.append('artwork',{uri:file.uri,name:file.name,type} as unknown as Blob);
- return {form,cleanup:()=>{try{if(file.exists)file.delete()}catch{/* Cache cleanup is best effort. */}}};
+ return {form,uri:file.uri,type,cleanup:()=>{try{if(file.exists)file.delete()}catch{/* Cache cleanup is best effort. */}}};
 }

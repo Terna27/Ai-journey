@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strings"
+	"time"
 
 	"music-api/internal/middleware"
 	"music-api/internal/services"
@@ -271,6 +272,10 @@ func (h *PodcastHandler) UpdateEpisodeMedia(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(10 * time.Minute))
+	_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Minute))
+
 	userID, ok :=
 		middleware.UserIDFromContext(
 			r.Context(),

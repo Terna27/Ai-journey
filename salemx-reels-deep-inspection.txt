@@ -1,0 +1,1988 @@
+
+=================================================================
+music-api/internal/handler/reel_upload.go
+=================================================================
+   1: package handler
+   2: 
+   3: import (
+   4: 	"errors"
+   5: 	"fmt"
+   6: 	"io"
+   7: 	"log"
+   8: 	"math"
+   9: 	"mime/multipart"
+  10: 	"net/http"
+  11: 	"strconv"
+  12: 	"strings"
+  13: 
+  14: 	"github.com/jackc/pgx/v5"
+  15: 
+  16: 	"music-api/internal/middleware"
+  17: 	"music-api/internal/models"
+  18: 	"music-api/internal/services"
+  19: )
+  20: 
+  21: const (
+  22: 	maxReelVideoSize         = int64(100 << 20)
+  23: 	maxReelPosterSize        = int64(10 << 20)
+  24: 	maxReelUploadRequestSize = int64(115 << 20)
+  25: 	reelMultipartMemory      = int64(16 << 20)
+  26: )
+  27: 
+  28: type reelUploadFile struct {
+  29: 	File   multipart.File
+  30: 	Header *multipart.FileHeader
+  31: }
+  32: 
+  33: type reelMediaValidationError struct {
+  34: 	Field string
+  35: 	Why   string
+  36: }
+  37: 
+  38: func (e reelMediaValidationError) Error() string {
+  39: 	return fmt.Sprintf("%s: %s", e.Field, e.Why)
+  40: }
+  41: 
+  42: // CreateMyReel handles:
+  43: //
+  44: //	POST /api/v1/me/reels
+  45: //
+  46: // multipart/form-data:
+  47: //   - video      required
+  48: //   - poster     optional
+  49: //   - caption    optional
+  50: //   - music_id   optional: public Salem-X music ID
+  51: //   - visibility optional: PUBLIC | FOLLOWERS | PRIVATE
+  52: func (h *ReelHandler) CreateMyReel(
+  53: 	w http.ResponseWriter,
+  54: 	r *http.Request,
+  55: ) {
+  56: 	userID, ok :=
+  57: 		middleware.UserIDFromContext(
+  58: 			r.Context(),
+  59: 		)
+  60: 
+  61: 	if !ok {
+  62: 		WriteError(
+  63: 			w,
+  64: 			http.StatusUnauthorized,
+  65: 			"AUTHENTICATION_REQUIRED",
+  66: 			"user authentication is required",
+  67: 		)
+  68: 		return
+  69: 	}
+  70: 
+  71: 	if h.ArtistService == nil ||
+  72: 		h.MusicService == nil ||
+  73: 		h.CloudinaryService == nil {
+  74: 		log.Printf(
+  75: 			"CreateMyReel: creator media services are unavailable",
+  76: 		)
+  77: 
+  78: 		WriteError(
+  79: 			w,
+  80: 			http.StatusInternalServerError,
+  81: 			"REEL_UPLOAD_UNAVAILABLE",
+  82: 			"reel upload service is unavailable",
+  83: 		)
+  84: 		return
+  85: 	}
+  86: 
+  87: 	/*
+  88: 	 * Every verified Salem-X user may create a Reel.
+  89: 	 *
+  90: 	 * ArtistID is attached only when the account also has an
+  91: 	 * artist profile. Normal listeners remain valid Reel creators
+  92: 	 * with artist_id = NULL.
+  93: 	 */
+  94: 	var artistID *int64
+  95: 
+  96: 	artist, err :=
+  97: 		h.ArtistService.GetByUserID(
+  98: 			r.Context(),
+  99: 			userID,
+ 100: 		)
+ 101: 
+ 102: 	switch {
+ 103: 	case errors.Is(err, pgx.ErrNoRows):
+ 104: 		// Normal user. Leave artistID nil.
+ 105: 
+ 106: 	case err != nil:
+ 107: 		log.Printf(
+ 108: 			"CreateMyReel: load optional artist for user %d: %v",
+ 109: 			userID,
+ 110: 			err,
+ 111: 		)
+ 112: 
+ 113: 		WriteError(
+ 114: 			w,
+ 115: 			http.StatusInternalServerError,
+ 116: 			"CREATOR_LOOKUP_FAILED",
+ 117: 			"failed to verify reel creator",
+ 118: 		)
+ 119: 		return
+ 120: 
+ 121: 	default:
+ 122: 		value := int64(artist.ID)
+ 123: 		artistID = &value
+ 124: 	}
+ 125: 
+ 126: 	r.Body =
+ 127: 		http.MaxBytesReader(
+ 128: 			w,
+ 129: 			r.Body,
+ 130: 			maxReelUploadRequestSize,
+ 131: 		)
+ 132: 
+ 133: 	if err := r.ParseMultipartForm(
+ 134: 		reelMultipartMemory,
+ 135: 	); err != nil {
+ 136: 		WriteError(
+ 137: 			w,
+ 138: 			http.StatusBadRequest,
+ 139: 			"INVALID_REEL_UPLOAD",
+ 140: 			"invalid or oversized reel upload",
+ 141: 		)
+ 142: 		return
+ 143: 	}
+ 144: 
+ 145: 	if r.MultipartForm != nil {
+ 146: 		defer r.MultipartForm.RemoveAll()
+ 147: 	}
+ 148: 
+ 149: 	video, err :=
+ 150: 		openRequiredReelFile(
+ 151: 			r.MultipartForm,
+ 152: 			"video",
+ 153: 			maxReelVideoSize,
+ 154: 			map[string]struct{}{
+ 155: 				"video/mp4":       {},
+ 156: 				"video/quicktime": {},
+ 157: 				"video/webm":      {},
+ 158: 				"video/x-m4v":     {},
+ 159: 			},
+ 160: 		)
+ 161: 
+ 162: 	if err != nil {
+ 163: 		writeReelMediaError(
+ 164: 			w,
+ 165: 			err,
+ 166: 		)
+ 167: 		return
+ 168: 	}
+ 169: 
+ 170: 	defer video.File.Close()
+ 171: 
+ 172: 	poster, err :=
+ 173: 		openOptionalReelFile(
+ 174: 			r.MultipartForm,
+ 175: 			"poster",
+ 176: 			maxReelPosterSize,
+ 177: 			map[string]struct{}{
+ 178: 				"image/jpeg": {},
+ 179: 				"image/png":  {},
+ 180: 				"image/webp": {},
+ 181: 			},
+ 182: 		)
+ 183: 
+ 184: 	if err != nil {
+ 185: 		writeReelMediaError(
+ 186: 			w,
+ 187: 			err,
+ 188: 		)
+ 189: 		return
+ 190: 	}
+ 191: 
+ 192: 	if poster != nil {
+ 193: 		defer poster.File.Close()
+ 194: 	}
+ 195: 
+ 196: 	caption :=
+ 197: 		strings.TrimSpace(
+ 198: 			r.FormValue("caption"),
+ 199: 		)
+ 200: 
+ 201: 	if len([]rune(caption)) > 2200 {
+ 202: 		WriteError(
+ 203: 			w,
+ 204: 			http.StatusBadRequest,
+ 205: 			"INVALID_REEL_CAPTION",
+ 206: 			"caption must not exceed 2200 characters",
+ 207: 		)
+ 208: 		return
+ 209: 	}
+ 210: 
+ 211: 	var musicID *int64
+ 212: 
+ 213: 	rawMusicID :=
+ 214: 		strings.TrimSpace(
+ 215: 			r.FormValue("music_id"),
+ 216: 		)
+ 217: 
+ 218: 	if rawMusicID != "" {
+ 219: 		parsedMusicID, parseErr :=
+ 220: 			strconv.Atoi(rawMusicID)
+ 221: 
+ 222: 		if parseErr != nil || parsedMusicID <= 0 {
+ 223: 			WriteError(
+ 224: 				w,
+ 225: 				http.StatusBadRequest,
+ 226: 				"INVALID_REEL_MUSIC",
+ 227: 				"music_id must be a positive integer",
+ 228: 			)
+ 229: 			return
+ 230: 		}
+ 231: 
+ 232: 		/*
+ 233: 		 * Use the public music lookup rather than trusting the client.
+ 234: 		 * Hidden/moderated/nonexistent tracks therefore cannot be
+ 235: 		 * attached to newly created public-facing Reels.
+ 236: 		 */
+ 237: 		_, musicErr :=
+ 238: 			h.MusicService.GetMusic(
+ 239: 				r.Context(),
+ 240: 				parsedMusicID,
+ 241: 			)
+ 242: 
+ 243: 		if errors.Is(
+ 244: 			musicErr,
+ 245: 			services.ErrMusicNotFound,
+ 246: 		) {
+ 247: 			WriteError(
+ 248: 				w,
+ 249: 				http.StatusBadRequest,
+ 250: 				"INVALID_REEL_MUSIC",
+ 251: 				"selected music is not available",
+ 252: 			)
+ 253: 			return
+ 254: 		}
+ 255: 
+ 256: 		if musicErr != nil {
+ 257: 			log.Printf(
+ 258: 				"CreateMyReel: validate music %d: %v",
+ 259: 				parsedMusicID,
+ 260: 				musicErr,
+ 261: 			)
+ 262: 
+ 263: 			WriteError(
+ 264: 				w,
+ 265: 				http.StatusInternalServerError,
+ 266: 				"REEL_MUSIC_LOOKUP_FAILED",
+ 267: 				"failed to validate selected music",
+ 268: 			)
+ 269: 			return
+ 270: 		}
+ 271: 
+ 272: 		value := int64(parsedMusicID)
+ 273: 		musicID = &value
+ 274: 	}
+ 275: 
+ 276: 	visibility :=
+ 277: 		models.ReelVisibility(
+ 278: 			strings.ToUpper(
+ 279: 				strings.TrimSpace(
+ 280: 					r.FormValue("visibility"),
+ 281: 				),
+ 282: 			),
+ 283: 		)
+ 284: 
+ 285: 	if visibility == "" {
+ 286: 		visibility =
+ 287: 			models.ReelVisibilityPublic
+ 288: 	}
+ 289: 
+ 290: 	switch visibility {
+ 291: 	case models.ReelVisibilityPublic,
+ 292: 		models.ReelVisibilityFollowers,
+ 293: 		models.ReelVisibilityPrivate:
+ 294: 	default:
+ 295: 		WriteError(
+ 296: 			w,
+ 297: 			http.StatusBadRequest,
+ 298: 			"INVALID_REEL_VISIBILITY",
+ 299: 			"visibility must be PUBLIC, FOLLOWERS or PRIVATE",
+ 300: 		)
+ 301: 		return
+ 302: 	}
+ 303: 
+ 304: 	/*
+ 305: 	 * Reel editor instructions.
+ 306: 	 *
+ 307: 	 * These values are non-destructive edit metadata. The FFmpeg
+ 308: 	 * worker will later apply them to the final rendered video.
+ 309: 	 */
+ 310: 	rawDurationMS :=
+ 311: 		strings.TrimSpace(
+ 312: 			r.FormValue("duration_ms"),
+ 313: 		)
+ 314: 
+ 315: 	durationMS, parseErr :=
+ 316: 		strconv.ParseInt(
+ 317: 			rawDurationMS,
+ 318: 			10,
+ 319: 			64,
+ 320: 		)
+ 321: 
+ 322: 	if parseErr != nil ||
+ 323: 		durationMS <= 0 {
+ 324: 		WriteError(
+ 325: 			w,
+ 326: 			http.StatusBadRequest,
+ 327: 			"INVALID_REEL_DURATION",
+ 328: 			"duration_ms must be a positive integer",
+ 329: 		)
+ 330: 		return
+ 331: 	}
+ 332: 
+ 333: 	parseVolume :=
+ 334: 		func(
+ 335: 			field string,
+ 336: 			defaultValue float64,
+ 337: 		) (float64, bool) {
+ 338: 			raw :=
+ 339: 				strings.TrimSpace(
+ 340: 					r.FormValue(field),
+ 341: 				)
+ 342: 
+ 343: 			if raw == "" {
+ 344: 				return defaultValue, true
+ 345: 			}
+ 346: 
+ 347: 			value, err :=
+ 348: 				strconv.ParseFloat(
+ 349: 					raw,
+ 350: 					64,
+ 351: 				)
+ 352: 
+ 353: 			if err != nil ||
+ 354: 				math.IsNaN(value) ||
+ 355: 				math.IsInf(value, 0) ||
+ 356: 				value < 0 ||
+ 357: 				value > 1 {
+ 358: 				WriteError(
+ 359: 					w,
+ 360: 					http.StatusBadRequest,
+ 361: 					"INVALID_REEL_AUDIO",
+ 362: 					field+" must be between 0 and 1",
+ 363: 				)
+ 364: 
+ 365: 				return 0, false
+ 366: 			}
+ 367: 
+ 368: 			return value, true
+ 369: 		}
+ 370: 
+ 371: 	musicVolume, ok :=
+ 372: 		parseVolume(
+ 373: 			"music_volume",
+ 374: 			1,
+ 375: 		)
+ 376: 
+ 377: 	if !ok {
+ 378: 		return
+ 379: 	}
+ 380: 
+ 381: 	originalAudioVolume, ok :=
+ 382: 		parseVolume(
+ 383: 			"original_audio_volume",
+ 384: 			1,
+ 385: 		)
+ 386: 
+ 387: 	if !ok {
+ 388: 		return
+ 389: 	}
+ 390: 
+ 391: 	originalAudioMuted := false
+ 392: 
+ 393: 	rawOriginalAudioMuted :=
+ 394: 		strings.TrimSpace(
+ 395: 			r.FormValue(
+ 396: 				"original_audio_muted",
+ 397: 			),
+ 398: 		)
+ 399: 
+ 400: 	if rawOriginalAudioMuted != "" {
+ 401: 		value, err :=
+ 402: 			strconv.ParseBool(
+ 403: 				rawOriginalAudioMuted,
+ 404: 			)
+ 405: 
+ 406: 		if err != nil {
+ 407: 			WriteError(
+ 408: 				w,
+ 409: 				http.StatusBadRequest,
+ 410: 				"INVALID_REEL_AUDIO",
+ 411: 				"original_audio_muted must be true or false",
+ 412: 			)
+ 413: 			return
+ 414: 		}
+ 415: 
+ 416: 		originalAudioMuted = value
+ 417: 	}
+ 418: 
+ 419: 	var (
+ 420: 		musicStartMS *int64
+ 421: 		musicEndMS   *int64
+ 422: 	)
+ 423: 
+ 424: 	rawMusicStartMS :=
+ 425: 		strings.TrimSpace(
+ 426: 			r.FormValue(
+ 427: 				"music_start_ms",
+ 428: 			),
+ 429: 		)
+ 430: 
+ 431: 	rawMusicEndMS :=
+ 432: 		strings.TrimSpace(
+ 433: 			r.FormValue(
+ 434: 				"music_end_ms",
+ 435: 			),
+ 436: 		)
+ 437: 
+ 438: 	if musicID == nil {
+ 439: 		if rawMusicStartMS != "" ||
+ 440: 			rawMusicEndMS != "" {
+ 441: 			WriteError(
+ 442: 				w,
+ 443: 				http.StatusBadRequest,
+ 444: 				"INVALID_REEL_MUSIC",
+ 445: 				"music trim requires music_id",
+ 446: 			)
+ 447: 			return
+ 448: 		}
+ 449: 	} else {
+ 450: 		/*
+ 451: 		 * Older clients may omit trim information.
+ 452: 		 * Default them to the first 15 seconds, or the complete
+ 453: 		 * Reel when its duration is shorter.
+ 454: 		 */
+ 455: 		if rawMusicStartMS == "" &&
+ 456: 			rawMusicEndMS == "" {
+ 457: 			start := int64(0)
+ 458: 			end := int64(15_000)
+ 459: 
+ 460: 			if durationMS < end {
+ 461: 				end = durationMS
+ 462: 			}
+ 463: 
+ 464: 			musicStartMS = &start
+ 465: 			musicEndMS = &end
+ 466: 		} else {
+ 467: 			if rawMusicStartMS == "" ||
+ 468: 				rawMusicEndMS == "" {
+ 469: 				WriteError(
+ 470: 					w,
+ 471: 					http.StatusBadRequest,
+ 472: 					"INVALID_REEL_MUSIC",
+ 473: 					"music_start_ms and music_end_ms must be provided together",
+ 474: 				)
+ 475: 				return
+ 476: 			}
+ 477: 
+ 478: 			start, err :=
+ 479: 				strconv.ParseInt(
+ 480: 					rawMusicStartMS,
+ 481: 					10,
+ 482: 					64,
+ 483: 				)
+ 484: 
+ 485: 			if err != nil ||
+ 486: 				start < 0 {
+ 487: 				WriteError(
+ 488: 					w,
+ 489: 					http.StatusBadRequest,
+ 490: 					"INVALID_REEL_MUSIC",
+ 491: 					"music_start_ms must be zero or greater",
+ 492: 				)
+ 493: 				return
+ 494: 			}
+ 495: 
+ 496: 			end, err :=
+ 497: 				strconv.ParseInt(
+ 498: 					rawMusicEndMS,
+ 499: 					10,
+ 500: 					64,
+ 501: 				)
+ 502: 
+ 503: 			if err != nil ||
+ 504: 				end <= start {
+ 505: 				WriteError(
+ 506: 					w,
+ 507: 					http.StatusBadRequest,
+ 508: 					"INVALID_REEL_MUSIC",
+ 509: 					"music_end_ms must be greater than music_start_ms",
+ 510: 				)
+ 511: 				return
+ 512: 			}
+ 513: 
+ 514: 			musicStartMS = &start
+ 515: 			musicEndMS = &end
+ 516: 		}
+ 517: 	}
+ 518: 
+ 519: 	uploadedVideo, err :=
+ 520: 		h.CloudinaryService.UploadVideo(
+ 521: 			r.Context(),
+ 522: 			video.File,
+ 523: 			video.Header.Filename,
+ 524: 			"reels/video",
+ 525: 		)
+ 526: 
+ 527: 	if err != nil {
+ 528: 		log.Printf(
+ 529: 			"CreateMyReel: video upload failed: %v",
+ 530: 			err,
+ 531: 		)
+ 532: 
+ 533: 		WriteError(
+ 534: 			w,
+ 535: 			http.StatusInternalServerError,
+ 536: 			"REEL_VIDEO_UPLOAD_FAILED",
+ 537: 			"failed to upload reel video",
+ 538: 		)
+ 539: 		return
+ 540: 	}
+ 541: 
+ 542: 	var uploadedPoster *services.CloudinaryUploadResult
+ 543: 
+ 544: 	if poster != nil {
+ 545: 		result, uploadErr :=
+ 546: 			h.CloudinaryService.UploadImage(
+ 547: 				r.Context(),
+ 548: 				poster.File,
+ 549: 				poster.Header.Filename,
+ 550: 				"reels/poster",
+ 551: 			)
+ 552: 
+ 553: 		if uploadErr != nil {
+ 554: 			cleanupReelCloudinaryAsset(
+ 555: 				h,
+ 556: 				r,
+ 557: 				uploadedVideo.PublicID,
+ 558: 				"video",
+ 559: 			)
+ 560: 
+ 561: 			log.Printf(
+ 562: 				"CreateMyReel: poster upload failed: %v",
+ 563: 				uploadErr,
+ 564: 			)
+ 565: 
+ 566: 			WriteError(
+ 567: 				w,
+ 568: 				http.StatusInternalServerError,
+ 569: 				"REEL_POSTER_UPLOAD_FAILED",
+ 570: 				"failed to upload reel poster",
+ 571: 			)
+ 572: 			return
+ 573: 		}
+ 574: 
+ 575: 		uploadedPoster = &result
+ 576: 	}
+ 577: 
+ 578: 	videoPublicID := uploadedVideo.PublicID
+ 579: 
+ 580: 	var (
+ 581: 		posterURL      *string
+ 582: 		posterPublicID *string
+ 583: 		captionPtr     *string
+ 584: 	)
+ 585: 
+ 586: 	if uploadedPoster != nil {
+ 587: 		posterURL = &uploadedPoster.URL
+ 588: 		posterPublicID =
+ 589: 			&uploadedPoster.PublicID
+ 590: 	}
+ 591: 
+ 592: 	if caption != "" {
+ 593: 		captionPtr = &caption
+ 594: 	}
+ 595: 
+ 596: 	created, err :=
+ 597: 		h.Service.Create(
+ 598: 			r.Context(),
+ 599: 			services.CreateReelInput{
+ 600: 				CreatorUserID: int64(userID),
+ 601: 				ArtistID:      artistID,
+ 602: 
+ 603: 				VideoURL: uploadedVideo.URL,
+ 604: 
+ 605: 				VideoPublicID: &videoPublicID,
+ 606: 
+ 607: 				PosterURL:      posterURL,
+ 608: 				PosterPublicID: posterPublicID,
+ 609: 
+ 610: 				Caption: captionPtr,
+ 611: 
+ 612: 				MusicID: musicID,
+ 613: 
+ 614: 				DurationMS: durationMS,
+ 615: 
+ 616: 				MusicStartMS:        musicStartMS,
+ 617: 				MusicEndMS:          musicEndMS,
+ 618: 				MusicVolume:         musicVolume,
+ 619: 				OriginalAudioVolume: originalAudioVolume,
+ 620: 				OriginalAudioMuted:  originalAudioMuted,
+ 621: 
+ 622: 				Visibility: visibility,
+ 623: 
+ 624: 				/*
+ 625: 				 * Direct Cloudinary upload is technically
+ 626: 				 * playable immediately. When Salem-X moves to
+ 627: 				 * FFmpeg/R2 processing, this will begin as
+ 628: 				 * PENDING and the worker will promote it to
+ 629: 				 * READY.
+ 630: 				 */
+ 631: 				ProcessingStatus: models.ReelProcessingPending,
+ 632: 
+ 633: 				ModerationStatus: models.ReelModerationPending,
+ 634: 
+ 635: 				PublishedAt: nil,
+ 636: 			},
+ 637: 		)
+ 638: 
+ 639: 	if err != nil {
+ 640: 		cleanupReelCloudinaryAsset(
+ 641: 			h,
+ 642: 			r,
+ 643: 			uploadedVideo.PublicID,
+ 644: 			"video",
+ 645: 		)
+ 646: 
+ 647: 		if uploadedPoster != nil {
+ 648: 			cleanupReelCloudinaryAsset(
+ 649: 				h,
+ 650: 				r,
+ 651: 				uploadedPoster.PublicID,
+ 652: 				"image",
+ 653: 			)
+ 654: 		}
+ 655: 
+ 656: 		if errors.Is(
+ 657: 			err,
+ 658: 			services.ErrReelInvalidInput,
+ 659: 		) {
+ 660: 			WriteError(
+ 661: 				w,
+ 662: 				http.StatusBadRequest,
+ 663: 				"INVALID_REEL",
+ 664: 				"invalid reel data",
+ 665: 			)
+ 666: 			return
+ 667: 		}
+ 668: 
+ 669: 		log.Printf(
+ 670: 			"CreateMyReel: create reel record failed: %v",
+ 671: 			err,
+ 672: 		)
+ 673: 
+ 674: 		WriteError(
+ 675: 			w,
+ 676: 			http.StatusInternalServerError,
+ 677: 			"REEL_CREATE_FAILED",
+ 678: 			"failed to create reel",
+ 679: 		)
+ 680: 		return
+ 681: 	}
+ 682: 
+ 683: 	WriteJSON(
+ 684: 		w,
+ 685: 		http.StatusCreated,
+ 686: 		created,
+ 687: 	)
+ 688: }
+ 689: 
+ 690: func openRequiredReelFile(
+ 691: 	form *multipart.Form,
+ 692: 	field string,
+ 693: 	maxSize int64,
+ 694: 	allowedTypes map[string]struct{},
+ 695: ) (reelUploadFile, error) {
+ 696: 	if form == nil {
+ 697: 		return reelUploadFile{},
+ 698: 			reelMediaValidationError{
+ 699: 				Field: field,
+ 700: 				Why:   "file is required",
+ 701: 			}
+ 702: 	}
+ 703: 
+ 704: 	files := form.File[field]
+ 705: 
+ 706: 	if len(files) != 1 {
+ 707: 		return reelUploadFile{},
+ 708: 			reelMediaValidationError{
+ 709: 				Field: field,
+ 710: 				Why:   "exactly one file is required",
+ 711: 			}
+ 712: 	}
+ 713: 
+ 714: 	return openAndValidateReelFile(
+ 715: 		field,
+ 716: 		files[0],
+ 717: 		maxSize,
+ 718: 		allowedTypes,
+ 719: 	)
+ 720: }
+ 721: 
+ 722: func openOptionalReelFile(
+ 723: 	form *multipart.Form,
+ 724: 	field string,
+ 725: 	maxSize int64,
+ 726: 	allowedTypes map[string]struct{},
+ 727: ) (*reelUploadFile, error) {
+ 728: 	if form == nil ||
+ 729: 		len(form.File[field]) == 0 {
+ 730: 		return nil, nil
+ 731: 	}
+ 732: 
+ 733: 	files := form.File[field]
+ 734: 
+ 735: 	if len(files) != 1 {
+ 736: 		return nil,
+ 737: 			reelMediaValidationError{
+ 738: 				Field: field,
+ 739: 				Why:   "only one file may be uploaded",
+ 740: 			}
+ 741: 	}
+ 742: 
+ 743: 	opened, err :=
+ 744: 		openAndValidateReelFile(
+ 745: 			field,
+ 746: 			files[0],
+ 747: 			maxSize,
+ 748: 			allowedTypes,
+ 749: 		)
+ 750: 
+ 751: 	if err != nil {
+ 752: 		return nil, err
+ 753: 	}
+ 754: 
+ 755: 	return &opened, nil
+ 756: }
+ 757: 
+ 758: func openAndValidateReelFile(
+ 759: 	field string,
+ 760: 	header *multipart.FileHeader,
+ 761: 	maxSize int64,
+ 762: 	allowedTypes map[string]struct{},
+ 763: ) (reelUploadFile, error) {
+ 764: 	if header == nil {
+ 765: 		return reelUploadFile{},
+ 766: 			reelMediaValidationError{
+ 767: 				Field: field,
+ 768: 				Why:   "file is required",
+ 769: 			}
+ 770: 	}
+ 771: 
+ 772: 	if header.Size <= 0 {
+ 773: 		return reelUploadFile{},
+ 774: 			reelMediaValidationError{
+ 775: 				Field: field,
+ 776: 				Why:   "file is empty",
+ 777: 			}
+ 778: 	}
+ 779: 
+ 780: 	if header.Size > maxSize {
+ 781: 		return reelUploadFile{},
+ 782: 			reelMediaValidationError{
+ 783: 				Field: field,
+ 784: 				Why:   "file exceeds maximum size",
+ 785: 			}
+ 786: 	}
+ 787: 
+ 788: 	file, err := header.Open()
+ 789: 	if err != nil {
+ 790: 		return reelUploadFile{}, err
+ 791: 	}
+ 792: 
+ 793: 	buffer := make([]byte, 512)
+ 794: 
+ 795: 	n, readErr := file.Read(buffer)
+ 796: 
+ 797: 	if readErr != nil &&
+ 798: 		!errors.Is(readErr, io.EOF) {
+ 799: 		file.Close()
+ 800: 		return reelUploadFile{}, readErr
+ 801: 	}
+ 802: 
+ 803: 	if _, err := file.Seek(0, io.SeekStart); err != nil {
+ 804: 		file.Close()
+ 805: 		return reelUploadFile{}, err
+ 806: 	}
+ 807: 
+ 808: 	contentType :=
+ 809: 		http.DetectContentType(
+ 810: 			buffer[:n],
+ 811: 		)
+ 812: 
+ 813: 	if _, allowed :=
+ 814: 		allowedTypes[contentType]; !allowed {
+ 815: 		file.Close()
+ 816: 
+ 817: 		return reelUploadFile{},
+ 818: 			reelMediaValidationError{
+ 819: 				Field: field,
+ 820: 				Why: fmt.Sprintf(
+ 821: 					"unsupported media type %q",
+ 822: 					contentType,
+ 823: 				),
+ 824: 			}
+ 825: 	}
+ 826: 
+ 827: 	return reelUploadFile{
+ 828: 		File:   file,
+ 829: 		Header: header,
+ 830: 	}, nil
+ 831: }
+ 832: 
+ 833: func writeReelMediaError(
+ 834: 	w http.ResponseWriter,
+ 835: 	err error,
+ 836: ) {
+ 837: 	var validationErr reelMediaValidationError
+ 838: 
+ 839: 	if errors.As(
+ 840: 		err,
+ 841: 		&validationErr,
+ 842: 	) {
+ 843: 		WriteError(
+ 844: 			w,
+ 845: 			http.StatusBadRequest,
+ 846: 			"INVALID_REEL_MEDIA",
+ 847: 			validationErr.Error(),
+ 848: 		)
+ 849: 		return
+ 850: 	}
+ 851: 
+ 852: 	WriteError(
+ 853: 		w,
+ 854: 		http.StatusBadRequest,
+ 855: 		"INVALID_REEL_UPLOAD",
+ 856: 		"invalid reel upload",
+ 857: 	)
+ 858: }
+ 859: 
+ 860: func cleanupReelCloudinaryAsset(
+ 861: 	h *ReelHandler,
+ 862: 	r *http.Request,
+ 863: 	publicID string,
+ 864: 	resourceType string,
+ 865: ) {
+ 866: 	if h.CloudinaryService == nil ||
+ 867: 		strings.TrimSpace(publicID) == "" {
+ 868: 		return
+ 869: 	}
+ 870: 
+ 871: 	if err :=
+ 872: 		h.CloudinaryService.DeleteAsset(
+ 873: 			r.Context(),
+ 874: 			publicID,
+ 875: 			resourceType,
+ 876: 		); err != nil {
+ 877: 		log.Printf(
+ 878: 			"reel upload cleanup failed public_id=%q: %v",
+ 879: 			publicID,
+ 880: 			err,
+ 881: 		)
+ 882: 	}
+ 883: }
+
+=================================================================
+salemx-mobile/src/api/reelUpload.ts
+=================================================================
+   1: import { File } from "expo-file-system";
+   2: 
+   3: import { authApi } from "./client";
+   4: 
+   5: import type { Reel, ReelVisibility } from "../types/reel";
+   6: 
+   7: export type CreateReelUploadInput = {
+   8:   video: {
+   9:     uri: string;
+  10:     name: string;
+  11:     type: string;
+  12:   };
+  13:   caption?: string;
+  14:   musicID?: number | null;
+  15:   durationMS: number;
+  16: 
+  17:   musicStartMS?: number | null;
+  18:   musicEndMS?: number | null;
+  19:   musicVolume?: number;
+  20:   originalAudioVolume?: number;
+  21:   originalAudioMuted?: boolean;
+  22: 
+  23:   visibility: ReelVisibility;
+  24: };
+  25: 
+  26: export function createReelUpload(input: CreateReelUploadInput) {
+  27:   const form = new FormData();
+  28: 
+  29:   /*
+  30:    * Expo SDK uses a real File/Blob-compatible object for
+  31:    * multipart uploads.
+  32:    *
+  33:    * Passing the old React Native { uri, name, type } object
+  34:    * causes "Unsupported FormDataPart implementation".
+  35:    */
+  36:   const videoFile = new File(input.video.uri);
+  37: 
+  38:   form.append("video", videoFile, input.video.name);
+  39: 
+  40:   const caption = input.caption?.trim();
+  41: 
+  42:   if (caption) {
+  43:     form.append("caption", caption);
+  44:   }
+  45: 
+  46:   if (input.musicID) {
+  47:     form.append("music_id", String(input.musicID));
+  48:   }
+  49: 
+  50:   form.append("duration_ms", String(Math.max(0, Math.round(input.durationMS))));
+  51: 
+  52:   if (input.musicStartMS != null) {
+  53:     form.append(
+  54:       "music_start_ms",
+  55:       String(Math.max(0, Math.round(input.musicStartMS))),
+  56:     );
+  57:   }
+  58: 
+  59:   if (input.musicEndMS != null) {
+  60:     form.append(
+  61:       "music_end_ms",
+  62:       String(Math.max(0, Math.round(input.musicEndMS))),
+  63:     );
+  64:   }
+  65: 
+  66:   form.append("music_volume", String(input.musicVolume ?? 1));
+  67: 
+  68:   form.append("original_audio_volume", String(input.originalAudioVolume ?? 1));
+  69: 
+  70:   form.append(
+  71:     "original_audio_muted",
+  72:     String(input.originalAudioMuted ?? false),
+  73:   );
+  74: 
+  75:   form.append("visibility", input.visibility);
+  76: 
+  77:   return authApi.post<Reel>("/api/v1/me/reels", form);
+  78: }
+
+=================================================================
+salemx-mobile/src/screens/ReelsScreen.tsx
+=================================================================
+   1: import {
+   2:   useFocusEffect,
+   3:   useIsFocused,
+   4:   useNavigation,
+   5: } from "@react-navigation/native";
+   6: import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+   7: import { useCallback, useEffect, useRef, useState } from "react";
+   8: import {
+   9:   ActivityIndicator,
+  10:   FlatList,
+  11:   PanResponder,
+  12:   Pressable,
+  13:   Share,
+  14:   StyleSheet,
+  15:   Text,
+  16:   useWindowDimensions,
+  17:   View,
+  18:   type ViewToken,
+  19: } from "react-native";
+  20: import { useSafeAreaInsets } from "react-native-safe-area-context";
+  21: 
+  22: import {
+  23:   getReels,
+  24:   likeReel,
+  25:   recordReelShare,
+  26:   saveReel,
+  27:   unlikeReel,
+  28:   unsaveReel,
+  29: } from "../api/reels";
+  30: import { followArtist, unfollowArtist } from "../api/artists";
+  31: import { getMusicByID } from "../api/music";
+  32: import type { ReelFeedMode } from "../api/reels";
+  33: import { ReelCard } from "../components/reels/ReelCard";
+  34: import { ReelCommentsSheet } from "../components/reels/ReelCommentsSheet";
+  35: import { useAuth } from "../context/AuthContext";
+  36: import { usePlayback } from "../context/PlaybackContext";
+  37: import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
+  38: import type { RootStackParamList } from "../navigation/types";
+  39: import type { ReelFeedItem } from "../types/reel";
+  40: 
+  41: export function ReelsScreen() {
+  42:   const navigation =
+  43:     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  44: 
+  45:   const isFocused = useIsFocused();
+  46:   const insets = useSafeAreaInsets();
+  47:   const { height } = useWindowDimensions();
+  48:   const {
+  49:     status: authStatus,
+  50:     user: currentUser,
+  51:     artist: currentArtist,
+  52:   } = useAuth();
+  53: 
+  54:   const {
+  55:     isPlaying: musicIsPlaying,
+  56:     pause: pauseMusic,
+  57:     resume: resumeMusic,
+  58:   } = usePlayback();
+  59: 
+  60:   const musicPlayingRef = useRef(musicIsPlaying);
+  61:   const playTrackQueue = usePlayTrackQueue();
+  62: 
+  63:   /*
+  64:    * Prevent rapid repeated taps from sending concurrent mutations
+  65:    * for the same Reel/action while still allowing different Reels
+  66:    * to be updated independently.
+  67:    */
+  68:   const pendingEngagementRef = useRef(new Set<string>());
+  69: 
+  70:   /*
+  71:    * Reels -> Music navigation gesture.
+  72:    *
+  73:    * Only capture a clearly horizontal swipe to the right.
+  74:    * Normal vertical Reel paging remains owned by FlatList.
+  75:    */
+  76:   const reelsToMusicSwipeResponder = useRef(
+  77:     PanResponder.create({
+  78:       onStartShouldSetPanResponder: () => false,
+  79:       onMoveShouldSetPanResponder: () => false,
+  80: 
+  81:       onMoveShouldSetPanResponderCapture: (_, gesture) => {
+  82:         const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+  83: 
+  84:         return horizontal && gesture.dx > 90;
+  85:       },
+  86: 
+  87:       onPanResponderRelease: (_, gesture) => {
+  88:         const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+  89: 
+  90:         if (
+  91:           horizontal &&
+  92:           gesture.dx > 90 &&
+  93:           (gesture.vx > 0.25 || gesture.dx > 130)
+  94:         ) {
+  95:           navigation.goBack();
+  96:         }
+  97:       },
+  98: 
+  99:       onPanResponderTerminate: () => {
+ 100:         // Another gesture became active. Keep the Reel screen unchanged.
+ 101:       },
+ 102:     }),
+ 103:   ).current;
+ 104: 
+ 105:   const [feedMode, setFeedMode] = useState<ReelFeedMode>("for_you");
+ 106: 
+ 107:   const [items, setItems] = useState<ReelFeedItem[]>([]);
+ 108:   const [activeIndex, setActiveIndex] = useState(0);
+ 109: 
+ 110:   const [nextCursor, setNextCursor] = useState<string | null>(null);
+ 111:   const [hasMore, setHasMore] = useState(false);
+ 112: 
+ 113:   const [loading, setLoading] = useState(true);
+ 114:   const [loadingMore, setLoadingMore] = useState(false);
+ 115:   const [error, setError] = useState("");
+ 116:   const [commentsReelID, setCommentsReelID] = useState<number | null>(null);
+ 117: 
+ 118:   useEffect(() => {
+ 119:     musicPlayingRef.current = musicIsPlaying;
+ 120:   }, [musicIsPlaying]);
+ 121: 
+ 122:   /*
+ 123:    * Reels own the foreground audio session while this screen is focused.
+ 124:    * If music was playing before entering Reels, resume it when the user
+ 125:    * leaves. If it was already paused, keep it paused.
+ 126:    */
+ 127:   useFocusEffect(
+ 128:     useCallback(() => {
+ 129:       const shouldResumeMusic = musicPlayingRef.current;
+ 130: 
+ 131:       if (shouldResumeMusic) {
+ 132:         pauseMusic();
+ 133:       }
+ 134: 
+ 135:       return () => {
+ 136:         if (shouldResumeMusic) {
+ 137:           resumeMusic();
+ 138:         }
+ 139:       };
+ 140:     }, [pauseMusic, resumeMusic]),
+ 141:   );
+ 142: 
+ 143:   const loadInitial = useCallback(async () => {
+ 144:     setLoading(true);
+ 145:     setError("");
+ 146: 
+ 147:     try {
+ 148:       const response = await getReels({
+ 149:         limit: 10,
+ 150:         feed: feedMode,
+ 151:       });
+ 152: 
+ 153:       setItems(response.items);
+ 154:       setNextCursor(response.next_cursor ?? null);
+ 155:       setHasMore(response.has_more);
+ 156:       setActiveIndex(0);
+ 157:     } catch {
+ 158:       setError(
+ 159:         "Reels could not be loaded. Check your connection and try again.",
+ 160:       );
+ 161:     } finally {
+ 162:       setLoading(false);
+ 163:     }
+ 164:   }, [feedMode]);
+ 165: 
+ 166:   useEffect(() => {
+ 167:     void loadInitial();
+ 168:   }, [loadInitial]);
+ 169: 
+ 170:   const loadMore = useCallback(async () => {
+ 171:     if (loading || loadingMore || !hasMore || !nextCursor) {
+ 172:       return;
+ 173:     }
+ 174: 
+ 175:     setLoadingMore(true);
+ 176: 
+ 177:     try {
+ 178:       const response = await getReels({
+ 179:         limit: 10,
+ 180:         cursor: nextCursor,
+ 181:         feed: feedMode,
+ 182:       });
+ 183: 
+ 184:       setItems((current) => {
+ 185:         const existingIDs = new Set(current.map((item) => item.reel.id));
+ 186: 
+ 187:         return [
+ 188:           ...current,
+ 189:           ...response.items.filter((item) => !existingIDs.has(item.reel.id)),
+ 190:         ];
+ 191:       });
+ 192: 
+ 193:       setNextCursor(response.next_cursor ?? null);
+ 194:       setHasMore(response.has_more);
+ 195:     } finally {
+ 196:       setLoadingMore(false);
+ 197:     }
+ 198:   }, [feedMode, hasMore, loading, loadingMore, nextCursor]);
+ 199: 
+ 200:   const switchFeed = useCallback(
+ 201:     (nextFeed: ReelFeedMode) => {
+ 202:       if (nextFeed === feedMode) {
+ 203:         return;
+ 204:       }
+ 205: 
+ 206:       if (nextFeed === "following" && authStatus !== "authenticated") {
+ 207:         navigation.navigate("LoginGate", {
+ 208:           message: "Sign in to view Reels from artists you follow.",
+ 209:         });
+ 210:         return;
+ 211:       }
+ 212: 
+ 213:       setCommentsReelID(null);
+ 214:       setItems([]);
+ 215:       setActiveIndex(0);
+ 216:       setNextCursor(null);
+ 217:       setHasMore(false);
+ 218:       setError("");
+ 219:       setFeedMode(nextFeed);
+ 220:     },
+ 221:     [authStatus, feedMode, navigation],
+ 222:   );
+ 223: 
+ 224:   const replaceReelEngagement = useCallback(
+ 225:     (
+ 226:       reelID: number,
+ 227:       values: {
+ 228:         liked: boolean;
+ 229:         saved: boolean;
+ 230:         likeCount: number;
+ 231:         saveCount: number;
+ 232:       },
+ 233:     ) => {
+ 234:       setItems((current) =>
+ 235:         current.map((candidate) => {
+ 236:           if (candidate.reel.id !== reelID) {
+ 237:             return candidate;
+ 238:           }
+ 239: 
+ 240:           return {
+ 241:             ...candidate,
+ 242:             reel: {
+ 243:               ...candidate.reel,
+ 244:               like_count: values.likeCount,
+ 245:               save_count: values.saveCount,
+ 246:             },
+ 247:             viewer: {
+ 248:               ...candidate.viewer,
+ 249:               liked: values.liked,
+ 250:               saved: values.saved,
+ 251:             },
+ 252:           };
+ 253:         }),
+ 254:       );
+ 255:     },
+ 256:     [],
+ 257:   );
+ 258: 
+ 259:   const handleMusicPress = useCallback(
+ 260:     async (item: ReelFeedItem) => {
+ 261:       const musicID = item.music?.id;
+ 262: 
+ 263:       if (!musicID) {
+ 264:         return;
+ 265:       }
+ 266: 
+ 267:       if (authStatus !== "authenticated") {
+ 268:         navigation.navigate("LoginGate", {
+ 269:           message: "Sign in to play the full song.",
+ 270:         });
+ 271: 
+ 272:         return;
+ 273:       }
+ 274: 
+ 275:       try {
+ 276:         /*
+ 277:          * Reel music metadata is intentionally lightweight.
+ 278:          * Fetch the authoritative full MusicTrack before playback.
+ 279:          */
+ 280:         const track = await getMusicByID(musicID);
+ 281: 
+ 282:         if (!track.audio_url?.trim()) {
+ 283:           return;
+ 284:         }
+ 285: 
+ 286:         playTrackQueue({
+ 287:           track,
+ 288:           queue: [track],
+ 289:           source: {
+ 290:             type: "home",
+ 291:             id: `reel-${item.reel.id}`,
+ 292:             title: "Reels",
+ 293:           },
+ 294:         });
+ 295:       } catch {
+ 296:         /*
+ 297:          * A failed track lookup must not crash or interrupt
+ 298:          * the Reel feed.
+ 299:          */
+ 300:       }
+ 301:     },
+ 302:     [authStatus, navigation, playTrackQueue],
+ 303:   );
+ 304: 
+ 305:   const handleLikePress = useCallback(
+ 306:     async (item: ReelFeedItem) => {
+ 307:       if (authStatus !== "authenticated") {
+ 308:         navigation.navigate("LoginGate", {
+ 309:           message: "Sign in to like Reels.",
+ 310:         });
+ 311:         return;
+ 312:       }
+ 313: 
+ 314:       const reelID = item.reel.id;
+ 315:       const requestKey = `like:${reelID}`;
+ 316: 
+ 317:       if (pendingEngagementRef.current.has(requestKey)) {
+ 318:         return;
+ 319:       }
+ 320: 
+ 321:       pendingEngagementRef.current.add(requestKey);
+ 322: 
+ 323:       const previous = {
+ 324:         liked: item.viewer.liked,
+ 325:         saved: item.viewer.saved,
+ 326:         likeCount: item.reel.like_count,
+ 327:         saveCount: item.reel.save_count,
+ 328:       };
+ 329: 
+ 330:       const optimisticLiked = !item.viewer.liked;
+ 331: 
+ 332:       replaceReelEngagement(reelID, {
+ 333:         ...previous,
+ 334:         liked: optimisticLiked,
+ 335:         likeCount: Math.max(0, previous.likeCount + (optimisticLiked ? 1 : -1)),
+ 336:       });
+ 337: 
+ 338:       try {
+ 339:         const state = optimisticLiked
+ 340:           ? await likeReel(reelID)
+ 341:           : await unlikeReel(reelID);
+ 342: 
+ 343:         replaceReelEngagement(reelID, {
+ 344:           liked: state.liked,
+ 345:           saved: state.saved,
+ 346:           likeCount: state.like_count,
+ 347:           saveCount: state.save_count,
+ 348:         });
+ 349:       } catch {
+ 350:         replaceReelEngagement(reelID, previous);
+ 351:       } finally {
+ 352:         pendingEngagementRef.current.delete(requestKey);
+ 353:       }
+ 354:     },
+ 355:     [authStatus, navigation, replaceReelEngagement],
+ 356:   );
+ 357: 
+ 358:   const handleSavePress = useCallback(
+ 359:     async (item: ReelFeedItem) => {
+ 360:       if (authStatus !== "authenticated") {
+ 361:         navigation.navigate("LoginGate", {
+ 362:           message: "Sign in to save Reels.",
+ 363:         });
+ 364:         return;
+ 365:       }
+ 366: 
+ 367:       const reelID = item.reel.id;
+ 368:       const requestKey = `save:${reelID}`;
+ 369: 
+ 370:       if (pendingEngagementRef.current.has(requestKey)) {
+ 371:         return;
+ 372:       }
+ 373: 
+ 374:       pendingEngagementRef.current.add(requestKey);
+ 375: 
+ 376:       const previous = {
+ 377:         liked: item.viewer.liked,
+ 378:         saved: item.viewer.saved,
+ 379:         likeCount: item.reel.like_count,
+ 380:         saveCount: item.reel.save_count,
+ 381:       };
+ 382: 
+ 383:       const optimisticSaved = !item.viewer.saved;
+ 384: 
+ 385:       replaceReelEngagement(reelID, {
+ 386:         ...previous,
+ 387:         saved: optimisticSaved,
+ 388:         saveCount: Math.max(0, previous.saveCount + (optimisticSaved ? 1 : -1)),
+ 389:       });
+ 390: 
+ 391:       try {
+ 392:         const state = optimisticSaved
+ 393:           ? await saveReel(reelID)
+ 394:           : await unsaveReel(reelID);
+ 395: 
+ 396:         replaceReelEngagement(reelID, {
+ 397:           liked: state.liked,
+ 398:           saved: state.saved,
+ 399:           likeCount: state.like_count,
+ 400:           saveCount: state.save_count,
+ 401:         });
+ 402:       } catch {
+ 403:         replaceReelEngagement(reelID, previous);
+ 404:       } finally {
+ 405:         pendingEngagementRef.current.delete(requestKey);
+ 406:       }
+ 407:     },
+ 408:     [authStatus, navigation, replaceReelEngagement],
+ 409:   );
+ 410: 
+ 411:   const updateReelCommentCount = useCallback(
+ 412:     (reelID: number, delta: number) => {
+ 413:       setItems((current) =>
+ 414:         current.map((candidate) => {
+ 415:           if (candidate.reel.id !== reelID) {
+ 416:             return candidate;
+ 417:           }
+ 418: 
+ 419:           return {
+ 420:             ...candidate,
+ 421:             reel: {
+ 422:               ...candidate.reel,
+ 423:               comment_count: Math.max(0, candidate.reel.comment_count + delta),
+ 424:             },
+ 425:           };
+ 426:         }),
+ 427:       );
+ 428:     },
+ 429:     [],
+ 430:   );
+ 431: 
+ 432:   const updateReelShareCount = useCallback(
+ 433:     (reelID: number, shareCount: number) => {
+ 434:       setItems((current) =>
+ 435:         current.map((candidate) => {
+ 436:           if (candidate.reel.id !== reelID) {
+ 437:             return candidate;
+ 438:           }
+ 439: 
+ 440:           return {
+ 441:             ...candidate,
+ 442:             reel: {
+ 443:               ...candidate.reel,
+ 444:               share_count: shareCount,
+ 445:             },
+ 446:           };
+ 447:         }),
+ 448:       );
+ 449:     },
+ 450:     [],
+ 451:   );
+ 452: 
+ 453:   const handleCommentPress = useCallback(
+ 454:     (item: ReelFeedItem) => {
+ 455:       if (authStatus !== "authenticated") {
+ 456:         navigation.navigate("LoginGate", {
+ 457:           message: "Sign in to join the conversation.",
+ 458:         });
+ 459: 
+ 460:         return;
+ 461:       }
+ 462: 
+ 463:       setCommentsReelID(item.reel.id);
+ 464:     },
+ 465:     [authStatus, navigation],
+ 466:   );
+ 467: 
+ 468:   const handleSharePress = useCallback(
+ 469:     async (item: ReelFeedItem) => {
+ 470:       try {
+ 471:         const result = await Share.share({
+ 472:           message: item.reel.caption?.trim()
+ 473:             ? `${item.reel.caption.trim()}\n${item.reel.video_url}`
+ 474:             : item.reel.video_url,
+ 475:           url: item.reel.video_url,
+ 476:           title: "Share Salem-X Reel",
+ 477:         });
+ 478: 
+ 479:         if (result.action !== Share.sharedAction) {
+ 480:           return;
+ 481:         }
+ 482: 
+ 483:         if (authStatus !== "authenticated") {
+ 484:           return;
+ 485:         }
+ 486: 
+ 487:         const response = await recordReelShare(item.reel.id, "native");
+ 488: 
+ 489:         updateReelShareCount(item.reel.id, response.share_count);
+ 490:       } catch {
+ 491:         /*
+ 492:          * Closing or failing the native share sheet should not
+ 493:          * interrupt Reel playback or surface a blocking error.
+ 494:          */
+ 495:       }
+ 496:     },
+ 497:     [authStatus, updateReelShareCount],
+ 498:   );
+ 499: 
+ 500:   const replaceArtistFollowState = useCallback(
+ 501:     (artistID: number, followed: boolean) => {
+ 502:       setItems((current) =>
+ 503:         current.map((candidate) => {
+ 504:           if (candidate.artist?.id !== artistID) {
+ 505:             return candidate;
+ 506:           }
+ 507: 
+ 508:           return {
+ 509:             ...candidate,
+ 510:             viewer: {
+ 511:               ...candidate.viewer,
+ 512:               followed_creator: followed,
+ 513:             },
+ 514:           };
+ 515:         }),
+ 516:       );
+ 517:     },
+ 518:     [],
+ 519:   );
+ 520: 
+ 521:   const handleFollowPress = useCallback(
+ 522:     async (item: ReelFeedItem) => {
+ 523:       const artistID = item.artist?.id;
+ 524: 
+ 525:       if (!artistID) {
+ 526:         return;
+ 527:       }
+ 528: 
+ 529:       if (authStatus !== "authenticated") {
+ 530:         navigation.navigate("LoginGate", {
+ 531:           message: "Sign in to follow this artist.",
+ 532:         });
+ 533:         return;
+ 534:       }
+ 535: 
+ 536:       if (currentArtist?.id === artistID) {
+ 537:         return;
+ 538:       }
+ 539: 
+ 540:       const requestKey = `follow:${artistID}`;
+ 541: 
+ 542:       if (pendingEngagementRef.current.has(requestKey)) {
+ 543:         return;
+ 544:       }
+ 545: 
+ 546:       pendingEngagementRef.current.add(requestKey);
+ 547: 
+ 548:       const previous = item.viewer.followed_creator;
+ 549: 
+ 550:       const optimistic = !previous;
+ 551: 
+ 552:       replaceArtistFollowState(artistID, optimistic);
+ 553: 
+ 554:       try {
+ 555:         const result = optimistic
+ 556:           ? await followArtist(artistID)
+ 557:           : await unfollowArtist(artistID);
+ 558: 
+ 559:         replaceArtistFollowState(artistID, result.is_following);
+ 560:       } catch {
+ 561:         replaceArtistFollowState(artistID, previous);
+ 562:       } finally {
+ 563:         pendingEngagementRef.current.delete(requestKey);
+ 564:       }
+ 565:     },
+ 566:     [authStatus, currentArtist?.id, navigation, replaceArtistFollowState],
+ 567:   );
+ 568: 
+ 569:   const viewabilityConfig = useRef({
+ 570:     itemVisiblePercentThreshold: 80,
+ 571:     minimumViewTime: 120,
+ 572:   }).current;
+ 573: 
+ 574:   const onViewableItemsChanged = useRef(
+ 575:     ({ viewableItems }: { viewableItems: Array<ViewToken<ReelFeedItem>> }) => {
+ 576:       const visible = viewableItems.find(
+ 577:         (entry) => entry.isViewable && typeof entry.index === "number",
+ 578:       );
+ 579: 
+ 580:       if (typeof visible?.index === "number") {
+ 581:         setActiveIndex(visible.index);
+ 582:       }
+ 583:     },
+ 584:   ).current;
+ 585: 
+ 586:   if (loading) {
+ 587:     return (
+ 588:       <View style={styles.stateScreen}>
+ 589:         <ActivityIndicator size="small" color="#818CF8" />
+ 590:         <Text style={styles.stateText}>Loading Reels…</Text>
+ 591:       </View>
+ 592:     );
+ 593:   }
+ 594: 
+ 595:   if (error) {
+ 596:     return (
+ 597:       <View style={styles.stateScreen}>
+ 598:         <Text style={styles.errorTitle}>Couldn&apos;t load Reels</Text>
+ 599: 
+ 600:         <Text style={styles.stateText}>{error}</Text>
+ 601: 
+ 602:         <Pressable
+ 603:           accessibilityRole="button"
+ 604:           onPress={() => {
+ 605:             void loadInitial();
+ 606:           }}
+ 607:           style={({ pressed }) => [
+ 608:             styles.retryButton,
+ 609:             pressed && styles.pressed,
+ 610:           ]}
+ 611:         >
+ 612:           <Text style={styles.retryText}>Try again</Text>
+ 613:         </Pressable>
+ 614:       </View>
+ 615:     );
+ 616:   }
+ 617: 
+ 618:   return (
+ 619:     <View {...reelsToMusicSwipeResponder.panHandlers} style={styles.screen}>
+ 620:       <FlatList
+ 621:         key={`reels-${feedMode}`}
+ 622:         data={items}
+ 623:         keyExtractor={(item) => String(item.reel.id)}
+ 624:         pagingEnabled
+ 625:         decelerationRate="fast"
+ 626:         showsVerticalScrollIndicator={false}
+ 627:         bounces={false}
+ 628:         initialNumToRender={2}
+ 629:         maxToRenderPerBatch={3}
+ 630:         windowSize={3}
+ 631:         removeClippedSubviews
+ 632:         viewabilityConfig={viewabilityConfig}
+ 633:         onViewableItemsChanged={onViewableItemsChanged}
+ 634:         onEndReached={() => {
+ 635:           void loadMore();
+ 636:         }}
+ 637:         onEndReachedThreshold={1.5}
+ 638:         getItemLayout={(_, index) => ({
+ 639:           length: height,
+ 640:           offset: height * index,
+ 641:           index,
+ 642:         })}
+ 643:         renderItem={({ item, index }) => (
+ 644:           <ReelCard
+ 645:             item={item}
+ 646:             active={index === activeIndex}
+ 647:             screenFocused={isFocused}
+ 648:             height={height}
+ 649:             onArtistPress={(artistID) => {
+ 650:               navigation.navigate("ArtistDetails", {
+ 651:                 artistID,
+ 652:               });
+ 653:             }}
+ 654:             onMusicPress={(reelItem) => {
+ 655:               void handleMusicPress(reelItem);
+ 656:             }}
+ 657:             onLikePress={(reelItem) => {
+ 658:               void handleLikePress(reelItem);
+ 659:             }}
+ 660:             onSavePress={(reelItem) => {
+ 661:               void handleSavePress(reelItem);
+ 662:             }}
+ 663:             onFollowPress={(reelItem) => {
+ 664:               void handleFollowPress(reelItem);
+ 665:             }}
+ 666:             onCommentPress={handleCommentPress}
+ 667:             onSharePress={(reelItem) => {
+ 668:               void handleSharePress(reelItem);
+ 669:             }}
+ 670:             ownArtistID={currentArtist?.id ?? null}
+ 671:           />
+ 672:         )}
+ 673:         ListEmptyComponent={
+ 674:           <View style={[styles.stateScreen, { height }]}>
+ 675:             <Text style={styles.emptyTitle}>
+ 676:               {feedMode === "following"
+ 677:                 ? "No Reels from followed artists yet"
+ 678:                 : "No Reels yet"}
+ 679:             </Text>
+ 680: 
+ 681:             <Text style={styles.stateText}>
+ 682:               {feedMode === "following"
+ 683:                 ? "Follow artists you enjoy. Their Reels will appear here."
+ 684:                 : "Fresh creator videos will appear here."}
+ 685:             </Text>
+ 686: 
+ 687:             {feedMode === "following" ? (
+ 688:               <Pressable
+ 689:                 accessibilityRole="button"
+ 690:                 onPress={() => switchFeed("for_you")}
+ 691:                 style={({ pressed }) => [
+ 692:                   styles.retryButton,
+ 693:                   pressed && styles.pressed,
+ 694:                 ]}
+ 695:               >
+ 696:                 <Text style={styles.retryText}>Explore For You</Text>
+ 697:               </Pressable>
+ 698:             ) : null}
+ 699:           </View>
+ 700:         }
+ 701:         ListFooterComponent={
+ 702:           loadingMore ? (
+ 703:             <View style={styles.footer}>
+ 704:               <ActivityIndicator size="small" color="#FFFFFF" />
+ 705:             </View>
+ 706:           ) : null
+ 707:         }
+ 708:       />
+ 709: 
+ 710:       <ReelCommentsSheet
+ 711:         visible={commentsReelID !== null}
+ 712:         reelID={commentsReelID}
+ 713:         currentUserID={currentUser?.id ?? null}
+ 714:         onClose={() => {
+ 715:           setCommentsReelID(null);
+ 716:         }}
+ 717:         onCommentCountChange={updateReelCommentCount}
+ 718:       />
+ 719: 
+ 720:       <View
+ 721:         pointerEvents="box-none"
+ 722:         style={[
+ 723:           styles.topBar,
+ 724:           {
+ 725:             paddingTop: insets.top + 6,
+ 726:           },
+ 727:         ]}
+ 728:       >
+ 729:         <Pressable
+ 730:           accessibilityLabel="Close Reels"
+ 731:           accessibilityRole="button"
+ 732:           hitSlop={10}
+ 733:           onPress={() => navigation.goBack()}
+ 734:           style={({ pressed }) => [
+ 735:             styles.backButton,
+ 736:             pressed && styles.pressed,
+ 737:           ]}
+ 738:         >
+ 739:           <Text style={styles.backIcon}>‹</Text>
+ 740:         </Pressable>
+ 741: 
+ 742:         <View style={styles.feedTabs}>
+ 743:           <Pressable
+ 744:             accessibilityRole="button"
+ 745:             accessibilityState={{
+ 746:               selected: feedMode === "for_you",
+ 747:             }}
+ 748:             hitSlop={8}
+ 749:             onPress={() => switchFeed("for_you")}
+ 750:             style={styles.feedTab}
+ 751:           >
+ 752:             <Text
+ 753:               style={[
+ 754:                 styles.feedTabText,
+ 755:                 feedMode === "for_you" && styles.feedTabTextActive,
+ 756:               ]}
+ 757:             >
+ 758:               For You
+ 759:             </Text>
+ 760: 
+ 761:             {feedMode === "for_you" ? (
+ 762:               <View style={styles.feedTabIndicator} />
+ 763:             ) : null}
+ 764:           </Pressable>
+ 765: 
+ 766:           <Pressable
+ 767:             accessibilityRole="button"
+ 768:             accessibilityState={{
+ 769:               selected: feedMode === "following",
+ 770:             }}
+ 771:             hitSlop={8}
+ 772:             onPress={() => switchFeed("following")}
+ 773:             style={styles.feedTab}
+ 774:           >
+ 775:             <Text
+ 776:               style={[
+ 777:                 styles.feedTabText,
+ 778:                 feedMode === "following" && styles.feedTabTextActive,
+ 779:               ]}
+ 780:             >
+ 781:               Following
+ 782:             </Text>
+ 783: 
+ 784:             {feedMode === "following" ? (
+ 785:               <View style={styles.feedTabIndicator} />
+ 786:             ) : null}
+ 787:           </Pressable>
+ 788:         </View>
+ 789: 
+ 790:         <View style={styles.reelHeaderActions}>
+ 791:           <Pressable
+ 792:             accessibilityLabel="My Reels"
+ 793:             accessibilityRole="button"
+ 794:             hitSlop={8}
+ 795:             onPress={() => {
+ 796:               if (authStatus !== "authenticated") {
+ 797:                 navigation.navigate("LoginGate", {
+ 798:                   message: "Sign in to view your Reels.",
+ 799:                 });
+ 800:                 return;
+ 801:               }
+ 802: 
+ 803:               navigation.navigate("MyReels");
+ 804:             }}
+ 805:             style={({ pressed }) => [
+ 806:               styles.myReelsButton,
+ 807:               pressed && styles.pressed,
+ 808:             ]}
+ 809:           >
+ 810:             <Text style={styles.myReelsText}>My</Text>
+ 811:           </Pressable>
+ 812: 
+ 813:           <Pressable
+ 814:             accessibilityLabel="Create Reel"
+ 815:             accessibilityRole="button"
+ 816:             hitSlop={10}
+ 817:             onPress={() => {
+ 818:               if (authStatus !== "authenticated") {
+ 819:                 navigation.navigate("LoginGate", {
+ 820:                   message: "Sign in to create a Reel.",
+ 821:                 });
+ 822:                 return;
+ 823:               }
+ 824: 
+ 825:               navigation.navigate("CreateReel");
+ 826:             }}
+ 827:             style={({ pressed }) => [
+ 828:               styles.createReelButton,
+ 829:               pressed && styles.pressed,
+ 830:             ]}
+ 831:           >
+ 832:             <Text style={styles.createReelIcon}>＋</Text>
+ 833:           </Pressable>
+ 834:         </View>
+ 835:       </View>
+ 836:     </View>
+ 837:   );
+ 838: }
+ 839: 
+ 840: const styles = StyleSheet.create({
+ 841:   screen: {
+ 842:     flex: 1,
+ 843:     backgroundColor: "#000000",
+ 844:   },
+ 845: 
+ 846:   topBar: {
+ 847:     position: "absolute",
+ 848:     top: 0,
+ 849:     right: 12,
+ 850:     left: 12,
+ 851:     flexDirection: "row",
+ 852:     alignItems: "center",
+ 853:     justifyContent: "space-between",
+ 854:   },
+ 855: 
+ 856:   feedTabs: {
+ 857:     flexDirection: "row",
+ 858:     alignItems: "center",
+ 859:     gap: 18,
+ 860:   },
+ 861: 
+ 862:   feedTab: {
+ 863:     minHeight: 38,
+ 864:     alignItems: "center",
+ 865:     justifyContent: "center",
+ 866:     paddingHorizontal: 2,
+ 867:   },
+ 868: 
+ 869:   feedTabText: {
+ 870:     color: "rgba(255,255,255,0.58)",
+ 871:     fontSize: 13,
+ 872:     fontWeight: "700",
+ 873:   },
+ 874: 
+ 875:   feedTabTextActive: {
+ 876:     color: "#FFFFFF",
+ 877:     fontWeight: "900",
+ 878:   },
+ 879: 
+ 880:   feedTabIndicator: {
+ 881:     position: "absolute",
+ 882:     bottom: 2,
+ 883:     width: 18,
+ 884:     height: 2,
+ 885:     borderRadius: 10,
+ 886:     backgroundColor: "#818CF8",
+ 887:   },
+ 888: 
+ 889:   backButton: {
+ 890:     width: 38,
+ 891:     height: 38,
+ 892:     alignItems: "center",
+ 893:     justifyContent: "center",
+ 894:     borderRadius: 10,
+ 895:     backgroundColor: "rgba(0,0,0,0.38)",
+ 896:   },
+ 897: 
+ 898:   backIcon: {
+ 899:     marginTop: -3,
+ 900:     color: "#FFFFFF",
+ 901:     fontSize: 32,
+ 902:     lineHeight: 34,
+ 903:     fontWeight: "400",
+ 904:   },
+ 905: 
+ 906:   title: {
+ 907:     color: "#FFFFFF",
+ 908:     fontSize: 14,
+ 909:     fontWeight: "900",
+ 910:     letterSpacing: 0.2,
+ 911:   },
+ 912: 
+ 913:   reelHeaderActions: {
+ 914:     flexDirection: "row",
+ 915:     alignItems: "center",
+ 916:     gap: 5,
+ 917:   },
+ 918: 
+ 919:   myReelsButton: {
+ 920:     height: 30,
+ 921:     minWidth: 32,
+ 922:     paddingHorizontal: 7,
+ 923:     borderRadius: 10,
+ 924:     alignItems: "center",
+ 925:     justifyContent: "center",
+ 926:     backgroundColor: "rgba(0,0,0,0.30)",
+ 927:     borderWidth: 0,
+ 928:     borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+ 929:   },
+ 930: 
+ 931:   myReelsText: {
+ 932:     color: "#FFFFFF",
+ 933:     fontSize: 9,
+ 934:     fontWeight: "800",
+ 935:   },
+ 936: 
+ 937:   createReelButton: {
+ 938:     width: 34,
+ 939:     height: 34,
+ 940:     borderRadius: 10,
+ 941:     alignItems: "center",
+ 942:     justifyContent: "center",
+ 943:     backgroundColor: "rgba(0,0,0,0.30)",
+ 944:     borderWidth: 0,
+ 945:     borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+ 946:   },
+ 947: 
+ 948:   createReelIcon: {
+ 949:     marginTop: -1,
+ 950:     color: "#FFFFFF",
+ 951:     fontSize: 22,
+ 952:     lineHeight: 24,
+ 953:     fontWeight: "400",
+ 954:   },
+ 955: 
+ 956:   topSpacer: {
+ 957:     width: 38,
+ 958:   },
+ 959: 
+ 960:   footer: {
+ 961:     height: 70,
+ 962:     alignItems: "center",
+ 963:     justifyContent: "center",
+ 964:     backgroundColor: "#000000",
+ 965:   },
+ 966: 
+ 967:   stateScreen: {
+ 968:     flex: 1,
+ 969:     alignItems: "center",
+ 970:     justifyContent: "center",
+ 971:     paddingHorizontal: 28,
+ 972:     backgroundColor: "#000000",
+ 973:   },
+ 974: 
+ 975:   emptyTitle: {
+ 976:     color: "#FFFFFF",
+ 977:     fontSize: 20,
+ 978:     fontWeight: "900",
+ 979:   },
+ 980: 
+ 981:   errorTitle: {
+ 982:     color: "#FFFFFF",
+ 983:     fontSize: 17,
+ 984:     fontWeight: "900",
+ 985:   },
+ 986: 
+ 987:   stateText: {
+ 988:     marginTop: 9,
+ 989:     maxWidth: 300,
+ 990:     color: "rgba(255,255,255,0.66)",
+ 991:     fontSize: 12,
+ 992:     lineHeight: 18,
+ 993:     textAlign: "center",
+ 994:   },
+ 995: 
+ 996:   retryButton: {
+ 997:     minWidth: 110,
+ 998:     marginTop: 20,
+ 999:     paddingHorizontal: 18,
+1000:     paddingVertical: 11,
+1001:     alignItems: "center",
+1002:     borderRadius: 10,
+1003:     backgroundColor: "#818CF8",
+1004:   },
+1005: 
+1006:   retryText: {
+1007:     color: "#FFFFFF",
+1008:     fontSize: 11,
+1009:     fontWeight: "900",
+1010:   },
+1011: 
+1012:   pressed: {
+1013:     opacity: 0.68,
+1014:   },
+1015: });

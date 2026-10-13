@@ -23,6 +23,7 @@ import { getListeningHistory } from "../api/playback";
 import { usePremium } from "../context/PremiumContext";
 import { getHomePromotions } from "../api/homePromotions";
 
+import { HomePodcastSpotlight } from "../components/podcast/HomePodcastSpotlight";
 import { getPodcastByID } from "../api/podcasts";
 
 import { FeaturedArtistHero } from "../components/discovery/FeaturedArtistHero";
@@ -524,6 +525,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
         ) : null}
 
         <PersonalHomeCards />
+        <HomePodcastSpotlight />
 
         {discoveryState === "loading" && !hasDiscovery ? (
           <View style={styles.stateSpacing}>

@@ -1,0 +1,1255 @@
+
+FILE: salemx-mobile/src/api/listeningParties.ts
+7: export const createListeningParty=(title:string,queue:number[],options?:{mode:'host'|'timed';duration_minutes?:number})=>authApi.post<{id:string;code:string}>(base,{title,queue_ids
+
+FILE: salemx-mobile/src/api/playback.ts
+9:   duration_ms: number;
+24:   duration_ms: number;
+29:   duration_ms: number;
+
+FILE: salemx-mobile/src/api/podcasts.ts
+203: export function updatePodcastEpisode(id:number,input:{status?:"PUBLISHED"|"DRAFT";duration_ms?:number}){return authApi.patch<PodcastEpisode>(`/api/v1/me/podcast-episodes/${id}`,inp
+
+FILE: salemx-mobile/src/api/reelUpload.ts
+7: export type CreateReelUploadInput = {
+15:   durationMS: number;
+26: export function createReelUpload(input: CreateReelUploadInput) {
+27:   if (!Number.isFinite(input.durationMS) ||
+28:       input.durationMS <= 0 ||
+29:       Math.round(input.durationMS) > 180_000) {
+56:   form.append("duration_ms", String(Math.max(0, Math.round(input.durationMS))));
+
+FILE: salemx-mobile/src/api/reels.ts
+132: export function createReelComment(
+
+FILE: salemx-mobile/src/components/playback/AnimatedPlayerMessage.tsx
+20:       Animated.timing(value, { toValue: 1, duration: 850, useNativeDriver: true, isInteraction: false }),
+21:       Animated.timing(value, { toValue: 0, duration: 850, useNativeDriver: true, isInteraction: false }),
+
+FILE: salemx-mobile/src/components/playback/NowPlayingLyrics.tsx
+35:     const animation = Animated.timing(panelHeight, { toValue: expanded ? screenHeight / 2 : 150, duration: 220, useNativeDriver: false });
+
+FILE: salemx-mobile/src/components/playback/PartySocialFeatures.tsx
+26: function FloatingEmoji({emoji,onDone,lane=0}:{emoji:string;onDone:()=>void;lane?:number}){const progress=useRef(new Animated.Value(0)).current;useEffect(()=>{const animation=Animat
+
+FILE: salemx-mobile/src/components/playback/PlaybackQueue.tsx
+22:   onPanResponderRelease:(_,g)=>{const start=initial.current;if(!start.valid()){reset();return}if(mode.current==='x'&&shouldDismissQueueRow(g.dx,width.current)){Animated.timing(tran
+
+FILE: salemx-mobile/src/components/podcast/HomePodcastSpotlight.tsx
+10:  useFocusEffect(useCallback(()=>{let active=true;const load=async()=>{try{const next=await getMonthlyPodcasts();if(active){setItems(next.slice(0,10));setIndex(value=>next.length?va
+
+FILE: salemx-mobile/src/components/podcast/RecordedPodcastUpload.tsx
+21:  const pickArtwork=async()=>{try{const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.9});if(!result.canceled){setArtwork(result.assets[0]);artDo
+26:    if(!draft.current){const episode=await createPodcastEpisode(podcast.id,{title:title.trim(),description:description.trim(),season_number:1,episode_number:null,episode_type:'FULL'
+29:     const player=createAudioPlayer({uri:audio.uri});try{const duration=await new Promise<number>(resolve=>{let timer:ReturnType<typeof setTimeout>;const sub=player.addListener('pla
+
+FILE: salemx-mobile/src/components/reels/ReelCard.tsx
+70:   const trackedDurationMSRef = useRef(item.reel.duration_ms || 0);
+85:         const durationSeconds = Number(player.duration);
+87:         if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
+88:           trackedDurationMSRef.current = Math.round(durationSeconds * 1000);
+111:   const getDurationMS = useCallback(() => {
+112:     return trackedDurationMSRef.current;
+121:     getDurationMS,
+
+FILE: salemx-mobile/src/components/reels/ReelCommentsSheet.tsx
+23:   createReelComment,
+153:       duration: expanded ? 220 : 180,
+432:             duration: 180,
+673:       await createReelComment(reelID, trimmed, replyingTo?.id ?? null);
+
+=================================================================
+salemx-mobile/src/components/reels/editor/ReelEditorPreviewControls.tsx
+=================================================================
+   1: import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+   2: 
+   3: import { colors } from "../../../theme";
+   4: import type { MusicTrack } from "../../../types/music";
+   5: 
+   6: type Props = {
+   7:   track: MusicTrack;
+   8:   previewing: boolean;
+   9:   disabled: boolean;
+  10:   onPreview: () => void;
+  11: };
+  12: 
+  13: export function ReelEditorPreviewControls({
+  14:   track,
+  15:   previewing,
+  16:   disabled,
+  17:   onPreview,
+  18: }: Props) {
+  19:   return (
+  20:     <View style={styles.container}>
+  21:       <View style={styles.track}>
+  22:         {track.image_url ? (
+  23:           <Image
+  24:             source={{
+  25:               uri: track.image_url,
+  26:             }}
+  27:             style={styles.artwork}
+  28:           />
+  29:         ) : (
+  30:           <View style={[styles.artwork, styles.fallback]}>
+  31:             <Text style={styles.note}>♪</Text>
+  32:           </View>
+  33:         )}
+  34: 
+  35:         <View style={styles.copy}>
+  36:           <Text numberOfLines={1} style={styles.title}>
+  37:             {track.song_title}
+  38:           </Text>
+  39: 
+  40:           <Text numberOfLines={1} style={styles.artist}>
+  41:             {track.artist_name}
+  42:           </Text>
+  43:         </View>
+  44:       </View>
+  45: 
+  46:       <Pressable
+  47:         accessibilityRole="button"
+  48:         disabled={disabled}
+  49:         onPress={onPreview}
+  50:         style={({ pressed }) => [
+  51:           styles.button,
+  52:           disabled && styles.buttonDisabled,
+  53:           pressed && styles.pressed,
+  54:         ]}
+  55:       >
+  56:         <Text style={styles.buttonText}>
+  57:           {previewing ? "■ Stop" : "▶ Preview"}
+  58:         </Text>
+  59:       </Pressable>
+  60:     </View>
+  61:   );
+  62: }
+  63: 
+  64: const styles = StyleSheet.create({
+  65:   container: {
+  66:     flexDirection: "row",
+  67:     alignItems: "center",
+  68:     justifyContent: "space-between",
+  69:     gap: 10,
+  70:   },
+  71: 
+  72:   track: {
+  73:     flex: 1,
+  74:     minWidth: 0,
+  75:     flexDirection: "row",
+  76:     alignItems: "center",
+  77:     gap: 8,
+  78:   },
+  79: 
+  80:   artwork: {
+  81:     width: 38,
+  82:     height: 38,
+  83:     borderRadius: 10,
+  84:     backgroundColor: "#242428",
+  85:   },
+  86: 
+  87:   fallback: {
+  88:     alignItems: "center",
+  89:     justifyContent: "center",
+  90:   },
+  91: 
+  92:   note: {
+  93:     color: "rgba(255,255,255,0.55)",
+  94:     fontSize: 15,
+  95:   },
+  96: 
+  97:   copy: {
+  98:     flex: 1,
+  99:   },
+ 100: 
+ 101:   title: {
+ 102:     color: "#FFFFFF",
+ 103:     fontSize: 10,
+ 104:     fontWeight: "800",
+ 105:   },
+ 106: 
+ 107:   artist: {
+ 108:     marginTop: 2,
+ 109:     color: "rgba(255,255,255,0.46)",
+ 110:     fontSize: 9,
+ 111:   },
+ 112: 
+ 113:   button: {
+ 114:     minWidth: 74,
+ 115:     height: 30,
+ 116:     paddingHorizontal: 10,
+ 117:     borderRadius: 10,
+ 118:     alignItems: "center",
+ 119:     justifyContent: "center",
+ 120:     backgroundColor: "rgba(255,130,60,0.14)",
+ 121:     borderWidth: 0,
+ 122:     borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+ 123:   },
+ 124: 
+ 125:   buttonDisabled: {
+ 126:     opacity: 0.38,
+ 127:   },
+ 128: 
+ 129:   buttonText: {
+ 130:     color: colors.primaryOrange,
+ 131:     fontSize: 9,
+ 132:     fontWeight: "800",
+ 133:   },
+ 134: 
+ 135:   pressed: {
+ 136:     opacity: 0.72,
+ 137:   },
+ 138: });
+
+FILE: salemx-mobile/src/components/reels/editor/ReelMusicTimeline.tsx
+22:   musicDurationMS: number;
+23:   maximumClipDurationMS: number;
+24:   minimumClipDurationMS: number;
+82:   musicDurationMS,
+83:   maximumClipDurationMS,
+84:   minimumClipDurationMS,
+129:       musicDurationMS,
+130:       maximumClipDurationMS,
+131:       minimumClipDurationMS,
+140:     musicDurationMS,
+141:     maximumClipDurationMS,
+142:     minimumClipDurationMS,
+154:     const duration =
+156:         .musicDurationMS;
+160:       duration <= 0
+167:     ) * duration;
+199:               latest.musicDurationMS <=
+222:                 latest.musicDurationMS) *
+227:                 latest.musicDurationMS) *
+307:                       .maximumClipDurationMS,
+316:                       .minimumClipDurationMS,
+345:                * - cannot exceed Reel video duration
+350:                     .musicDurationMS,
+354:                       .minimumClipDurationMS,
+360:                     .musicDurationMS,
+
+FILE: salemx-mobile/src/components/reels/editor/ReelVideoPreview.tsx
+120:   const selectedDurationMS = Math.max(0, musicEndMS - musicStartMS);
+123:     selectedDurationMS > 0
+124:       ? clamp((musicCurrentMS - musicStartMS) / selectedDurationMS, 0, 1)
+230:         <Text style={styles.duration}>
+231:           {formatTime(Math.max(0, Math.round(video.duration ?? 0)))}
+428:   duration: {
+
+FILE: salemx-mobile/src/context/PlaybackContext.tsx
+2: import { crossfadeGains, crossfadeDuration, validCrossfadeSeconds } from '../utils/crossfade';
+85:   durationSeconds: number;
+387:   const latestDurationMSRef = useRef(0);
+395:       duration_ms: latestDurationMSRef.current,
+420:         duration_ms: latestDurationMSRef.current,
+443:       latestDurationMSRef.current = 0;
+452:                   duration_ms: 0,
+457:                   duration_ms: 0,
+709:       const safeDuration = Number.isFinite(playerStatus.duration)
+710:         ? Math.max(0, playerStatus.duration)
+714:         safeDuration > 0
+715:           ? Math.min(safeDuration, Math.max(0, seconds))
+720:     [currentEpisode, currentTrack, player, playerStatus.duration, invalidateRadio],
+879:     latestDurationMSRef.current = Math.max(
+881:       Math.round(playerStatus.duration * 1000),
+901:   }, [playerStatus.currentTime, playerStatus.duration, playerStatus.playing]);
+1006:    const remaining=playerStatus.duration-playerStatus.currentTime;
+1007:    if(target<0||target===currentIndex||!track?.audio_url?.trim?.()||playerStatus.duration<=0)return;
+1017:    const duration=crossfadeDuration(crossfadeSeconds,remaining,status.duration);if(duration<0.25)return;
+1026:     const progress=Math.min(1,(performance.now()-started)/(duration*1000));const gains=crossfadeGains(progress);
+1078:     const position = !changed && status.duration > 0 ? Math.min(status.duration, requestedPosition) : requestedPosition;
+1089:     if (target.playing && !(status.didJustFinish && !changed && position >= Math.max(0, status.duration - 0.25))) player.play();
+1106:   const durationSeconds = Number.isFinite(playerStatus.duration)
+1107:     ? Math.max(0, playerStatus.duration)
+1111:     durationSeconds > 0
+
+FILE: salemx-mobile/src/hooks/useReelAudioPreview.ts
+165:   const durationMS = Number.isFinite(status.duration)
+166:     ? Math.max(0, Math.round(status.duration * 1000))
+174:     durationMS,
+
+=================================================================
+salemx-mobile/src/hooks/useReelEditor.ts
+=================================================================
+   1: import { useCallback, useEffect, useMemo, useState } from "react";
+   2: 
+   3: export const DEFAULT_REEL_MUSIC_CLIP_MS = 15_000;
+   4: export const MIN_REEL_MUSIC_CLIP_MS = 3_000;
+   5: 
+   6: function clamp(value: number, minimum: number, maximum: number) {
+   7:   return Math.min(maximum, Math.max(minimum, value));
+   8: }
+   9: 
+  10: type Options = {
+  11:   selectedTrackID: number | null;
+  12:   videoDurationMS: number;
+  13:   musicDurationMS: number;
+  14: };
+  15: 
+  16: export function useReelEditor({
+  17:   selectedTrackID,
+  18:   videoDurationMS,
+  19:   musicDurationMS,
+  20: }: Options) {
+  21:   const [musicStartMS, setMusicStartMS] = useState(0);
+  22:   const [musicEndMS, setMusicEndMS] = useState(0);
+  23: 
+  24:   const [musicVolume, setMusicVolumeState] = useState(1);
+  25:   const [originalAudioVolume, setOriginalAudioVolumeState] = useState(1);
+  26:   const [originalAudioMuted, setOriginalAudioMuted] = useState(false);
+  27: 
+  28:   /*
+  29:    * The music editor represents the COMPLETE song.
+  30:    *
+  31:    * START and END may therefore move anywhere from
+  32:    * 00:00 to the real end of the selected track.
+  33:    *
+  34:    * The Reel/video duration is a separate concern used
+  35:    * later by preview/rendering; it must not prevent the
+  36:    * creator from navigating the full soundtrack.
+  37:    */
+  38:   const maximumMusicClipDurationMS = useMemo(() => {
+  39:     if (musicDurationMS <= 0) {
+  40:       return 0;
+  41:     }
+  42: 
+  43:     return musicDurationMS;
+  44:   }, [musicDurationMS]);
+  45: 
+  46:   const minimumMusicClipDurationMS = useMemo(
+  47:     () =>
+  48:       maximumMusicClipDurationMS > 0
+  49:         ? Math.min(MIN_REEL_MUSIC_CLIP_MS, maximumMusicClipDurationMS)
+  50:         : 0,
+  51:     [maximumMusicClipDurationMS],
+  52:   );
+  53: 
+  54:   /*
+  55:    * A new track/video starts with a 15-second selection,
+  56:    * but 15 seconds is only the default — never the maximum.
+  57:    */
+  58:   useEffect(() => {
+  59:     if (selectedTrackID == null || maximumMusicClipDurationMS <= 0) {
+  60:       setMusicStartMS(0);
+  61:       setMusicEndMS(0);
+  62:       return;
+  63:     }
+  64: 
+  65:     const defaultDuration = Math.min(
+  66:       DEFAULT_REEL_MUSIC_CLIP_MS,
+  67:       musicDurationMS,
+  68:     );
+  69: 
+  70:     setMusicStartMS(0);
+  71:     setMusicEndMS(defaultDuration);
+  72:   }, [maximumMusicClipDurationMS, selectedTrackID]);
+  73: 
+  74:   const setMusicRange = useCallback(
+  75:     (requestedStartMS: number, requestedEndMS: number) => {
+  76:       if (musicDurationMS <= 0 || maximumMusicClipDurationMS <= 0) {
+  77:         return;
+  78:       }
+  79: 
+  80:       const minimumDuration = Math.min(
+  81:         minimumMusicClipDurationMS,
+  82:         maximumMusicClipDurationMS,
+  83:       );
+  84: 
+  85:       const safeStart = clamp(
+  86:         requestedStartMS,
+  87:         0,
+  88:         Math.max(0, musicDurationMS - minimumDuration),
+  89:       );
+  90: 
+  91:       const maximumEnd = Math.min(
+  92:         musicDurationMS,
+  93:         safeStart + maximumMusicClipDurationMS,
+  94:       );
+  95: 
+  96:       const minimumEnd = Math.min(maximumEnd, safeStart + minimumDuration);
+  97: 
+  98:       const safeEnd = clamp(requestedEndMS, minimumEnd, maximumEnd);
+  99: 
+ 100:       setMusicStartMS(Math.round(safeStart));
+ 101:       setMusicEndMS(Math.round(safeEnd));
+ 102:     },
+ 103:     [maximumMusicClipDurationMS, minimumMusicClipDurationMS, musicDurationMS],
+ 104:   );
+ 105: 
+ 106:   const setMusicVolume = useCallback((value: number) => {
+ 107:     setMusicVolumeState(clamp(value, 0, 1));
+ 108:   }, []);
+ 109: 
+ 110:   const setOriginalAudioVolume = useCallback((value: number) => {
+ 111:     setOriginalAudioVolumeState(clamp(value, 0, 1));
+ 112:   }, []);
+ 113: 
+ 114:   const resetMusic = useCallback(() => {
+ 115:     setMusicStartMS(0);
+ 116:     setMusicEndMS(0);
+ 117:     setMusicVolumeState(1);
+ 118:   }, []);
+ 119: 
+ 120:   return {
+ 121:     musicStartMS,
+ 122:     musicEndMS,
+ 123:     musicDurationMS: Math.max(0, musicEndMS - musicStartMS),
+ 124: 
+ 125:     maximumMusicClipDurationMS,
+ 126:     minimumMusicClipDurationMS,
+ 127: 
+ 128:     musicVolume,
+ 129:     originalAudioVolume,
+ 130:     originalAudioMuted,
+ 131: 
+ 132:     setMusicRange,
+ 133:     setMusicVolume,
+ 134:     setOriginalAudioVolume,
+ 135:     setOriginalAudioMuted,
+ 136: 
+ 137:     resetMusic,
+ 138:   };
+ 139: }
+
+FILE: salemx-mobile/src/hooks/useReelViewTracking.ts
+35:   getDurationMS: () => number;
+44:   getDurationMS,
+98:       const durationMS = Math.max(0, Math.round(getDurationMS()));
+107:           duration_ms: durationMS,
+115:     [accumulateForegroundTime, getDurationMS, getPositionMS, reelID],
+138:     const durationMS = Math.max(0, Math.round(getDurationMS()));
+144:       duration_ms: durationMS,
+169:       const finalDurationMS = Math.max(0, Math.round(getDurationMS()));
+183:               duration_ms: finalDurationMS,
+199:     getDurationMS,
+
+FILE: salemx-mobile/src/navigation/RootNavigator.tsx
+37: import { CreateReelScreen } from "../screens/CreateReelScreen";
+327:         name="CreateReel"
+328:         component={CreateReelScreen}
+
+FILE: salemx-mobile/src/navigation/types.ts
+75:   CreateReel: undefined;
+
+=================================================================
+salemx-mobile/src/screens/CreateReelScreen.tsx
+=================================================================
+   1: import { useEffect, useMemo, useState } from "react";
+   2: import {
+   3:   ActivityIndicator,
+   4:   Image,
+   5:   Pressable,
+   6:   ScrollView,
+   7:   StyleSheet,
+   8:   Text,
+   9:   TextInput,
+  10:   View,
+  11: } from "react-native";
+  12: import { useNavigation } from "@react-navigation/native";
+  13: import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+  14: import * as ImagePicker from "expo-image-picker";
+  15: 
+  16: import { APIError } from "../api/errors";
+  17: import { getMusic } from "../api/music";
+  18: import { createReelUpload } from "../api/reelUpload";
+  19: 
+  20: import { ReelAudioMixer } from "../components/reels/editor/ReelAudioMixer";
+  21: import { ReelEditorPreviewControls } from "../components/reels/editor/ReelEditorPreviewControls";
+  22: import { ReelMusicTimeline } from "../components/reels/editor/ReelMusicTimeline";
+  23: import { ReelVideoPreview } from "../components/reels/editor/ReelVideoPreview";
+  24: 
+  25: import { useAuth } from "../context/AuthContext";
+  26: import { useReelAudioPreview } from "../hooks/useReelAudioPreview";
+  27: import { useReelEditor } from "../hooks/useReelEditor";
+  28: 
+  29: import type { RootStackParamList } from "../navigation/types";
+  30: import { colors } from "../theme";
+  31: import type { MusicTrack } from "../types/music";
+  32: import type { ReelVisibility } from "../types/reel";
+  33: 
+  34: function errorMessage(error: unknown) {
+  35:   if (error instanceof APIError) {
+  36:     return error.message;
+  37:   }
+  38: 
+  39:   if (error instanceof Error) {
+  40:     return error.message;
+  41:   }
+  42: 
+  43:   return "Could not upload your Reel.";
+  44: }
+  45: 
+  46: export function CreateReelScreen() {
+  47:   const navigation =
+  48:     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  49: 
+  50:   const { status, artist } = useAuth();
+  51: 
+  52:   const [video, setVideo] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  53: 
+  54:   const [caption, setCaption] = useState("");
+  55: 
+  56:   const [visibility, setVisibility] = useState<ReelVisibility>("PUBLIC");
+  57: 
+  58:   const [tracks, setTracks] = useState<MusicTrack[]>([]);
+  59: 
+  60:   const [selectedTrackID, setSelectedTrackID] = useState<number | null>(null);
+  61: 
+  62:   const [musicLoading, setMusicLoading] = useState(true);
+  63: 
+  64:   const [uploading, setUploading] = useState(false);
+  65: 
+  66:   const [error, setError] = useState("");
+  67: 
+  68:   const [musicLoadError, setMusicLoadError] = useState("");
+  69: 
+  70:   const [videoRestartToken, setVideoRestartToken] = useState(0);
+  71: 
+  72:   useEffect(() => {
+  73:     let active = true;
+  74: 
+  75:     const loadMusic = async () => {
+  76:       setMusicLoading(true);
+  77:       setMusicLoadError("");
+  78: 
+  79:       try {
+  80:         const result = await getMusic({
+  81:           limit: 50,
+  82:         });
+  83: 
+  84:         if (active) {
+  85:           setTracks(result);
+  86:         }
+  87:       } catch {
+  88:         if (active) {
+  89:           setMusicLoadError("Music could not be loaded.");
+  90:         }
+  91:       } finally {
+  92:         if (active) {
+  93:           setMusicLoading(false);
+  94:         }
+  95:       }
+  96:     };
+  97: 
+  98:     void loadMusic();
+  99: 
+ 100:     return () => {
+ 101:       active = false;
+ 102:     };
+ 103:   }, []);
+ 104: 
+ 105:   const selectedTrack = useMemo(
+ 106:     () => tracks.find((track) => track.id === selectedTrackID) ?? null,
+ 107:     [selectedTrackID, tracks],
+ 108:   );
+ 109: 
+ 110:   const videoDurationMS = useMemo(
+ 111:     () => Math.max(0, Math.round(video?.duration ?? 0)),
+ 112:     [video],
+ 113:   );
+ 114: 
+ 115:   /*
+ 116:    * One dedicated editor player:
+ 117:    * - loads the selected Salem-X song,
+ 118:    * - discovers its real duration,
+ 119:    * - previews the selected range,
+ 120:    * - never creates ordinary listening-history sessions.
+ 121:    */
+ 122:   const [editorMusicVolume, setEditorMusicVolume] = useState(1);
+ 123: 
+ 124:   const audioPreview = useReelAudioPreview({
+ 125:     track: selectedTrack,
+ 126:     musicVolume: editorMusicVolume,
+ 127:     onPreviewStart: () => {
+ 128:       setVideoRestartToken((value) => value + 1);
+ 129:     },
+ 130:   });
+ 131: 
+ 132:   const editor = useReelEditor({
+ 133:     selectedTrackID,
+ 134:     videoDurationMS,
+ 135:     musicDurationMS: audioPreview.durationMS,
+ 136:   });
+ 137: 
+ 138:   useEffect(() => {
+ 139:     setEditorMusicVolume(editor.musicVolume);
+ 140:   }, [editor.musicVolume]);
+ 141: 
+ 142:   const chooseVideo = async () => {
+ 143:     setError("");
+ 144: 
+ 145:     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+ 146: 
+ 147:     if (!permission.granted) {
+ 148:       setError("Photo and video library access is required to create a Reel.");
+ 149:       return;
+ 150:     }
+ 151: 
+ 152:     const result = await ImagePicker.launchImageLibraryAsync({
+ 153:       mediaTypes: ["videos"],
+ 154:       allowsEditing: false,
+ 155:       quality: 1,
+ 156:     });
+ 157: 
+ 158:     if (result.canceled) {
+ 159:       return;
+ 160:     }
+ 161: 
+ 162:     const asset = result.assets[0];
+ 163: 
+ 164:     if (!asset) {
+ 165:       return;
+ 166:     }
+ 167: 
+ 168:     audioPreview.stop();
+ 169:     setVideo(asset);
+ 170:   };
+ 171: 
+ 172:   const selectTrack = (track: MusicTrack) => {
+ 173:     audioPreview.stop();
+ 174: 
+ 175:     setSelectedTrackID(track.id === selectedTrackID ? null : track.id);
+ 176:   };
+ 177: 
+ 178:   const removeMusic = () => {
+ 179:     audioPreview.stop();
+ 180: 
+ 181:     setSelectedTrackID(null);
+ 182:     editor.resetMusic();
+ 183:   };
+ 184: 
+ 185:   const previewEdit = async () => {
+ 186:     await audioPreview.preview(editor.musicStartMS, editor.musicEndMS);
+ 187:   };
+ 188: 
+ 189:   const submit = async () => {
+ 190:     if (status !== "authenticated") {
+ 191:       navigation.navigate("LoginGate", {
+ 192:         message: "Sign in to create a Reel.",
+ 193:       });
+ 194:       return;
+ 195:     }
+ 196: 
+ 197:     if (!video) {
+ 198:       setError("Choose a video before posting.");
+ 199:       return;
+ 200:     }
+ 201: 
+ 202:     if (videoDurationMS <= 0) {
+ 203:       setError(
+ 204:         "Could not determine this video's duration. Choose the video again.",
+ 205:       );
+ 206:       return;
+ 207:     }
+ 208: 
+ 209:     if (caption.trim().length > 2200) {
+ 210:       setError("Caption must not exceed 2200 characters.");
+ 211:       return;
+ 212:     }
+ 213: 
+ 214:     if (selectedTrackID != null && editor.musicEndMS <= editor.musicStartMS) {
+ 215:       setError("Wait for the selected song to finish loading before posting.");
+ 216:       return;
+ 217:     }
+ 218: 
+ 219:     setUploading(true);
+ 220:     setError("");
+ 221: 
+ 222:     audioPreview.stop();
+ 223: 
+ 224:     try {
+ 225:       await createReelUpload({
+ 226:         video: {
+ 227:           uri: video.uri,
+ 228:           name: video.fileName ?? `salemx-reel-${Date.now()}.mp4`,
+ 229:           type: video.mimeType ?? "video/mp4",
+ 230:         },
+ 231: 
+ 232:         caption,
+ 233:         musicID: selectedTrackID,
+ 234:         durationMS: videoDurationMS,
+ 235: 
+ 236:         musicStartMS: selectedTrackID != null ? editor.musicStartMS : null,
+ 237: 
+ 238:         musicEndMS: selectedTrackID != null ? editor.musicEndMS : null,
+ 239: 
+ 240:         musicVolume: editor.musicVolume,
+ 241: 
+ 242:         originalAudioVolume: editor.originalAudioVolume,
+ 243: 
+ 244:         originalAudioMuted: editor.originalAudioMuted,
+ 245: 
+ 246:         visibility,
+ 247:       });
+ 248: 
+ 249:       navigation.replace("MyReels");
+ 250:     } catch (uploadError) {
+ 251:       setError(errorMessage(uploadError));
+ 252:     } finally {
+ 253:       setUploading(false);
+ 254:     }
+ 255:   };
+ 256: 
+ 257:   const musicError = musicLoadError || audioPreview.error;
+ 258: 
+ 259:   return (
+ 260:     <View style={styles.screen}>
+ 261:       <View style={styles.header}>
+ 262:         <Pressable
+ 263:           accessibilityRole="button"
+ 264:           disabled={uploading}
+ 265:           onPress={() => navigation.goBack()}
+ 266:           style={styles.headerSide}
+ 267:         >
+ 268:           <Text style={styles.cancel}>Cancel</Text>
+ 269:         </Pressable>
+ 270: 
+ 271:         <Text style={styles.headerTitle}>Create Reel</Text>
+ 272: 
+ 273:         <View style={styles.headerSide} />
+ 274:       </View>
+ 275: 
+ 276:       <ScrollView
+ 277:         keyboardShouldPersistTaps="handled"
+ 278:         showsVerticalScrollIndicator={false}
+ 279:         contentContainerStyle={styles.content}
+ 280:       >
+ 281:         <ReelVideoPreview
+ 282:           video={video}
+ 283:           originalAudioVolume={editor.originalAudioVolume}
+ 284:           originalAudioMuted={editor.originalAudioMuted}
+ 285:           restartToken={videoRestartToken}
+ 286:           musicPreviewing={audioPreview.previewing}
+ 287:           musicCurrentMS={audioPreview.currentMS}
+ 288:           musicStartMS={editor.musicStartMS}
+ 289:           musicEndMS={editor.musicEndMS}
+ 290:           musicTitle={selectedTrack?.song_title}
+ 291:           musicArtist={selectedTrack?.artist_name}
+ 292:           onChooseVideo={() => void chooseVideo()}
+ 293:         />
+ 294: 
+ 295:         <View style={styles.section}>
+ 296:           <Text style={styles.label}>Caption</Text>
+ 297: 
+ 298:           <TextInput
+ 299:             multiline
+ 300:             maxLength={2200}
+ 301:             value={caption}
+ 302:             onChangeText={setCaption}
+ 303:             placeholder="Write something about this Reel..."
+ 304:             placeholderTextColor="rgba(255,255,255,0.35)"
+ 305:             style={styles.caption}
+ 306:           />
+ 307: 
+ 308:           <Text style={styles.counter}>{caption.length}/2200</Text>
+ 309:         </View>
+ 310: 
+ 311:         <View style={styles.section}>
+ 312:           <View style={styles.sectionHeading}>
+ 313:             <View style={styles.headingCopy}>
+ 314:               <Text style={styles.label}>Add music</Text>
+ 315: 
+ 316:               <Text style={styles.sectionHint}>
+ 317:                 Choose a Salem-X song and edit the exact section used.
+ 318:               </Text>
+ 319:             </View>
+ 320: 
+ 321:             {selectedTrack ? (
+ 322:               <Pressable onPress={removeMusic}>
+ 323:                 <Text style={styles.removeMusic}>Remove</Text>
+ 324:               </Pressable>
+ 325:             ) : null}
+ 326:           </View>
+ 327: 
+ 328:           {musicLoading ? (
+ 329:             <View style={styles.musicState}>
+ 330:               <ActivityIndicator size="small" color={colors.primaryOrange} />
+ 331:             </View>
+ 332:           ) : musicLoadError ? (
+ 333:             <Text style={styles.inlineError}>{musicLoadError}</Text>
+ 334:           ) : (
+ 335:             <ScrollView
+ 336:               horizontal
+ 337:               nestedScrollEnabled
+ 338:               showsHorizontalScrollIndicator={false}
+ 339:               contentContainerStyle={styles.musicList}
+ 340:             >
+ 341:               {tracks.map((track) => {
+ 342:                 const selected = track.id === selectedTrackID;
+ 343: 
+ 344:                 return (
+ 345:                   <Pressable
+ 346:                     key={track.id}
+ 347:                     accessibilityRole="button"
+ 348:                     accessibilityState={{
+ 349:                       selected,
+ 350:                     }}
+ 351:                     onPress={() => selectTrack(track)}
+ 352:                     style={({ pressed }) => [
+ 353:                       styles.trackCard,
+ 354:                       selected && styles.trackCardSelected,
+ 355:                       pressed && styles.pressed,
+ 356:                     ]}
+ 357:                   >
+ 358:                     {track.image_url ? (
+ 359:                       <Image
+ 360:                         source={{
+ 361:                           uri: track.image_url,
+ 362:                         }}
+ 363:                         style={styles.trackArtwork}
+ 364:                       />
+ 365:                     ) : (
+ 366:                       <View
+ 367:                         style={[
+ 368:                           styles.trackArtwork,
+ 369:                           styles.trackArtworkFallback,
+ 370:                         ]}
+ 371:                       >
+ 372:                         <Text style={styles.musicNote}>♪</Text>
+ 373:                       </View>
+ 374:                     )}
+ 375: 
+ 376:                     <Text numberOfLines={1} style={styles.trackTitle}>
+ 377:                       {track.song_title}
+ 378:                     </Text>
+ 379: 
+ 380:                     <Text numberOfLines={1} style={styles.trackArtist}>
+ 381:                       {track.artist_name}
+ 382:                     </Text>
+ 383: 
+ 384:                     {selected ? (
+ 385:                       <View style={styles.selectedBadge}>
+ 386:                         <Text style={styles.selectedBadgeText}>✓</Text>
+ 387:                       </View>
+ 388:                     ) : null}
+ 389:                   </Pressable>
+ 390:                 );
+ 391:               })}
+ 392:             </ScrollView>
+ 393:           )}
+ 394: 
+ 395:           {selectedTrack ? (
+ 396:             <View style={styles.editor}>
+ 397:               <ReelEditorPreviewControls
+ 398:                 track={selectedTrack}
+ 399:                 previewing={audioPreview.previewing}
+ 400:                 disabled={
+ 401:                   !audioPreview.isLoaded ||
+ 402:                   editor.musicEndMS <= editor.musicStartMS
+ 403:                 }
+ 404:                 onPreview={() => void previewEdit()}
+ 405:               />
+ 406: 
+ 407:               <ReelMusicTimeline
+ 408:                 musicStartMS={editor.musicStartMS}
+ 409:                 musicEndMS={editor.musicEndMS}
+ 410:                 musicDurationMS={audioPreview.durationMS}
+ 411:                 maximumClipDurationMS={editor.maximumMusicClipDurationMS}
+ 412:                 minimumClipDurationMS={editor.minimumMusicClipDurationMS}
+ 413:                 onChange={editor.setMusicRange}
+ 414:                 onInteractionStart={audioPreview.stop}
+ 415:               />
+ 416: 
+ 417:               <ReelAudioMixer
+ 418:                 musicVolume={editor.musicVolume}
+ 419:                 originalAudioVolume={editor.originalAudioVolume}
+ 420:                 originalAudioMuted={editor.originalAudioMuted}
+ 421:                 onMusicVolumeChange={editor.setMusicVolume}
+ 422:                 onOriginalAudioVolumeChange={editor.setOriginalAudioVolume}
+ 423:                 onOriginalAudioMutedChange={editor.setOriginalAudioMuted}
+ 424:               />
+ 425: 
+ 426:               {musicError ? (
+ 427:                 <Text style={styles.inlineError}>{musicError}</Text>
+ 428:               ) : null}
+ 429:             </View>
+ 430:           ) : null}
+ 431:         </View>
+ 432: 
+ 433:         <View style={styles.section}>
+ 434:           <Text style={styles.label}>Who can see this?</Text>
+ 435: 
+ 436:           <View style={styles.visibilityRow}>
+ 437:             {(
+ 438:               [
+ 439:                 ["PUBLIC", "Public"],
+ 440:                 ["FOLLOWERS", "Followers"],
+ 441:                 ["PRIVATE", "Private"],
+ 442:               ] as const
+ 443:             ).map(([value, label]) => {
+ 444:               const selected = visibility === value;
+ 445: 
+ 446:               return (
+ 447:                 <Pressable
+ 448:                   key={value}
+ 449:                   onPress={() => setVisibility(value)}
+ 450:                   style={({ pressed }) => [
+ 451:                     styles.visibilityButton,
+ 452:                     selected && styles.visibilityButtonSelected,
+ 453:                     pressed && styles.pressed,
+ 454:                   ]}
+ 455:                 >
+ 456:                   <Text
+ 457:                     style={[
+ 458:                       styles.visibilityText,
+ 459:                       selected && styles.visibilityTextSelected,
+ 460:                     ]}
+ 461:                   >
+ 462:                     {label}
+ 463:                   </Text>
+ 464:                 </Pressable>
+ 465:               );
+ 466:             })}
+ 467:           </View>
+ 468:         </View>
+ 469: 
+ 470:         <Text style={styles.identityHint}>
+ 471:           {artist
+ 472:             ? `Posting as ${artist.name}`
+ 473:             : "Posting from your Salem-X account"}
+ 474:         </Text>
+ 475: 
+ 476:         {error ? <Text style={styles.error}>{error}</Text> : null}
+ 477: 
+ 478:         <Pressable
+ 479:           accessibilityRole="button"
+ 480:           disabled={uploading || !video}
+ 481:           onPress={() => void submit()}
+ 482:           style={({ pressed }) => [
+ 483:             styles.postButton,
+ 484:             (!video || uploading) && styles.postButtonDisabled,
+ 485:             pressed && video && !uploading && styles.pressed,
+ 486:           ]}
+ 487:         >
+ 488:           {uploading ? (
+ 489:             <ActivityIndicator size="small" color="#312E81" />
+ 490:           ) : (
+ 491:             <Text style={styles.postButtonText}>Post Reel</Text>
+ 492:           )}
+ 493:         </Pressable>
+ 494: 
+ 495:         <Text style={styles.moderationHint}>
+ 496:           New Reels are reviewed before appearing publicly.
+ 497:         </Text>
+ 498:       </ScrollView>
+ 499:     </View>
+ 500:   );
+ 501: }
+ 502: 
+ 503: const styles = StyleSheet.create({
+ 504:   screen: {
+ 505:     flex: 1,
+ 506:     backgroundColor: colors.background,
+ 507:   },
+ 508: 
+ 509:   header: {
+ 510:     height: 58,
+ 511:     paddingHorizontal: 16,
+ 512:     flexDirection: "row",
+ 513:     alignItems: "center",
+ 514:     justifyContent: "space-between",
+ 515:     borderBottomWidth: 0,
+ 516:     borderBottomColor: "#E6BE55",
+ 517:   },
+ 518: 
+ 519:   headerSide: {
+ 520:     width: 68,
+ 521:   },
+ 522: 
+ 523:   headerTitle: {
+ 524:     color: "#FFFFFF",
+ 525:     fontSize: 15,
+ 526:     fontWeight: "800",
+ 527:   },
+ 528: 
+ 529:   cancel: {
+ 530:     color: "#FFFFFF",
+ 531:     fontSize: 13,
+ 532:     fontWeight: "600",
+ 533:   },
+ 534: 
+ 535:   content: {
+ 536:     width: "100%",
+ 537:     maxWidth: 520,
+ 538:     alignSelf: "center",
+ 539:     padding: 16,
+ 540:     paddingBottom: 48,
+ 541:   },
+ 542: 
+ 543:   section: {
+ 544:     marginTop: 22,
+ 545:   },
+ 546: 
+ 547:   sectionHeading: {
+ 548:     flexDirection: "row",
+ 549:     justifyContent: "space-between",
+ 550:     gap: 16,
+ 551:   },
+ 552: 
+ 553:   headingCopy: {
+ 554:     flex: 1,
+ 555:   },
+ 556: 
+ 557:   label: {
+ 558:     color: "#FFFFFF",
+ 559:     fontSize: 12,
+ 560:     fontWeight: "800",
+ 561:   },
+ 562: 
+ 563:   sectionHint: {
+ 564:     marginTop: 3,
+ 565:     color: "rgba(255,255,255,0.48)",
+ 566:     fontSize: 10,
+ 567:   },
+ 568: 
+ 569:   caption: {
+ 570:     minHeight: 90,
+ 571:     marginTop: 8,
+ 572:     paddingHorizontal: 12,
+ 573:     paddingVertical: 10,
+ 574:     borderRadius: 10,
+ 575:     backgroundColor: "#171719",
+ 576:     borderWidth: 0,
+ 577:     borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+ 578:     color: "#FFFFFF",
+ 579:     fontSize: 13,
+ 580:     textAlignVertical: "top",
+ 581:   },
+ 582: 
+ 583:   counter: {
+ 584:     alignSelf: "flex-end",
+ 585:     marginTop: 4,
+ 586:     color: "rgba(255,255,255,0.35)",
+ 587:     fontSize: 9,
+ 588:   },
+ 589: 
+ 590:   removeMusic: {
+ 591:     color: colors.primaryOrange,
+ 592:     fontSize: 10,
+ 593:     fontWeight: "700",
+ 594:   },
+ 595: 
+ 596:   musicState: {
+ 597:     height: 125,
+ 598:     alignItems: "center",
+ 599:     justifyContent: "center",
+ 600:   },
+ 601: 
+ 602:   musicList: {
+ 603:     paddingTop: 10,
+ 604:     paddingBottom: 4,
+ 605:     gap: 10,
+ 606:   },
+ 607: 
+ 608:   trackCard: {
+ 609:     position: "relative",
+ 610:     width: 105,
+ 611:   },
+ 612: 
+ 613:   trackCardSelected: {
+ 614:     opacity: 1,
+ 615:   },
+ 616: 
+ 617:   trackArtwork: {
+ 618:     width: 105,
+ 619:     height: 105,
+ 620:     borderRadius: 10,
+ 621:     backgroundColor: "#202024",
+ 622:   },
+ 623: 
+ 624:   trackArtworkFallback: {
+ 625:     alignItems: "center",
+ 626:     justifyContent: "center",
+ 627:   },
+ 628: 
+ 629:   musicNote: {
+ 630:     color: "rgba(255,255,255,0.55)",
+ 631:     fontSize: 25,
+ 632:   },
+ 633: 
+ 634:   trackTitle: {
+ 635:     marginTop: 6,
+ 636:     color: "#FFFFFF",
+ 637:     fontSize: 10,
+ 638:     fontWeight: "700",
+ 639:   },
+ 640: 
+ 641:   trackArtist: {
+ 642:     marginTop: 2,
+ 643:     color: "rgba(255,255,255,0.48)",
+ 644:     fontSize: 9,
+ 645:   },
+ 646: 
+ 647:   selectedBadge: {
+ 648:     position: "absolute",
+ 649:     top: 6,
+ 650:     right: 6,
+ 651:     width: 22,
+ 652:     height: 22,
+ 653:     borderRadius: 10,
+ 654:     alignItems: "center",
+ 655:     justifyContent: "center",
+ 656:     backgroundColor: colors.primaryOrange,
+ 657:   },
+ 658: 
+ 659:   selectedBadgeText: {
+ 660:     color: "#312E81",
+ 661:     fontSize: 12,
+ 662:     fontWeight: "900",
+ 663:   },
+ 664: 
+ 665:   editor: {
+ 666:     marginTop: 16,
+ 667:     padding: 12,
+ 668:     borderRadius: 10,
+ 669:     backgroundColor: "#141416",
+ 670:     borderWidth: 0,
+ 671:     borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+ 672:   },
+ 673: 
+ 674:   visibilityRow: {
+ 675:     flexDirection: "row",
+ 676:     gap: 8,
+ 677:     marginTop: 9,
+ 678:   },
+ 679: 
+ 680:   visibilityButton: {
+ 681:     flex: 1,
+ 682:     minHeight: 38,
+ 683:     borderRadius: 10,
+ 684:     alignItems: "center",
+ 685:     justifyContent: "center",
+ 686:     backgroundColor: "#171719",
+ 687:     borderWidth: 0,
+ 688:     borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+ 689:   },
+ 690: 
+ 691:   visibilityButtonSelected: {
+ 692:     borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+ 693:     backgroundColor: "rgba(255,130,60,0.10)",
+ 694:   },
+ 695: 
+ 696:   visibilityText: {
+ 697:     color: "rgba(255,255,255,0.58)",
+ 698:     fontSize: 10,
+ 699:     fontWeight: "700",
+ 700:   },
+ 701: 
+ 702:   visibilityTextSelected: {
+ 703:     color: "#FFFFFF",
+ 704:   },
+ 705: 
+ 706:   identityHint: {
+ 707:     marginTop: 20,
+ 708:     color: "rgba(255,255,255,0.46)",
+ 709:     fontSize: 10,
+ 710:     textAlign: "center",
+ 711:   },
+ 712: 
+ 713:   inlineError: {
+ 714:     marginTop: 10,
+ 715:     color: "#FF6B6B",
+ 716:     fontSize: 10,
+ 717:   },
+ 718: 
+ 719:   error: {
+ 720:     marginTop: 12,
+ 721:     color: "#FF6B6B",
+ 722:     fontSize: 11,
+ 723:     textAlign: "center",
+ 724:   },
+ 725: 
+ 726:   postButton: {
+ 727:     height: 46,
+ 728:     marginTop: 18,
+ 729:     borderRadius: 10,
+ 730:     alignItems: "center",
+ 731:     justifyContent: "center",
+ 732:     backgroundColor: colors.primaryOrange,
+ 733:   },
+ 734: 
+ 735:   postButtonDisabled: {
+ 736:     opacity: 0.42,
+ 737:   },
+ 738: 
+ 739:   postButtonText: {
+ 740:     color: "#312E81",
+ 741:     fontSize: 12,
+ 742:     fontWeight: "900",
+ 743:   },
+ 744: 
+ 745:   moderationHint: {
+ 746:     marginTop: 8,
+ 747:     color: "rgba(255,255,255,0.36)",
+ 748:     fontSize: 9,
+ 749:     textAlign: "center",
+ 750:   },
+ 751: 
+ 752:   pressed: {
+ 753:     opacity: 0.72,
+ 754:   },
+ 755: });
+
+FILE: salemx-mobile/src/screens/GoLiveScreen.tsx
+139:   const result = await ImagePicker.launchImageLibraryAsync({
+519:       duration_ms: 0,
+
+FILE: salemx-mobile/src/screens/MyReelsScreen.tsx
+491:           onPress={() => navigation.navigate("CreateReel")}
+573:                 onPress={() => navigation.navigate("CreateReel")}
+
+FILE: salemx-mobile/src/screens/ReelsScreen.tsx
+825:               navigation.navigate("CreateReel");
+828:               styles.createReelButton,
+832:             <Text style={styles.createReelIcon}>＋</Text>
+937:   createReelButton: {
+948:   createReelIcon: {
+
+FILE: salemx-mobile/src/screens/details/PodcastDetailsScreen.tsx
+25: function formatDuration(durationMS: number) {
+26:   const minutes = Math.max(0, Math.round(durationMS / 60000));
+105:                     {formatDuration(episode.duration_ms)
+106:                       ? ` · ${formatDuration(episode.duration_ms)}`
+
+FILE: salemx-mobile/src/screens/library/PodcastHistoryScreen.tsx
+50:               item.duration_ms > 0
+51:                 ? Math.min(1, item.last_position_ms / item.duration_ms)
+
+FILE: salemx-mobile/src/screens/party/ListeningPartiesScreen.tsx
+21:  async function create(){if(busy)return;if(!title.trim()||!selected.length){setError('Name your party and select at least one song.');return}if(mode==='timed'&&(!/^\d+$/.test(minut
+31:   {mode==='timed'?<><Text style={styles.copy}>Starts immediately when you create it. Duration in minutes (1–1440):</Text><View style={{flexDirection:'row',flexWrap:'wrap'}}>{[15,30
+
+FILE: salemx-mobile/src/screens/party/ListeningPartyScreen.tsx
+36:      Animated.timing(value,{toValue:height,duration:70,easing:Easing.linear,useNativeDriver:true}).start();
+99:    <Text style={[styles.copy,styles.heroText]}>{remaining===null?'Host-ended party · no time limit':remaining===0?'Party ended':`Time remaining · ${Math.floor(remaining/3600000)}:$
+102:    <View style={styles.buttons}><Pressable accessibilityRole="button" disabled={busy||!connected||terminal} onPress={()=>void control('seek',{position_ms:Math.max(0,Math.round(play
+
+FILE: salemx-mobile/src/screens/playback/NowPlayingScreen.tsx
+27:     playbackError, positionSeconds, durationSeconds, progress, hasPrevious, hasNext, togglePlayPause,
+78:       accessibilityValue={{ min: 0, max: Math.round(durationSeconds), now: Math.round(positionSeconds), text: formatTime(positionSeconds) }}
+80:       onAccessibilityAction={event => { void seek(Math.max(0, Math.min(durationSeconds, positionSeconds + (event.nativeEvent.actionName === "increment" ? 10 : -10)))); }}
+81:       disabled={durationSeconds <= 0}
+83:       onPress={event => { void seek(durationSeconds * Math.max(0, Math.min(1, event.nativeEvent.locationX / seekWidth.current))); }}
+87:     <View style={styles.times}><Text style={styles.time}>{formatTime(positionSeconds)}</Text><Text style={styles.time}>{formatTime(durationSeconds)}</Text></View>
+102:       <Pressable accessibilityRole="button" accessibilityLabel="Forward ten seconds" style={styles.control} onPress={() => void seek(Math.min(durationSeconds, positionSeconds + 10)
+
+FILE: salemx-mobile/src/types/playback.ts
+6:   duration_ms: number;
+
+FILE: salemx-mobile/src/types/podcast.ts
+34:   duration_ms: number;
+101:   duration_ms: number;
+115:   duration_ms: number;
+132:   duration_ms: number;
+144:   duration_ms: number;
+150:   duration_ms: number;
+
+FILE: salemx-mobile/src/types/reel.ts
+22:   duration_ms: number;
+98:   duration_ms: number;
+113:   duration_ms: number;
+
+FILE: salemx-mobile/src/utils/crossfade.ts
+2: export function crossfadeDuration(setting:number,remaining:number,nextDuration:number){return Math.max(0,Math.min(setting,remaining,nextDuration>0?nextDuration/2:setting))}
+
+FILE: salemx-mobile/src/utils/miniPlayerRoutes.ts
+1: const immersive=new Set(['SongQueue','NowPlaying','ListeningParty','MusicTrivia','LiveRoom','StartLive','Reels','CreateReel','MyReels','LoginGate']);
