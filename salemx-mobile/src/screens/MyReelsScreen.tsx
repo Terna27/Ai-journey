@@ -7,6 +7,7 @@ import {
   Modal,
   Pressable,
   RefreshControl,
+  Share,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -18,6 +19,7 @@ import { VideoView, useVideoPlayer } from "expo-video";
 
 import { APIError } from "../api/errors";
 import { getMyReels } from "../api/myReels";
+import { useAuth } from "../context/AuthContext";
 import { deleteMyReel } from "../api/reels";
 import { usePlayback } from "../context/PlaybackContext";
 import type { RootStackParamList } from "../navigation/types";
@@ -95,10 +97,12 @@ function MyReelGridItem({
   item,
   width,
   onPress,
+  onLongPress,
 }: {
   item: ReelFeedItem;
   width: number;
   onPress: () => void;
+  onLongPress: () => void;
 }) {
   const status = statusLabel(item);
 
@@ -110,6 +114,8 @@ function MyReelGridItem({
       accessibilityRole="button"
       accessibilityLabel={`Play ${item.reel.caption?.trim() || "Reel"}`}
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={450}
       style={({ pressed }) => [
         styles.gridItem,
         {
@@ -183,12 +189,14 @@ function MyReelPlayer({
   visible,
   onClose,
   onDelete,
+  onInsights,
   deleting,
 }: {
   item: ReelFeedItem | null;
   visible: boolean;
   onClose: () => void;
   onDelete: () => void;
+  onInsights: () => void;
   deleting: boolean;
 }) {
   const videoURL = item?.reel.video_url?.trim() ?? null;
@@ -332,6 +340,20 @@ function MyReelPlayer({
           </Text>
         </Pressable>
 
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="View Reel Insights"
+          onPress={onInsights}
+          style={{
+            position: "absolute", top: 126, right: 18, zIndex: 20,
+            paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10,
+            backgroundColor: "rgba(49,46,129,0.96)",
+            borderWidth: 1, borderColor: "rgba(255,255,255,0.3)",
+          }}
+        >
+          <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>View Insights</Text>
+        </Pressable>
+
         <View pointerEvents="none" style={styles.playerDetails}>
           <Text numberOfLines={3} style={styles.playerCaption}>
             {item.reel.caption?.trim() || "Untitled Reel"}
@@ -357,9 +379,60 @@ function MyReelPlayer({
   );
 }
 
+function SalemxReelInsightsPanel({
+  item,
+  onClose,
+}: {
+  item: ReelFeedItem;
+  onClose: () => void;
+}) {
+  const reel = item.reel;
+  const metrics = [
+    ["Views", reel.view_count],
+    ["Likes", reel.like_count],
+    ["Comments", reel.comment_count],
+    ["Saves", reel.save_count],
+    ["Shares", reel.share_count],
+  ] as const;
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: "#171629", padding: 20, paddingTop: 64 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close Insights"
+          onPress={onClose} style={{ alignSelf: "flex-end", padding: 12 }}>
+          <Text style={{ color: "#FFFFFF", fontSize: 18 }}>Close ×</Text>
+        </Pressable>
+        <Text style={{ color: "#FFFFFF", fontSize: 25, fontWeight: "900", marginBottom: 8 }}>
+          Reel Insights
+        </Text>
+        <Text numberOfLines={2} style={{ color: "#CBC9E8", marginBottom: 20 }}>
+          {reel.caption?.trim() || "Untitled Reel"}
+        </Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          {metrics.map(([label, value]) => (
+            <View key={label} style={{
+              width: "47%", borderRadius: 14, padding: 18,
+              backgroundColor: "#302E4D", borderWidth: 1, borderColor: "#55516E",
+            }}>
+              <Text style={{ color: "#D6D3E8", marginBottom: 6 }}>{label}</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 26, fontWeight: "900" }}>
+                {compactCount(value)}
+              </Text>
+            </View>
+          ))}
+        </View>
+        <Text style={{ color: "#C9C7DC", marginTop: 22, lineHeight: 21 }}>
+          These totals use Salemx's existing Reel counters. Detailed watch-time
+          and completion analytics will be available in a later update.
+        </Text>
+      </View>
+    </Modal>
+  );
+}
+
 export function MyReelsScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { user, artist } = useAuth();
 
   const { width: screenWidth } = useWindowDimensions();
 
@@ -374,7 +447,10 @@ export function MyReelsScreen() {
   const [items, setItems] = useState<ReelFeedItem[]>([]);
 
   const [selectedItem, setSelectedItem] = useState<ReelFeedItem | null>(null);
+  const [insightsItem, setInsightsItem] = useState<ReelFeedItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [profileInsightsOpen, setProfileInsightsOpen] = useState(false);
+  const [manageItem, setManageItem] = useState<ReelFeedItem | null>(null);
 
   const [nextCursor, setNextCursor] = useState<string | null>(null);
 
@@ -487,9 +563,10 @@ export function MyReelsScreen() {
     }
   };
 
-  const confirmDelete = () => {
-    if (!selectedItem || deleting) return;
-    const reelID = selectedItem.reel.id;
+  const confirmDelete = (target?: ReelFeedItem | null) => {
+    const reel = target ?? selectedItem;
+    if (!reel || deleting) return;
+    const reelID = reel.reel.id;
     Alert.alert("Delete Reel?", "This Reel will disappear from Salemx. This action cannot be undone in the app.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => {
@@ -497,7 +574,8 @@ export function MyReelsScreen() {
         void (async () => {
           try {
             await deleteMyReel(reelID);
-            closeReel();
+            if (selectedItem?.reel.id === reelID) closeReel();
+            setManageItem(null);
             setItems((current) => current.filter((entry) => entry.reel.id !== reelID));
           } catch (deleteError) {
             Alert.alert("Could not delete Reel", resolveErrorMessage(deleteError));
@@ -508,6 +586,68 @@ export function MyReelsScreen() {
       } },
     ]);
   };
+
+  const displayName = artist?.name?.trim() || user?.name?.trim() || "Salemx Creator";
+  const avatarURL = artist?.profile_image_url?.trim() || null;
+  const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase()).join("");
+  const totalLikes = items.reduce((sum, entry) => sum + (entry.reel.like_count || 0), 0);
+  const totalViews = items.reduce((sum, entry) => sum + (entry.reel.view_count || 0), 0);
+  // Counts below summarize loaded Reels only; pagination can hide older Reels.
+  const loadedComments = items.reduce((sum, entry) => sum + (entry.reel.comment_count || 0), 0);
+  const loadedSaves = items.reduce((sum, entry) => sum + (entry.reel.save_count || 0), 0);
+  const loadedShares = items.reduce((sum, entry) => sum + (entry.reel.share_count || 0), 0);
+  const profileHeader = (
+    <View style={styles.profileCard}>
+      <View style={styles.profileTop}>
+        {avatarURL ? (
+          <Image source={{ uri: avatarURL }} style={styles.profileAvatar} />
+        ) : (
+          <View style={[styles.profileAvatar, styles.profileAvatarFallback]}>
+            <Text style={styles.profileInitials}>{initials || "S"}</Text>
+          </View>
+        )}
+        <View style={styles.profileIdentity}>
+          <Text style={styles.profileName}>{displayName}</Text>
+          <Text style={styles.profileSubtitle}>Salemx creator</Text>
+          <View style={styles.profileStats}>
+            <View style={styles.profileStat}><Text style={styles.profileStatNumber}>{items.length}{hasMore ? "+" : ""}</Text><Text style={styles.profileStatLabel}>Reels</Text></View>
+            <View style={styles.profileStat}><Text style={styles.profileStatNumber}>{compactCount(totalLikes)}</Text><Text style={styles.profileStatLabel}>Likes</Text></View>
+            <View style={styles.profileStat}><Text style={styles.profileStatNumber}>{compactCount(totalViews)}</Text><Text style={styles.profileStatLabel}>Views</Text></View>
+          </View>
+        </View>
+      </View>
+      {artist?.bio?.trim() ? <Text style={styles.profileBio}>{artist.bio.trim()}</Text> : null}
+      <Pressable accessibilityRole="button" onPress={() => navigation.navigate("Profile")}
+        style={styles.profileButton}>
+        <Text style={styles.profileButtonText}>View Account Profile</Text>
+      </Pressable>
+      {/* SalemxProfileActionGrid: primary creator actions */}
+      <View style={styles.profileActions}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Reel Analytics"
+          onPress={() => setProfileInsightsOpen(true)} style={styles.profileAction}>
+          <Text style={styles.profileActionText}>▥  Reel Analytics</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Create Reel"
+          onPress={() => navigation.navigate("CreateReel")} style={styles.profileAction}>
+          <Text style={styles.profileActionText}>＋  Create Reel</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Account Profile"
+          onPress={() => navigation.navigate("Profile")} style={styles.profileAction}>
+          <Text style={styles.profileActionText}>✎  Account Profile</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Share Salemx"
+          onPress={() => {
+            void Share.share({ message: "Find me on Salemx! https://salemx.com.ng" })
+              .catch(() => Alert.alert("Share unavailable", "Please try again."));
+          }} style={styles.profileAction}>
+          <Text style={styles.profileActionText}>↗  Share Salemx</Text>
+        </Pressable>
+      </View>
+      <Text style={styles.profileSectionTitle}>▦  My Reels</Text>
+      <Text style={styles.profileHint}>Tap to watch · Press and hold for options</Text>
+    </View>
+  );
 
   return (
     <View style={styles.screen}>
@@ -525,7 +665,7 @@ export function MyReelsScreen() {
           <Text style={styles.backIcon}>‹</Text>
         </Pressable>
 
-        <Text style={styles.headerTitle}>My Reels</Text>
+        <Text style={styles.headerTitle}>My Profile</Text>
 
         <Pressable
           accessibilityRole="button"
@@ -577,6 +717,7 @@ export function MyReelsScreen() {
               item={item}
               width={gridItemWidth}
               onPress={() => openReel(item)}
+              onLongPress={() => setManageItem(item)}
             />
           )}
           contentContainerStyle={[
@@ -603,6 +744,7 @@ export function MyReelsScreen() {
           }
           onEndReachedThreshold={0.5}
           onEndReached={() => void loadMore()}
+          ListHeaderComponent={profileHeader}
           ListEmptyComponent={
             <View style={styles.empty}>
               <Text style={styles.stateTitle}>No Reels yet</Text>
@@ -633,18 +775,119 @@ export function MyReelsScreen() {
         />
       )}
 
+      <Modal transparent visible={manageItem !== null} animationType="fade"
+        onRequestClose={() => setManageItem(null)}>
+        <Pressable style={styles.manageBackdrop} onPress={() => setManageItem(null)}>
+          <View style={styles.manageSheet} onStartShouldSetResponder={() => true}>
+            <Text style={styles.manageTitle}>Manage Reel</Text>
+            <Text numberOfLines={2} style={styles.manageCaption}>
+              {manageItem?.reel.caption?.trim() || "Untitled Reel"}
+            </Text>
+            <Pressable accessibilityRole="button" style={styles.manageDelete}
+              disabled={deleting} onPress={() => {
+                const target = manageItem;
+                setManageItem(null);
+                if (target) confirmDelete(target);
+              }}>
+              <Text style={styles.manageDeleteText}>Delete Reel</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={styles.manageCancel}
+              onPress={() => setManageItem(null)}>
+              <Text style={styles.manageCancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
+      <Modal visible={profileInsightsOpen} animationType="slide"
+        onRequestClose={() => setProfileInsightsOpen(false)}>
+        <View style={styles.profileInsightsScreen}>
+          <Pressable accessibilityRole="button" onPress={() => setProfileInsightsOpen(false)}
+            style={styles.profileInsightsClose}>
+            <Text style={styles.profileActionText}>Close ×</Text>
+          </Pressable>
+          <Text style={styles.profileInsightsTitle}>Reel Analytics</Text>
+          <Text style={styles.profileInsightsNote}>
+            Summary of loaded Reels{hasMore ? " (more Reels available)" : ""}.
+          </Text>
+          {([
+            ["Reels", items.length],
+            ["Views", totalViews],
+            ["Likes", totalLikes],
+            ["Comments", loadedComments],
+            ["Saves", loadedSaves],
+            ["Shares", loadedShares],
+          ] as const).map(([label, value]) => (
+            <View key={label} style={styles.profileInsightsRow}>
+              <Text style={styles.profileInsightsLabel}>{label}</Text>
+              <Text style={styles.profileInsightsValue}>{compactCount(value)}</Text>
+            </View>
+          ))}
+          <Text style={styles.profileInsightsNote}>
+            For individual Reel insights, open a Reel and tap View Insights.
+          </Text>
+        </View>
+      </Modal>
       <MyReelPlayer
         item={selectedItem}
         visible={selectedItem !== null}
         onClose={closeReel}
         onDelete={confirmDelete}
+        onInsights={() => {
+          if (selectedItem) {
+            setInsightsItem(selectedItem);
+            closeReel();
+          }
+        }}
         deleting={deleting}
       />
+      {insightsItem ? (
+        <SalemxReelInsightsPanel
+          item={insightsItem}
+          onClose={() => setInsightsItem(null)}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  profileActions: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 16 },
+  profileAction: { width: "48%", minHeight: 50, justifyContent: "center", alignItems: "center",
+    borderRadius: 12, borderWidth: 1, borderColor: "#6D63A4", backgroundColor: "#36315D", padding: 8 },
+  profileActionText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
+  profileInsightsScreen: { flex: 1, backgroundColor: "#171629", padding: 22, paddingTop: 58 },
+  profileInsightsClose: { alignSelf: "flex-end", padding: 12 },
+  profileInsightsTitle: { color: "#FFFFFF", fontSize: 26, fontWeight: "900", marginBottom: 8 },
+  profileInsightsNote: { color: "#C9C7DC", marginBottom: 18, marginTop: 12 },
+  profileInsightsRow: { flexDirection: "row", justifyContent: "space-between",
+    paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#4A4568" },
+  profileInsightsLabel: { color: "#DDD9F1", fontSize: 16 },
+  profileInsightsValue: { color: "#FFFFFF", fontSize: 18, fontWeight: "900" },
+  profileCard: { paddingHorizontal: 14, paddingTop: 16, paddingBottom: 16 },
+  profileTop: { flexDirection: "row", alignItems: "center", gap: 16 },
+  profileAvatar: { width: 90, height: 90, borderRadius: 45, borderWidth: 2, borderColor: "#B7A6FF" },
+  profileAvatarFallback: { backgroundColor: "#4C438F", alignItems: "center", justifyContent: "center" },
+  profileInitials: { color: "#FFFFFF", fontWeight: "900", fontSize: 30 },
+  profileIdentity: { flex: 1 },
+  profileName: { color: "#FFFFFF", fontSize: 20, fontWeight: "900" },
+  profileSubtitle: { color: "#C9C5F2", marginTop: 2, fontSize: 12 },
+  profileStats: { flexDirection: "row", justifyContent: "space-between", marginTop: 14 },
+  profileStat: { alignItems: "center", minWidth: 52 },
+  profileStatNumber: { color: "#FFFFFF", fontWeight: "900", fontSize: 17 },
+  profileStatLabel: { color: "#D6D2F4", fontSize: 11, marginTop: 2 },
+  profileBio: { color: "#F2F0FF", marginTop: 15, lineHeight: 20 },
+  profileButton: { backgroundColor: "#4D46A1", borderWidth: 1, borderColor: "#928BE0", borderRadius: 12, alignItems: "center", padding: 12, marginTop: 18 },
+  profileButtonText: { color: "#FFFFFF", fontWeight: "800" },
+  profileSectionTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "900", marginTop: 24 },
+  profileHint: { color: "#D1CDF4", fontSize: 12, marginTop: 6 },
+  manageBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" },
+  manageSheet: { backgroundColor: "#27244B", borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 22, paddingBottom: 40 },
+  manageTitle: { color: "#FFFFFF", fontWeight: "900", fontSize: 20 },
+  manageCaption: { color: "#D2CEEB", marginTop: 8, marginBottom: 20 },
+  manageDelete: { padding: 16, backgroundColor: "#9F263A", borderRadius: 12, alignItems: "center" },
+  manageDeleteText: { color: "#FFFFFF", fontWeight: "900" },
+  manageCancel: { padding: 16, marginTop: 10, alignItems: "center" },
+  manageCancelText: { color: "#FFFFFF", fontWeight: "700" },
   screen: {
     flex: 1,
     backgroundColor: "#312E81",
