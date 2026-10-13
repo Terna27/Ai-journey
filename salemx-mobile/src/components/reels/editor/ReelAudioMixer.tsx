@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     height: 3,
-    borderRadius: 2,
+    borderRadius: 10,
     backgroundColor: colors.primaryOrange,
   },
 
@@ -176,10 +176,10 @@ const styles = StyleSheet.create({
     width: 13,
     height: 13,
     marginLeft: -6,
-    borderRadius: 7,
+    borderRadius: 10,
     backgroundColor: "#FFFFFF",
-    borderWidth: 2,
-    borderColor: colors.primaryOrange,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   muteButton: {
@@ -187,14 +187,14 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 12,
+    borderRadius: 10,
     backgroundColor: "#202024",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   muteActive: {
-    borderColor: colors.primaryOrange,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     backgroundColor: "rgba(255,130,60,0.10)",
   },
 

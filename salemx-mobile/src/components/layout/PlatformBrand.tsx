@@ -6,9 +6,10 @@ import { colors, radius, spacing } from "../../theme";
 
 type PlatformBrandProps = {
   compact?: boolean;
+  showName?: boolean;
 };
 
-export function PlatformBrand({ compact = false }: PlatformBrandProps) {
+export function PlatformBrand({ compact = false, showName = true }: PlatformBrandProps) {
   const { settings } = usePlatformSettings();
 
   return (
@@ -28,12 +29,12 @@ export function PlatformBrand({ compact = false }: PlatformBrandProps) {
         </View>
       )}
 
-      <Text
+      {showName && <Text
         numberOfLines={1}
         style={[styles.name, compact && styles.nameCompact]}
       >
         {settings.platform_name}
-      </Text>
+      </Text>}
     </View>
   );
 }

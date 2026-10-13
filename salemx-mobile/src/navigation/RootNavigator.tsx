@@ -1,11 +1,12 @@
+import { PersistentMiniPlayer } from "../components/playback/PersistentMiniPlayer";
 import { MusicTriviaScreen } from "../screens/library/MusicTriviaScreen";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArtistAlertsProvider } from "../context/ArtistAlertsContext";
 import { ArtistAlertsScreen, ArtistAlertBell } from "../screens/library/ArtistAlertsScreen";
 import { ListeningRecapScreen } from "../screens/library/ListeningRecapScreen";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useState, useEffect, useRef } from "react";
+import { Keyboard, StyleSheet, View } from "react-native";
 import {
   createNativeStackNavigator,
   type NativeStackNavigationProp,
@@ -13,7 +14,6 @@ import {
 import { useNavigation } from "@react-navigation/native";
 
 import { TabIcon } from "../components/layout/TabIcon";
-import { MiniPlayer } from "../components/playback/MiniPlayer";
 import { MixHistoryTracker } from "../components/playback/MixHistoryTracker";
 import { HomeMixScreen } from "../screens/details/HomeMixScreen";
 import { useAuth } from "../context/AuthContext";
@@ -82,9 +82,9 @@ function MainTabs() {
             height: 68,
             paddingTop: 6,
             paddingBottom: 7,
-            borderTopWidth: 1,
-            borderTopColor: colors.border,
-            backgroundColor: colors.surface,
+            borderTopWidth: 0,
+            borderTopColor: "#E6BE55",
+            backgroundColor: colors.nightshade,
             elevation: 0,
           },
 
@@ -178,23 +178,20 @@ function MainTabs() {
         />
       </Tab.Navigator>
 
-<View style={{position:"absolute",top:alertInsets.top+8,right:16,backgroundColor:colors.surface,borderRadius:24}}><ArtistAlertBell/></View>
+<View style={{position:"absolute",top:alertInsets.top+33,right:16,backgroundColor:colors.surface,borderRadius:10}}><ArtistAlertBell/></View>
       <MenuSheet visible={menuVisible} onClose={() => setMenuVisible(false)} />
 
-      <View pointerEvents="box-none" style={styles.miniPlayerLayer}>
-        <MiniPlayer
-          onPress={() => {
-            navigation.navigate("NowPlaying");
-          }}
-        />
-      </View>
+
     </View>
   );
 }
 
 export function RootNavigator() {
+ const [activeRoute,setActiveRoute]=useState('MainTabs');const [activeTab,setActiveTab]=useState('Home');const [keyboard,setKeyboard]=useState(false);const openPlayer=useRef<()=>void>(()=>{});
+ useEffect(()=>{const show=Keyboard.addListener('keyboardDidShow',()=>setKeyboard(true));const hide=Keyboard.addListener('keyboardDidHide',()=>setKeyboard(false));return()=>{show.remove();hide.remove()}},[]);
+
   return (
-    <ArtistAlertsProvider><Stack.Navigator
+    <ArtistAlertsProvider><View style={{flex:1}}><Stack.Navigator screenListeners={({navigation})=>{openPlayer.current=()=>navigation.navigate('NowPlaying');return {state:event=>{const navState=event.data.state;const route=navState.routes[navState.index??0];setActiveRoute(route?.name??'MainTabs');const nested=route?.state;setActiveTab(nested?.routes[nested.index??0]?.name??'Home')}}}}
       screenOptions={{headerRight:()=> <ArtistAlertBell/>,
         headerStyle: {
           backgroundColor: colors.background,
@@ -399,7 +396,7 @@ export function RootNavigator() {
           title: route.params.name,
         })}
       />
-    </Stack.Navigator></ArtistAlertsProvider>
+    </Stack.Navigator><PersistentMiniPlayer route={activeRoute} tab={activeTab} keyboard={keyboard} onOpen={()=>openPlayer.current()}/></View></ArtistAlertsProvider>
   );
 }
 

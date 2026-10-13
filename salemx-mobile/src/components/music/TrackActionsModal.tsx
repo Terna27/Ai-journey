@@ -1,3 +1,4 @@
+import { usePlayback } from "../../context/PlaybackContext";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { MusicTrack } from "../../types/music";
@@ -27,6 +28,7 @@ export function TrackActionsModal({
   onAction,
   onClose,
 }: Props) {
+  const playback = usePlayback();
   if (!track) {
     return null;
   }
@@ -87,6 +89,10 @@ export function TrackActionsModal({
             </Text>
           ) : null}
 
+          {!playback.partyMode && Boolean(track.audio_url?.trim()) && <>
+            <Pressable accessibilityRole="button" disabled={busy} style={styles.action} onPress={() => {playback.enqueueTrack(track, true); onClose();}}><Text style={styles.actionText}>Play next</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} style={styles.action} onPress={() => {playback.enqueueTrack(track); onClose();}}><Text style={styles.actionText}>Add to queue</Text></Pressable>
+          </>}
           {actions.map((action) => {
             const actionBusy = busyAction === action.id;
 
@@ -148,9 +154,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderBottomWidth: 0,
-    borderColor: colors.borderStrong,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
@@ -205,8 +211,8 @@ const styles = StyleSheet.create({
   action: {
     minHeight: 52,
     justifyContent: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
   },
 
   actionText: {

@@ -12,6 +12,8 @@ export function buildPlaybackRequest({
   queue,
   source,
 }: BuildPlaybackRequestOptions): PlaybackRequest {
+  queue=Array.isArray(queue)?queue.filter(candidate=>candidate&&typeof candidate.id==='number'):[];
+  if(!track)return {track,queue:[],startIndex:0,source};
   const startIndex = queue.findIndex((candidate) => candidate.id === track.id);
 
   if (startIndex < 0) {

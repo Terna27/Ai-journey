@@ -173,18 +173,18 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     padding: spacing.lg,
     borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: "rgba(255,94,58,0.28)",
-    backgroundColor: "rgba(255,94,58,0.12)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+    backgroundColor: "rgba(129,140,248,0.12)",
   },
 
   cardAmber: {
-    borderColor: "rgba(244,140,6,0.28)",
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     backgroundColor: "rgba(244,140,6,0.12)",
   },
 
   cardRed: {
-    borderColor: "rgba(214,40,40,0.30)",
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     backgroundColor: "rgba(214,40,40,0.12)",
   },
 

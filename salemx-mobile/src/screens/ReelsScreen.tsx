@@ -586,7 +586,7 @@ export function ReelsScreen() {
   if (loading) {
     return (
       <View style={styles.stateScreen}>
-        <ActivityIndicator size="small" color="#FF5E3A" />
+        <ActivityIndicator size="small" color="#818CF8" />
         <Text style={styles.stateText}>Loading Reels…</Text>
       </View>
     );
@@ -882,8 +882,8 @@ const styles = StyleSheet.create({
     bottom: 2,
     width: 18,
     height: 2,
-    borderRadius: 1,
-    backgroundColor: "#FF5E3A",
+    borderRadius: 10,
+    backgroundColor: "#818CF8",
   },
 
   backButton: {
@@ -891,7 +891,7 @@ const styles = StyleSheet.create({
     height: 38,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 19,
+    borderRadius: 10,
     backgroundColor: "rgba(0,0,0,0.38)",
   },
 
@@ -920,12 +920,12 @@ const styles = StyleSheet.create({
     height: 30,
     minWidth: 32,
     paddingHorizontal: 7,
-    borderRadius: 15,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.30)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.16)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   myReelsText: {
@@ -937,12 +937,12 @@ const styles = StyleSheet.create({
   createReelButton: {
     width: 34,
     height: 34,
-    borderRadius: 17,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.30)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.20)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   createReelIcon: {
@@ -999,8 +999,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 11,
     alignItems: "center",
-    borderRadius: 22,
-    backgroundColor: "#FF5E3A",
+    borderRadius: 10,
+    backgroundColor: "#818CF8",
   },
 
   retryText: {

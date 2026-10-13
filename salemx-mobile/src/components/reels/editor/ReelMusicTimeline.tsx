@@ -773,12 +773,12 @@ const styles =
       position: "relative",
       height: 48,
       overflow: "hidden",
-      borderRadius: 8,
+      borderRadius: 10,
       backgroundColor:
         "#202024",
-      borderWidth: 1,
+      borderWidth: 0,
       borderColor:
-        "rgba(255,255,255,0.08)",
+        "transparent",
     },
 
     ticks: {
@@ -807,12 +807,12 @@ const styles =
       position: "absolute",
       top: 4,
       bottom: 4,
-      borderRadius: 5,
+      borderRadius: 10,
       backgroundColor:
         "rgba(255,130,60,0.38)",
-      borderWidth: 1,
+      borderWidth: 0,
       borderColor:
-        colors.primaryOrange,
+        "transparent",
     },
 
     /*
@@ -824,7 +824,7 @@ const styles =
       position: "relative",
       height: 88,
       marginTop: 0,
-      borderRadius: 8,
+      borderRadius: 10,
     },
 
     controlsAreaActive: {
@@ -864,7 +864,7 @@ const styles =
     indicator: {
       width: 32,
       height: 32,
-      borderRadius: 16,
+      borderRadius: 10,
 
       alignItems: "center",
       justifyContent: "center",
@@ -872,21 +872,21 @@ const styles =
       backgroundColor:
         colors.primaryOrange,
 
-      borderWidth: 2,
+      borderWidth: 0,
       borderColor:
-        "rgba(255,255,255,0.18)",
+        "transparent",
     },
 
     indicatorActive: {
       width: 40,
       height: 40,
-      borderRadius: 20,
+      borderRadius: 10,
 
       backgroundColor:
         "#FFFFFF",
 
       borderColor:
-        colors.primaryOrange,
+        "transparent",
 
       shadowColor: "#000000",
       shadowOpacity: 0.35,
@@ -895,7 +895,7 @@ const styles =
     },
 
     arrow: {
-      color: "#0B0B0D",
+      color: "#312E81",
       fontSize: 10,
       fontWeight: "900",
     },

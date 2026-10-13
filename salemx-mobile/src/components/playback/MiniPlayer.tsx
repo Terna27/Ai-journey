@@ -6,6 +6,7 @@ import {
   View,
 } from "react-native";
 
+import { PlaybackQueue } from "./PlaybackQueue";
 import { Artwork } from "../music/Artwork";
 import { PodcastArtwork } from "../podcast/PodcastArtwork";
 import { usePlayback } from "../../context/PlaybackContext";
@@ -127,6 +128,7 @@ export function MiniPlayer({ onPress }: Props) {
             <Text style={styles.controlIcon}>{isPlaying ? "Ⅱ" : "▶"}</Text>
           </Pressable>
         )}
+        {playableKind === "music" && <PlaybackQueue compact />}
       </View>
     </View>
   );
@@ -134,9 +136,12 @@ export function MiniPlayer({ onPress }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: colors.surfaceElevated,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderStrong,
+    backgroundColor: colors.nightshade,
+    borderRadius: 0,
+    shadowOpacity: 0,
+    elevation: 0,
+    borderTopWidth: 0,
+    borderTopColor: "transparent",
   },
 
   progressTrack: {

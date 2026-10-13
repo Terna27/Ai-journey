@@ -409,7 +409,7 @@ export function ArtistDetailsScreen({ route, navigation }: Props) {
                 index={index + 1}
                 showArtist={false}
                 onPress={() => {
-                  if (status !== "authenticated") {
+                  if (authStatus !== "authenticated") {
                     navigation.navigate("LoginGate", {
                       message: "Sign in to play music on Salem-X.",
                     });
@@ -546,8 +546,8 @@ const styles = StyleSheet.create({
   },
 
   followingButton: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     backgroundColor: colors.surfaceElevated,
   },
 
@@ -596,8 +596,8 @@ const styles = StyleSheet.create({
   },
 
   trackList: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopWidth: 0,
+    borderTopColor: "#E6BE55",
   },
 
   row: {

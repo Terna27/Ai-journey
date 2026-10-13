@@ -33,11 +33,11 @@ const styles = StyleSheet.create({
     height: 26,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 9,
+    borderRadius: 10,
   },
 
   focusedContainer: {
-    backgroundColor: "rgba(255,94,58,0.11)",
+    backgroundColor: "rgba(129,140,248,0.11)",
   },
 
   icon: {

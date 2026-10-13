@@ -48,6 +48,12 @@ import {
 
 export type PartyPlaybackTarget = { id: string; queue: MusicTrack[]; index: number; positionSeconds: number; playing: boolean };
 type PlaybackContextValue = {
+  upcomingQueue: {track: MusicTrack; index: number}[];
+  enqueueTrack: (track: MusicTrack, next?: boolean) => void;
+  removeQueuedTrack: (index: number) => void;
+  moveQueuedTrack: (index: number, direction: -1 | 1) => void;
+  moveQueuedTrackTo: (index: number, upcomingPosition: number) => void;
+  playQueuedTrack: (index: number) => void;
  sleepMode:"off"|"minutes"|"end";sleepRemainingSeconds:number|null;setSleepTimer:(value:number|"end"|null)=>void;
  crossfadeSeconds:number;crossfadeActive:boolean;setCrossfadeSeconds:(seconds:number)=>void;
   audioPlayer: AudioPlayer;
@@ -129,7 +135,7 @@ function lastMusicPlaybackKey(userID: string | number) {
 
 function normalizePlaybackRequest(request: PlaybackRequest): PlaybackRequest {
   const requestedQueue =
-    request.queue.length > 0 ? [...request.queue] : [request.track];
+    Array.isArray(request.queue)&&request.queue.length>0 ? request.queue.filter(candidate=>candidate&&typeof candidate.id==='number') : [request.track];
 
   const requestedIndex =
     Number.isInteger(request.startIndex) &&
@@ -150,7 +156,7 @@ function normalizePlaybackRequest(request: PlaybackRequest): PlaybackRequest {
   }
 
   const trackIndex = requestedQueue.findIndex(
-    (candidate) => candidate.id === request.track.id,
+    (candidate) => candidate?.id === request.track.id,
   );
 
   if (trackIndex >= 0) {
@@ -199,7 +205,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   };
   const setCrossfadeSeconds=useCallback((seconds:number)=>{crossfadeTouched.current=true;failedFade.current='';cancelFade.current();const value=validCrossfadeSeconds(seconds);setCrossfadeValue(value);void AsyncStorage.setItem('@salemx:crossfade-seconds',String(value)).catch(()=>{})},[]);
   useEffect(()=>{let active=true;void AsyncStorage.getItem('@salemx:crossfade-seconds').then(value=>{if(active&&!crossfadeTouched.current)setCrossfadeValue(validCrossfadeSeconds(Number(value)))}).catch(()=>{});return()=>{active=false}},[]);
-  useEffect(()=>{const listener=AppState.addEventListener('change',state=>{if(state!=='active')cancelFade.current()});return()=>{listener.remove();if(fadeTimer.current)clearInterval(fadeTimer.current);try{firstPlayer.pause();secondPlayer.pause()}catch{}}},[firstPlayer,secondPlayer]);
+  useEffect(()=>{const listener=AppState.addEventListener('change',state=>{if(state!=='active')cancelFade.current()});return()=>{listener.remove();audioLoadGeneration.current++;if(fadeTimer.current)clearInterval(fadeTimer.current);try{firstPlayer.pause();secondPlayer.pause()}catch{}}},[firstPlayer,secondPlayer]);
   const [sleepMode,setSleepMode]=useState<'off'|'minutes'|'end'>('off');const [sleepRemainingSeconds,setSleepRemainingSeconds]=useState<number|null>(null);
   const sleepRef=useRef<{mode:'off'|'minutes'|'end';deadline:number;key:string}>({mode:'off',deadline:0,key:''});const sleepStop=useRef<()=>void>(()=>{});
   const cancelSleep=useCallback(()=>{sleepRef.current={mode:'off',deadline:0,key:''};setSleepMode('off');setSleepRemainingSeconds(null)},[]);
@@ -266,7 +272,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const autoplayRef = useRef(false);
   const preferenceTouched = useRef(false);
   const invalidateRadio = useCallback(() => {
- failedFade.current='';cancelFade.current();
+ audioLoadGeneration.current++;failedFade.current='';cancelFade.current();
     radioGeneration.current += 1;
     radioController.current?.abort();
     radioController.current = null;
@@ -478,16 +484,18 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     [finishTrackedSession],
   );
 
+  const audioLoadGeneration=useRef(0);
   const loadAudio = useCallback(
     (audioSource: string, startPositionSeconds = 0) => {
-      const audioURL = audioSource.trim();
+      const audioURL = typeof audioSource==='string'?audioSource.trim():'';
+ const generation=++audioLoadGeneration.current;
 
       if (!audioURL) {
         const message = "This track does not have a playable audio source.";
 
         setLocalPlaybackError(message);
 
-        throw new Error(message);
+        try{player.pause()}catch{}return false;
       }
 
       /*
@@ -503,7 +511,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         });
 
         if (startPositionSeconds > 0) {
-          void player.seekTo(startPositionSeconds).then(() => { if (!partyModeRef.current) player.play(); });
+          void player.seekTo(startPositionSeconds).then(() => { if (generation===audioLoadGeneration.current&&!partyModeRef.current) player.play(); }).catch(error=>{if(generation===audioLoadGeneration.current){try{player.pause()}catch{}setLocalPlaybackError(error instanceof Error?error.message:'Unable to seek this track.')}});
         } else {
           player.play();
         }
@@ -515,7 +523,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
         setLocalPlaybackError(message);
 
-        throw error;
+        try{player.pause()}catch{}return false;
       }
     },
     [player],
@@ -523,6 +531,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const play = useCallback(
     (request: PlaybackRequest) => {
+ if(!request?.track){setLocalPlaybackError("This song is unavailable.");return}
       invalidateRadio();
       radioHistory.current = [request.track.id];
       const normalized = normalizePlaybackRequest(request);
@@ -531,8 +540,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
        * Validate the selected source before committing the
        * contextual playback state.
        */
-      if (!normalized.track.audio_url.trim()) {
-        setLocalPlaybackError(
+      if (!(normalized.track.audio_url?.trim?.()??'')) {
+        player.pause();setLocalPlaybackError(
           "This track does not have a playable audio source.",
         );
         return;
@@ -574,7 +583,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       startPositionSeconds = 0,
     ) => {
       invalidateRadio();
-      if (!episode.audio_url.trim()) {
+      if (!(episode.audio_url?.trim?.()??'')) {
         setLocalPlaybackError("This episode does not have playable audio.");
         return;
       }
@@ -613,7 +622,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         return;
       }
 
-      if (!track.audio_url.trim()) {
+      if (!(track.audio_url?.trim?.()??'')) {
         setLocalPlaybackError(
           "This track does not have a playable audio source.",
         );
@@ -635,7 +644,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       invalidateRadio();
       const item = podcastQueue[index];
 
-      if (!item?.episode.audio_url.trim()) {
+      if (!(item?.episode.audio_url?.trim?.()??'')) {
         return;
       }
 
@@ -995,12 +1004,12 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
    }
    const target=adjacentQueueIndex(queueOrder,currentIndex,1,repeatMode);const track=queue[target];
    const remaining=playerStatus.duration-playerStatus.currentTime;
-   if(target<0||target===currentIndex||!track?.audio_url.trim()||playerStatus.duration<=0)return;
+   if(target<0||target===currentIndex||!track?.audio_url?.trim?.()||playerStatus.duration<=0)return;
    const key=`${currentTrack.id}:${currentIndex}:${target}:${track.id}:${track.audio_url}`;
    if(failedFade.current===key||performance.now()<fadeBlockedUntil.current)return;
    if(preparedFade.current?.key!==key){if(preparedFade.current)cancelFade.current();if(remaining>crossfadeSeconds+6)return;
     const slot=activePlayer===0?1:0;const incoming=slot===0?firstPlayer:secondPlayer;
-    try{incoming.pause();incoming.volume=0;incoming.replace({uri:track.audio_url.trim()});preparedFade.current={key,index:target,slot,at:performance.now()}}catch{failedFade.current=key;cancelFade.current()}return;
+    try{incoming.pause();incoming.volume=0;incoming.replace({uri:(track.audio_url?.trim?.()??'')});preparedFade.current={key,index:target,slot,at:performance.now()}}catch{failedFade.current=key;cancelFade.current()}return;
    }
    const prepared=preparedFade.current;const incoming=prepared.slot===0?firstPlayer:secondPlayer;const status=pairStatus.current[prepared.slot];
    if(status.error){failedFade.current=key;cancelFade.current();return}
@@ -1050,7 +1059,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const syncParty = useCallback(async (target: PartyPlaybackTarget) => {
     if (!partyModeRef.current) return;
     const track = target.queue[target.index];
-    if (!track || !track.audio_url.trim()) throw new Error('Party song is unavailable.');
+    if (!track || !(track.audio_url?.trim?.()??'')) throw new Error('Party song is unavailable.');
     const generation = ++partySyncGeneration.current;
     const key = `${target.id}:${target.index}:${track.id}`;
     const changed = partyTrackRef.current !== key;
@@ -1230,7 +1239,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         if (
           snapshot.version !== 1 ||
           !snapshot.track ||
-          !snapshot.track.audio_url?.trim()
+          !snapshot.track.audio_url?.trim?.()
         ) {
           return;
         }
@@ -1277,7 +1286,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         setLocalPlaybackError(null);
 
         player.replace({
-          uri: snapshot.track.audio_url.trim(),
+          uri: (snapshot.track.audio_url?.trim?.()??''),
         });
 
         const restoredPosition = Number.isFinite(snapshot.positionSeconds)
@@ -1332,8 +1341,51 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
   }, [authStatus, clear, persistLastMusicPlayback]);
 
+  const queueEditSnapshot = useRef({queue, currentIndex, queueOrder, partyMode, playableKind});
+  queueEditSnapshot.current = {queue, currentIndex, queueOrder, partyMode, playableKind};
+  const upcomingQueue = useMemo(() => queueOrder.slice(queueOrder.indexOf(currentIndex) + 1).map(index => ({track: queue[index], index})).filter(item => item.track), [queue, queueOrder, currentIndex]);
+  const editUpcoming = useCallback((operation: (items: MusicTrack[], current: number, order: number[]) => boolean) => {
+    const snapshot = queueEditSnapshot.current;
+    if (snapshot.partyMode || snapshot.playableKind !== 'music') return;
+    const items = snapshot.queueOrder.map(index => snapshot.queue[index]);
+    const current = snapshot.queueOrder.indexOf(snapshot.currentIndex);
+    if (current < 0 || !operation(items, current, snapshot.queueOrder)) return;
+    invalidateRadio();
+    // Explicit edits adopt the displayed playback order and switch shuffle off.
+    const order = items.map((_, index) => index);
+    queueEditSnapshot.current = {...snapshot, queue: items, currentIndex: current, queueOrder: order};
+    setShuffleEnabled(false); setQueue(items); setCurrentIndex(current);
+  }, [invalidateRadio]);
+  const enqueueTrack = useCallback((track: MusicTrack, next = false) => {
+    if (queueEditSnapshot.current.partyMode || !track?.audio_url?.trim?.()) return;
+    if (queueEditSnapshot.current.playableKind !== 'music') {
+      play({track, queue: [track], startIndex: 0, source: {type: 'library'}}); return;
+    }
+    editUpcoming((items, current) => {items.splice(next ? current + 1 : items.length, 0, track); return true;});
+  }, [editUpcoming, play]);
+  const removeQueuedTrack = useCallback((index: number) => editUpcoming((items, current, order) => {
+    const position = order.indexOf(index); if (position <= current) return false;
+    items.splice(position, 1); return true;
+  }), [editUpcoming]);
+  const moveQueuedTrack = useCallback((index: number, direction: -1 | 1) => editUpcoming((items, current, order) => {
+    const position = order.indexOf(index), target = position + direction;
+    if (position <= current || target <= current || target >= items.length) return false;
+    [items[position], items[target]] = [items[target], items[position]]; return true;
+  }), [editUpcoming]);
+  const moveQueuedTrackTo = useCallback((index: number, upcomingPosition: number) => editUpcoming((items, current, order) => {
+    const position = order.indexOf(index), target = current + 1 + upcomingPosition;
+    if (!Number.isInteger(upcomingPosition) || position <= current || target <= current || target >= items.length || position === target) return false;
+    const [track] = items.splice(position, 1); items.splice(target, 0, track); return true;
+  }), [editUpcoming]);
+  const playQueuedTrack = useCallback((index: number) => {
+    const snapshot = queueEditSnapshot.current;
+    if (snapshot.partyMode || snapshot.playableKind !== 'music' || !Number.isInteger(index) || !snapshot.queue[index]) return;
+    playQueueIndex(index);
+  }, [playQueueIndex]);
+
   const value = useMemo<PlaybackContextValue>(
     () => ({
+      upcomingQueue, enqueueTrack, removeQueuedTrack, moveQueuedTrack, moveQueuedTrackTo, playQueuedTrack,
       sleepMode,sleepRemainingSeconds,setSleepTimer,
       crossfadeSeconds,crossfadeActive,setCrossfadeSeconds,
       audioPlayer: player,
@@ -1381,6 +1433,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       clear: partyMode ? () => {} : clear,
     }),
     [
+      upcomingQueue, enqueueTrack, removeQueuedTrack, moveQueuedTrack, moveQueuedTrackTo, playQueuedTrack,
       sleepMode,sleepRemainingSeconds,setSleepTimer,
       crossfadeSeconds,crossfadeActive,setCrossfadeSeconds,player,
       partyMode, playerStatus.didJustFinish, enterParty, exitParty, suspendParty, syncParty,

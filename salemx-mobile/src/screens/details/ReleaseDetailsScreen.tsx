@@ -430,7 +430,7 @@ const styles = StyleSheet.create({
   metaDot: {
     width: 3,
     height: 3,
-    borderRadius: 2,
+    borderRadius: 10,
     backgroundColor: colors.textMuted,
   },
 
@@ -467,14 +467,14 @@ const styles = StyleSheet.create({
   },
 
   trackList: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopWidth: 0,
+    borderTopColor: "#E6BE55",
   },
 
   emptyBox: {
     padding: spacing.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceSoft,
   },

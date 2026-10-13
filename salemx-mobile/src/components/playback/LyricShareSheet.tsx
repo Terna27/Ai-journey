@@ -10,9 +10,9 @@ import { buildLyricLink, formatLyricMoment, lyricSelection } from '../../lib/lyr
 import { colors } from '../../theme';
 
 const themes = [
-  { name: 'Ember', colors: ['#552517', '#151015'] as const, accent: '#FFAE84' },
-  { name: 'Midnight', colors: ['#162B4D', '#11131D'] as const, accent: '#9CCBFF' },
-  { name: 'Rose', colors: ['#512137', '#18111C'] as const, accent: '#FFBCD9' },
+  { name: 'Ember', colors: ['#552517', '#4338CA'] as const, accent: '#FFAE84' },
+  { name: 'Midnight', colors: ['#162B4D', '#312E81'] as const, accent: '#9CCBFF' },
+  { name: 'Rose', colors: ['#512137', '#4338CA'] as const, accent: '#FFBCD9' },
 ];
 type Props = { visible: boolean; track: MusicTrack; lines: LyricLine[]; initialIndex: number; onClose: () => void };
 
@@ -105,12 +105,12 @@ const styles = StyleSheet.create({
   heading: { color: colors.textPrimary, fontSize: 22, fontWeight: '800' }, content: { alignItems: 'center', gap: 14, padding: 20 },
   hint: { color: colors.textSecondary, fontSize: 13, lineHeight: 20, width: '100%' }, card: { padding: 24, minHeight: 360 },
   brand: { fontSize: 12, fontWeight: '900', letterSpacing: 4, marginBottom: 22 }, track: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  artwork: { width: 64, height: 64, borderRadius: 12 }, placeholder: { backgroundColor: '#ffffff18', justifyContent: 'center', alignItems: 'center' }, mark: { color: '#FFFFFF', fontSize: 30 },
+  artwork: { width: 64, height: 64, borderRadius: 10 }, placeholder: { backgroundColor: '#ffffff18', justifyContent: 'center', alignItems: 'center' }, mark: { color: '#FFFFFF', fontSize: 30 },
   song: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' }, artist: { color: '#FFFFFFB3', fontSize: 13, marginTop: 4 },
   quoteMark: { fontSize: 52, fontWeight: '900', height: 54, marginTop: 18 }, quote: { color: '#FFFFFF', fontSize: 24, fontWeight: '800', lineHeight: 33 },
-  footer: { borderTopWidth: 1, borderTopColor: '#ffffff22', marginTop: 26, paddingTop: 16, gap: 8 }, moment: { fontSize: 12, fontWeight: '800' }, link: { color: '#FFFFFF99', fontSize: 10 },
-  themes: { flexDirection: 'row', gap: 8 }, theme: { padding: 12, borderRadius: 20, borderWidth: 1, borderColor: colors.border }, selected: { borderColor: colors.primaryOrange, backgroundColor: '#FF5E3A18' },
+  footer: { borderTopWidth: 0, borderTopColor: "#E6BE55", marginTop: 26, paddingTop: 16, gap: 8 }, moment: { fontSize: 12, fontWeight: '800' }, link: { color: '#FFFFFF99', fontSize: 10 },
+  themes: { flexDirection: 'row', gap: 8 }, theme: { padding: 12, borderRadius: 10, borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4 }, selected: { borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, backgroundColor: '#818CF818' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }, button: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
-  action: { color: colors.primaryOrange, fontWeight: '800' }, primary: { minHeight: 44, backgroundColor: colors.primaryOrange, borderRadius: 24, paddingHorizontal: 20, justifyContent: 'center' }, primaryText: { color: colors.background, fontWeight: '900' }, disabled: { opacity: .45 },
-  error: { color: colors.error, width: '100%' }, lyric: { width: '100%', padding: 14, minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: 12, gap: 6 }, lyricText: { color: colors.textPrimary, fontSize: 15, lineHeight: 22 }, timestamp: { color: colors.textMuted, fontSize: 11 },
+  action: { color: colors.primaryOrange, fontWeight: '800' }, primary: { minHeight: 44, backgroundColor: colors.primaryOrange, borderRadius: 10, paddingHorizontal: 20, justifyContent: 'center' }, primaryText: { color: colors.background, fontWeight: '900' }, disabled: { opacity: .45 },
+  error: { color: colors.error, width: '100%' }, lyric: { width: '100%', padding: 14, minHeight: 44, borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, gap: 6 }, lyricText: { color: colors.textPrimary, fontSize: 15, lineHeight: 22 }, timestamp: { color: colors.textMuted, fontSize: 11 },
 });

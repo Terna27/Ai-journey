@@ -90,7 +90,7 @@ export function PersonalHomeCards() {
     { title: "Last mix played", subtitle: data.lastMix ? `${data.lastMix.source.title || "Mix"} · ${data.lastMix.track.artist_name}` : emptyLabel("Play a mix to start"),
       artwork: data.lastMix?.track.image_url, color: "#254D70", onPress: openLastMix },
     { title: "Last podcast", subtitle: data.podcast?.episode.title || emptyLabel("Find your next podcast"),
-      artwork: data.podcast?.episode.artwork_url || data.podcast?.podcast.artwork_url, color: "#51406C",
+      artwork: data.podcast?.episode.artwork_url || data.podcast?.podcast.artwork_url, color: "#4338CA",
       onPress: () => {
         if (requireLogin()) return;
         const item = data.podcast;

@@ -1,0 +1,1532 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Image,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import * as ImagePicker from "expo-image-picker";
+
+import {
+  cancelPodcastLive,
+  createPodcast,
+  createPodcastEpisode,
+  deletePodcastEpisode,
+  getCurrentPodcastLive,
+  getMyPodcast,
+  getMyPodcasts,
+  getOwnedPodcastLive,
+  getUpcomingPodcastLive,
+  preparePodcastLiveNow,
+  schedulePodcastLive,
+  updatePodcast,
+  uploadPodcastArtwork,
+} from "../api/podcasts";
+import { APIError } from "../api/errors";
+import { PlatformBrand } from "../components/layout/PlatformBrand";
+import { useAuth } from "../context/AuthContext";
+import type { RootStackParamList } from "../navigation/types";
+import { colors, radius, spacing } from "../theme";
+import type {
+  Podcast,
+  PodcastDetails,
+  PodcastLiveBroadcast,
+  PodcastLiveDetails,
+} from "../types/podcast";
+
+const publicRefreshMS = 8_000;
+const hostEarlyStartMS = 10 * 60 * 1000;
+
+function messageFromError(error: unknown) {
+  if (error instanceof APIError) {
+    if (error.code === "NETWORK_ERROR") {
+      return "Could not reach Salem-X. Check your connection and make sure the backend is running.";
+    }
+
+    return error.message;
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "Something went wrong.";
+}
+
+function formatDateTime(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleString([], {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function initialScheduleParts() {
+  const date = new Date(Date.now() + 30 * 60 * 1000);
+
+  const pad = (value: number) => String(value).padStart(2, "0");
+
+  return {
+    date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+    time: `${pad(date.getHours())}:${pad(date.getMinutes())}`,
+  };
+}
+
+function parseLocalSchedule(dateValue: string, timeValue: string) {
+  const dateMatch = dateValue.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  const timeMatch = timeValue.trim().match(/^(\d{2}):(\d{2})$/);
+
+  if (!dateMatch || !timeMatch) {
+    throw new Error("Use YYYY-MM-DD for the date and HH:MM for the time.");
+  }
+
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+
+  const date = new Date(year, month - 1, day, hour, minute, 0, 0);
+
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day ||
+    date.getHours() !== hour ||
+    date.getMinutes() !== minute
+  ) {
+    throw new Error("Enter a valid schedule date and time.");
+  }
+
+  if (date.getTime() <= Date.now()) {
+    throw new Error("The scheduled time must be in the future.");
+  }
+
+  return date;
+}
+
+async function pickArtwork() {
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+  if (!permission.granted) {
+    throw new Error("Photo access is required to choose podcast artwork.");
+  }
+
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ["images"],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.9,
+  });
+
+  if (result.canceled) {
+    return null;
+  }
+
+  return result.assets[0] ?? null;
+}
+
+function artworkFormData(asset: ImagePicker.ImagePickerAsset) {
+  const form = new FormData();
+
+  form.append("artwork", {
+    uri: asset.uri,
+    name: asset.fileName ?? `podcast-artwork-${Date.now()}.jpg`,
+    type: asset.mimeType ?? "image/jpeg",
+  } as unknown as Blob);
+
+  return form;
+}
+
+function LiveBroadcastCard({
+  item,
+  onJoin,
+}: {
+  item: PodcastLiveBroadcast;
+  onJoin?: () => void;
+}) {
+  const live = item.live_session.status === "LIVE";
+
+  return (
+    <Pressable
+      disabled={!onJoin}
+      onPress={onJoin}
+      style={({ pressed }) => [
+        styles.broadcastCard,
+        pressed && onJoin ? styles.pressed : null,
+      ]}
+    >
+      {item.podcast.artwork_url ? (
+        <Image
+          source={{
+            uri: item.podcast.artwork_url,
+          }}
+          style={styles.broadcastArtwork}
+        />
+      ) : (
+        <View style={styles.broadcastArtworkFallback}>
+          <Text style={styles.artworkFallbackText}>◉</Text>
+        </View>
+      )}
+
+      <View style={styles.broadcastBody}>
+        <View style={styles.broadcastTopRow}>
+          <Text style={styles.broadcastTitle} numberOfLines={1}>
+            {item.episode.title}
+          </Text>
+
+          <View
+            style={[
+              styles.statusPill,
+              live ? styles.livePill : styles.scheduledPill,
+            ]}
+          >
+            <Text
+              style={[
+                styles.statusPillText,
+                live ? styles.liveText : styles.scheduledText,
+              ]}
+            >
+              {live ? "LIVE" : "UPCOMING"}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={styles.broadcastPodcast} numberOfLines={1}>
+          {item.podcast.title}
+        </Text>
+
+        <Text style={styles.broadcastMeta}>
+          {live
+            ? "Tap to listen"
+            : formatDateTime(item.live_session.scheduled_start_at)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+export function GoLiveScreen() {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+
+  const { status } = useAuth();
+
+  const authenticated = status === "authenticated";
+
+  const [current, setCurrent] = useState<PodcastLiveBroadcast[]>([]);
+  const [upcoming, setUpcoming] = useState<PodcastLiveBroadcast[]>([]);
+  const [myPodcasts, setMyPodcasts] = useState<Podcast[]>([]);
+  const [selectedPodcastID, setSelectedPodcastID] = useState<number | null>(
+    null,
+  );
+  const [selectedDetails, setSelectedDetails] = useState<PodcastDetails | null>(
+    null,
+  );
+  const [ownedLives, setOwnedLives] = useState<PodcastLiveDetails[]>([]);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newDescription, setNewDescription] = useState("");
+  const [newCategory, setNewCategory] = useState("Talk");
+  const [newArtwork, setNewArtwork] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
+
+  const [draftArtwork, setDraftArtwork] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
+
+  const [episodeTitle, setEpisodeTitle] = useState("");
+  const [episodeDescription, setEpisodeDescription] = useState("");
+  const [scheduleMode, setScheduleMode] = useState<"now" | "later">("later");
+  const initialSchedule = useMemo(() => initialScheduleParts(), []);
+  const [scheduleDate, setScheduleDate] = useState(initialSchedule.date);
+  const [scheduleTime, setScheduleTime] = useState(initialSchedule.time);
+
+  const refreshPublic = useCallback(async () => {
+    const [liveItems, upcomingItems] = await Promise.all([
+      getCurrentPodcastLive(),
+      getUpcomingPodcastLive(),
+    ]);
+
+    setCurrent(liveItems);
+    setUpcoming(upcomingItems);
+  }, []);
+
+  const refreshMyPodcasts = useCallback(async () => {
+    if (!authenticated) {
+      setMyPodcasts([]);
+      setSelectedDetails(null);
+      setOwnedLives([]);
+      return;
+    }
+
+    const podcasts = await getMyPodcasts();
+
+    setMyPodcasts(podcasts);
+
+    setSelectedPodcastID((currentID) => {
+      if (currentID && podcasts.some((podcast) => podcast.id === currentID)) {
+        return currentID;
+      }
+
+      return podcasts[0]?.id ?? null;
+    });
+  }, [authenticated]);
+
+  const refreshSelectedPodcast = useCallback(async () => {
+    if (!authenticated || !selectedPodcastID) {
+      setSelectedDetails(null);
+      setOwnedLives([]);
+      return;
+    }
+
+    const details = await getMyPodcast(selectedPodcastID);
+
+    setSelectedDetails(details);
+
+    const liveCandidates = details.episodes.filter(
+      (episode) => episode.status === "SCHEDULED" || episode.status === "LIVE",
+    );
+
+    const resolved = await Promise.allSettled(
+      liveCandidates.map((episode) => getOwnedPodcastLive(episode.id)),
+    );
+
+    setOwnedLives(
+      resolved.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      ),
+    );
+  }, [authenticated, selectedPodcastID]);
+
+  const refreshAll = useCallback(async () => {
+    setError(null);
+
+    await Promise.all([refreshPublic(), refreshMyPodcasts()]);
+  }, [refreshPublic, refreshMyPodcasts]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshAll().catch((error) => {
+        setError(messageFromError(error));
+      });
+
+      const interval = setInterval(() => {
+        void refreshPublic().catch(() => {
+          // Keep the last useful public state during a
+          // transient refresh failure.
+        });
+      }, publicRefreshMS);
+
+      return () => {
+        clearInterval(interval);
+      };
+    }, [refreshAll, refreshPublic]),
+  );
+
+  useEffect(() => {
+    void refreshSelectedPodcast().catch((error) => {
+      setError(messageFromError(error));
+    });
+  }, [refreshSelectedPodcast]);
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    setError(null);
+
+    try {
+      await refreshAll();
+      await refreshSelectedPodcast();
+    } catch (error) {
+      setError(messageFromError(error));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function chooseNewArtwork() {
+    setError(null);
+
+    try {
+      const asset = await pickArtwork();
+
+      if (asset) {
+        setNewArtwork(asset);
+      }
+    } catch (error) {
+      setError(messageFromError(error));
+    }
+  }
+
+  async function chooseDraftArtwork() {
+    setError(null);
+
+    try {
+      const asset = await pickArtwork();
+
+      if (asset) {
+        setDraftArtwork(asset);
+      }
+    } catch (error) {
+      setError(messageFromError(error));
+    }
+  }
+
+  async function handleCreatePodcast() {
+    if (!newTitle.trim()) {
+      setError("Podcast title is required.");
+      return;
+    }
+
+    if (!newArtwork) {
+      setError("Choose podcast artwork before creating the show.");
+      return;
+    }
+
+    setBusy("create-podcast");
+    setError(null);
+    setNotice(null);
+
+    try {
+      const created = await createPodcast({
+        title: newTitle.trim(),
+        description: newDescription.trim(),
+        category: newCategory.trim() || "Talk",
+        is_explicit: false,
+      });
+
+      await uploadPodcastArtwork(created.id, artworkFormData(newArtwork));
+
+      const published = await updatePodcast(created.id, {
+        status: "PUBLISHED",
+      });
+
+      setNewTitle("");
+      setNewDescription("");
+      setNewCategory("Talk");
+      setNewArtwork(null);
+      setShowCreateForm(false);
+      setSelectedPodcastID(published.id);
+      setNotice(
+        "Podcast created and published. You can schedule your first live episode now.",
+      );
+
+      await refreshMyPodcasts();
+    } catch (error) {
+      setError(messageFromError(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handlePublishSelectedPodcast() {
+    const podcast = selectedDetails?.podcast;
+
+    if (!podcast) {
+      return;
+    }
+
+    if (!podcast.artwork_url && !draftArtwork) {
+      setError("Choose artwork before publishing this podcast.");
+      return;
+    }
+
+    setBusy("publish-podcast");
+    setError(null);
+    setNotice(null);
+
+    try {
+      if (draftArtwork) {
+        await uploadPodcastArtwork(podcast.id, artworkFormData(draftArtwork));
+      }
+
+      await updatePodcast(podcast.id, { status: "PUBLISHED" });
+
+      setDraftArtwork(null);
+      setNotice("Podcast published. Live scheduling is now available.");
+
+      await refreshMyPodcasts();
+      await refreshSelectedPodcast();
+    } catch (error) {
+      setError(messageFromError(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function createLiveEpisode() {
+    const podcast = selectedDetails?.podcast;
+
+    if (!podcast) {
+      throw new Error("Select a podcast first.");
+    }
+
+    if (podcast.status !== "PUBLISHED") {
+      throw new Error("Publish this podcast before scheduling a live episode.");
+    }
+
+    if (!episodeTitle.trim()) {
+      throw new Error("Live episode title is required.");
+    }
+
+    return createPodcastEpisode(podcast.id, {
+      title: episodeTitle.trim(),
+      description: episodeDescription.trim(),
+      season_number: 1,
+      episode_number: null,
+      episode_type: "FULL",
+      duration_ms: 0,
+      status: "DRAFT",
+      is_explicit: false,
+    });
+  }
+
+  async function handleCreateLive() {
+    setBusy("create-live");
+    setError(null);
+    setNotice(null);
+
+    let createdEpisodeID: number | null = null;
+    let liveSessionCreated = false;
+
+    try {
+      // Validate the local schedule before creating a draft
+      // episode so malformed date/time input cannot leave
+      // orphaned drafts behind.
+      const scheduledDate =
+        scheduleMode === "later"
+          ? parseLocalSchedule(scheduleDate, scheduleTime)
+          : null;
+
+      const episode = await createLiveEpisode();
+      createdEpisodeID = episode.id;
+
+      if (scheduleMode === "now") {
+        const details = await preparePodcastLiveNow(episode.id);
+        liveSessionCreated = true;
+
+        setEpisodeTitle("");
+        setEpisodeDescription("");
+
+        navigation.navigate("LiveRoom", {
+          mode: "host",
+          sessionID: details.live_session.id,
+          episodeID: details.episode.id,
+          episodeTitle: details.episode.title,
+          podcastTitle: details.podcast.title,
+          artworkURL: details.podcast.artwork_url,
+          sessionStatus:
+            details.live_session.status === "LIVE" ? "LIVE" : "SCHEDULED",
+        });
+      } else if (scheduledDate) {
+        await schedulePodcastLive(episode.id, scheduledDate.toISOString());
+        liveSessionCreated = true;
+
+        setEpisodeTitle("");
+        setEpisodeDescription("");
+        const next = initialScheduleParts();
+        setScheduleDate(next.date);
+        setScheduleTime(next.time);
+        setNotice(
+          "Live episode scheduled. It will stay upcoming until you connect your microphone and start the broadcast.",
+        );
+
+        await Promise.all([refreshSelectedPodcast(), refreshPublic()]);
+      }
+    } catch (error) {
+      // If episode creation succeeded but live-session creation
+      // failed, remove the unused draft. Never delete after a
+      // live session exists: that state must remain recoverable.
+      if (createdEpisodeID && !liveSessionCreated) {
+        await deletePodcastEpisode(createdEpisodeID).catch(() => undefined);
+      }
+
+      setError(messageFromError(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleCancelLive(details: PodcastLiveDetails) {
+    setBusy(`cancel-${details.live_session.id}`);
+    setError(null);
+
+    try {
+      await cancelPodcastLive(details.episode.id);
+
+      setNotice("Scheduled broadcast cancelled.");
+
+      await Promise.all([refreshSelectedPodcast(), refreshPublic()]);
+    } catch (error) {
+      setError(messageFromError(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function openHostRoom(details: PodcastLiveDetails) {
+    navigation.navigate("LiveRoom", {
+      mode: "host",
+      sessionID: details.live_session.id,
+      episodeID: details.episode.id,
+      episodeTitle: details.episode.title,
+      podcastTitle: details.podcast.title,
+      artworkURL: details.podcast.artwork_url,
+      sessionStatus:
+        details.live_session.status === "LIVE" ? "LIVE" : "SCHEDULED",
+    });
+  }
+
+  function openListenerRoom(item: PodcastLiveBroadcast) {
+    navigation.navigate("LiveRoom", {
+      mode: "listener",
+      sessionID: item.live_session.id,
+      episodeID: item.episode.id,
+      episodeTitle: item.episode.title,
+      podcastTitle: item.podcast.title,
+      artworkURL: item.podcast.artwork_url,
+      sessionStatus: "LIVE",
+    });
+  }
+
+  const selectedPodcast = selectedDetails?.podcast ?? null;
+
+  return (
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            void handleRefresh();
+          }}
+          tintColor={colors.primaryOrange}
+          colors={[colors.primaryOrange]}
+          progressBackgroundColor={colors.surface}
+        />
+      }
+    >
+      <PlatformBrand compact />
+
+      <View style={styles.heroRow}>
+        <View style={styles.heroCopy}>
+          <Text style={styles.title}>Go Live</Text>
+          <Text style={styles.subtitle}>
+            Schedule your own live podcast or join a broadcast happening now.
+          </Text>
+        </View>
+
+        <View style={styles.liveDotWrap}>
+          <View style={styles.liveDot} />
+          <Text style={styles.liveDotText}>LIVE</Text>
+        </View>
+      </View>
+
+      {error ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+
+      {notice ? (
+        <View style={styles.noticeBox}>
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      ) : null}
+
+      <Text style={styles.sectionTitle}>Live now</Text>
+
+      {current.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>No one is live right now</Text>
+          <Text style={styles.emptyText}>
+            Scheduled sessions will move here automatically when their host
+            starts broadcasting.
+          </Text>
+        </View>
+      ) : (
+        current.map((item) => (
+          <LiveBroadcastCard
+            key={item.live_session.id}
+            item={item}
+            onJoin={() => {
+              openListenerRoom(item);
+            }}
+          />
+        ))
+      )}
+
+      <Text style={styles.sectionTitle}>Upcoming</Text>
+
+      {upcoming.length === 0 ? (
+        <Text style={styles.mutedLine}>No upcoming live podcasts.</Text>
+      ) : (
+        upcoming
+          .slice(0, 8)
+          .map((item) => (
+            <LiveBroadcastCard key={item.live_session.id} item={item} />
+          ))
+      )}
+
+      <View style={styles.creatorHeader}>
+        <Text style={styles.sectionTitle}>Your broadcasts</Text>
+        {authenticated ? (
+          <Pressable
+            onPress={() => {
+              setShowCreateForm((value) => !value);
+            }}
+            style={styles.smallAction}
+          >
+            <Text style={styles.smallActionText}>
+              {showCreateForm ? "Close" : "+ New podcast"}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      {!authenticated ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>Sign in to host</Text>
+          <Text style={styles.emptyText}>
+            Listening is open to everyone. Creating and hosting a live podcast
+            requires a verified Salem-X account.
+          </Text>
+        </View>
+      ) : null}
+
+      {authenticated && showCreateForm ? (
+        <View style={styles.formCard}>
+          <Text style={styles.formTitle}>Create podcast</Text>
+
+          <Pressable
+            onPress={() => {
+              void chooseNewArtwork();
+            }}
+            style={styles.artworkPicker}
+          >
+            {newArtwork ? (
+              <Image
+                source={{
+                  uri: newArtwork.uri,
+                }}
+                style={styles.artworkPreview}
+              />
+            ) : (
+              <View style={styles.artworkPlaceholder}>
+                <Text style={styles.artworkPlus}>+</Text>
+                <Text style={styles.artworkHint}>Artwork</Text>
+              </View>
+            )}
+          </Pressable>
+
+          <TextInput
+            value={newTitle}
+            onChangeText={setNewTitle}
+            placeholder="Podcast title"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+          />
+
+          <TextInput
+            value={newCategory}
+            onChangeText={setNewCategory}
+            placeholder="Category"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+          />
+
+          <TextInput
+            value={newDescription}
+            onChangeText={setNewDescription}
+            placeholder="Short description"
+            placeholderTextColor={colors.textMuted}
+            multiline
+            style={[styles.input, styles.textArea]}
+          />
+
+          <Pressable
+            disabled={busy !== null}
+            onPress={() => {
+              void handleCreatePodcast();
+            }}
+            style={styles.primaryButton}
+          >
+            <Text style={styles.primaryButtonText}>
+              {busy === "create-podcast" ? "Creating…" : "Create & publish"}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {authenticated && myPodcasts.length > 0 ? (
+        <View style={styles.podcastSelector}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.selectorContent}
+          >
+            {myPodcasts.map((podcast) => {
+              const selected = selectedPodcastID === podcast.id;
+
+              return (
+                <Pressable
+                  key={podcast.id}
+                  onPress={() => {
+                    setSelectedPodcastID(podcast.id);
+                  }}
+                  style={[
+                    styles.podcastChip,
+                    selected && styles.podcastChipSelected,
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.podcastChipText,
+                      selected && styles.podcastChipTextSelected,
+                    ]}
+                  >
+                    {podcast.title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {authenticated && selectedPodcast ? (
+        <View style={styles.formCard}>
+          <View style={styles.selectedShowRow}>
+            {selectedPodcast.artwork_url ? (
+              <Image
+                source={{
+                  uri: selectedPodcast.artwork_url,
+                }}
+                style={styles.selectedArtwork}
+              />
+            ) : (
+              <Pressable
+                onPress={() => {
+                  void chooseDraftArtwork();
+                }}
+                style={styles.selectedArtworkEmpty}
+              >
+                <Text style={styles.artworkPlus}>+</Text>
+              </Pressable>
+            )}
+
+            <View style={styles.selectedShowCopy}>
+              <Text style={styles.selectedShowTitle} numberOfLines={2}>
+                {selectedPodcast.title}
+              </Text>
+              <Text style={styles.selectedShowMeta}>
+                {selectedPodcast.status}
+              </Text>
+            </View>
+          </View>
+
+          {selectedPodcast.status !== "PUBLISHED" ? (
+            <View style={styles.publishBlock}>
+              {!selectedPodcast.artwork_url ? (
+                <Pressable
+                  onPress={() => {
+                    void chooseDraftArtwork();
+                  }}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {draftArtwork ? "Artwork selected ✓" : "Choose artwork"}
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              <Pressable
+                disabled={busy !== null}
+                onPress={() => {
+                  void handlePublishSelectedPodcast();
+                }}
+                style={styles.primaryButton}
+              >
+                <Text style={styles.primaryButtonText}>
+                  {busy === "publish-podcast"
+                    ? "Publishing…"
+                    : "Publish podcast"}
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <Text style={styles.formTitle}>New live episode</Text>
+
+              <TextInput
+                value={episodeTitle}
+                onChangeText={setEpisodeTitle}
+                placeholder="Episode title"
+                placeholderTextColor={colors.textMuted}
+                style={styles.input}
+              />
+
+              <TextInput
+                value={episodeDescription}
+                onChangeText={setEpisodeDescription}
+                placeholder="What will you talk about?"
+                placeholderTextColor={colors.textMuted}
+                multiline
+                style={[styles.input, styles.textArea]}
+              />
+
+              <View style={styles.modeRow}>
+                <Pressable
+                  onPress={() => {
+                    setScheduleMode("now");
+                  }}
+                  style={[
+                    styles.modeButton,
+                    scheduleMode === "now" && styles.modeButtonActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modeText,
+                      scheduleMode === "now" && styles.modeTextActive,
+                    ]}
+                  >
+                    Go live now
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    setScheduleMode("later");
+                  }}
+                  style={[
+                    styles.modeButton,
+                    scheduleMode === "later" && styles.modeButtonActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modeText,
+                      scheduleMode === "later" && styles.modeTextActive,
+                    ]}
+                  >
+                    Schedule
+                  </Text>
+                </Pressable>
+              </View>
+
+              {scheduleMode === "later" ? (
+                <View style={styles.scheduleRow}>
+                  <View style={styles.scheduleField}>
+                    <Text style={styles.fieldLabel}>Date</Text>
+                    <TextInput
+                      value={scheduleDate}
+                      onChangeText={setScheduleDate}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor={colors.textMuted}
+                      autoCapitalize="none"
+                      style={styles.input}
+                    />
+                  </View>
+
+                  <View style={styles.scheduleField}>
+                    <Text style={styles.fieldLabel}>Time</Text>
+                    <TextInput
+                      value={scheduleTime}
+                      onChangeText={setScheduleTime}
+                      placeholder="HH:MM"
+                      placeholderTextColor={colors.textMuted}
+                      autoCapitalize="none"
+                      style={styles.input}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <Text style={styles.helperText}>
+                  Your microphone will not become public until the LiveKit
+                  connection succeeds.
+                </Text>
+              )}
+
+              <Pressable
+                disabled={busy !== null}
+                onPress={() => {
+                  void handleCreateLive();
+                }}
+                style={styles.primaryButton}
+              >
+                <Text style={styles.primaryButtonText}>
+                  {busy === "create-live"
+                    ? "Preparing…"
+                    : scheduleMode === "now"
+                      ? "Prepare live room"
+                      : "Schedule episode"}
+                </Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      ) : null}
+
+      {authenticated && ownedLives.length > 0 ? (
+        <View style={styles.creatorSessions}>
+          <Text style={styles.sectionTitle}>Scheduled by you</Text>
+
+          {ownedLives.map((details) => {
+            const live = details.live_session.status === "LIVE";
+            const scheduledAt = new Date(
+              details.live_session.scheduled_start_at,
+            ).getTime();
+            const canStart =
+              live || scheduledAt - Date.now() <= hostEarlyStartMS;
+
+            return (
+              <View key={details.live_session.id} style={styles.ownerLiveCard}>
+                <View style={styles.ownerLiveCopy}>
+                  <Text style={styles.ownerLiveTitle} numberOfLines={1}>
+                    {details.episode.title}
+                  </Text>
+                  <Text style={styles.ownerLiveMeta}>
+                    {live
+                      ? "Broadcast is live"
+                      : formatDateTime(details.live_session.scheduled_start_at)}
+                  </Text>
+                </View>
+
+                <View style={styles.ownerActions}>
+                  <Pressable
+                    disabled={!canStart}
+                    onPress={() => {
+                      openHostRoom(details);
+                    }}
+                    style={[
+                      styles.inlinePrimary,
+                      !canStart && styles.disabledButton,
+                    ]}
+                  >
+                    <Text style={styles.inlinePrimaryText}>
+                      {live ? "Open" : canStart ? "Start" : "Not yet"}
+                    </Text>
+                  </Pressable>
+
+                  {!live ? (
+                    <Pressable
+                      disabled={busy !== null}
+                      onPress={() => {
+                        void handleCancelLive(details);
+                      }}
+                      style={styles.inlineSecondary}
+                    >
+                      <Text style={styles.inlineSecondaryText}>Cancel</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
+      <View style={styles.bottomSpace} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  content: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: 120,
+  },
+  heroRow: {
+    marginTop: spacing.md,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  heroCopy: {
+    flex: 1,
+  },
+  title: {
+    color: colors.textPrimary,
+    fontSize: 24,
+    lineHeight: 29,
+    fontWeight: "800",
+  },
+  subtitle: {
+    marginTop: 5,
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    maxWidth: 330,
+  },
+  liveDotWrap: {
+    marginTop: 4,
+    paddingHorizontal: 9,
+    height: 27,
+    borderRadius: radius.pill,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(240,68,56,0.10)",
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.error,
+  },
+  liveDotText: {
+    color: colors.error,
+    fontSize: 9,
+    fontWeight: "900",
+  },
+  sectionTitle: {
+    marginTop: spacing.xxl,
+    marginBottom: spacing.sm,
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  broadcastCard: {
+    minHeight: 76,
+    marginBottom: spacing.sm,
+    padding: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surface,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  broadcastArtwork: {
+    width: 58,
+    height: 58,
+    borderRadius: 10,
+    backgroundColor: colors.surfaceSoft,
+  },
+  broadcastArtworkFallback: {
+    width: 58,
+    height: 58,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surfaceSoft,
+  },
+  artworkFallbackText: {
+    color: colors.primaryOrange,
+    fontSize: 24,
+    fontWeight: "800",
+  },
+  broadcastBody: {
+    flex: 1,
+    marginLeft: 10,
+    minWidth: 0,
+  },
+  broadcastTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  broadcastTitle: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  broadcastPodcast: {
+    marginTop: 3,
+    color: colors.textSecondary,
+    fontSize: 10,
+  },
+  broadcastMeta: {
+    marginTop: 5,
+    color: colors.textMuted,
+    fontSize: 9,
+  },
+  statusPill: {
+    height: 20,
+    paddingHorizontal: 7,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  livePill: {
+    backgroundColor: "rgba(240,68,56,0.12)",
+  },
+  scheduledPill: {
+    backgroundColor: "rgba(244,140,6,0.12)",
+  },
+  statusPillText: {
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 0.4,
+  },
+  liveText: {
+    color: colors.error,
+  },
+  scheduledText: {
+    color: colors.amber,
+  },
+  emptyCard: {
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surface,
+  },
+  emptyTitle: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  emptyText: {
+    marginTop: 5,
+    color: colors.textSecondary,
+    fontSize: 10,
+    lineHeight: 15,
+  },
+  mutedLine: {
+    color: colors.textMuted,
+    fontSize: 10,
+  },
+  errorBox: {
+    marginTop: spacing.md,
+    padding: 10,
+    borderRadius: radius.sm,
+    backgroundColor: "rgba(240,68,56,0.10)",
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+  },
+  errorText: {
+    color: "#FF9D96",
+    fontSize: 10,
+    lineHeight: 15,
+  },
+  noticeBox: {
+    marginTop: spacing.md,
+    padding: 10,
+    borderRadius: radius.sm,
+    backgroundColor: "rgba(50,213,131,0.08)",
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+  },
+  noticeText: {
+    color: colors.success,
+    fontSize: 10,
+    lineHeight: 15,
+  },
+  creatorHeader: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+  },
+  smallAction: {
+    marginBottom: 6,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceSoft,
+  },
+  smallActionText: {
+    color: colors.primaryOrange,
+    fontSize: 9,
+    fontWeight: "800",
+  },
+  formCard: {
+    marginTop: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surface,
+  },
+  formTitle: {
+    marginBottom: spacing.sm,
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  artworkPicker: {
+    alignSelf: "center",
+    marginBottom: spacing.md,
+  },
+  artworkPreview: {
+    width: 92,
+    height: 92,
+    borderRadius: radius.md,
+  },
+  artworkPlaceholder: {
+    width: 92,
+    height: 92,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surfaceSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  artworkPlus: {
+    color: colors.primaryOrange,
+    fontSize: 25,
+    lineHeight: 28,
+  },
+  artworkHint: {
+    marginTop: 2,
+    color: colors.textMuted,
+    fontSize: 9,
+  },
+  input: {
+    minHeight: 40,
+    marginBottom: spacing.sm,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surfaceSoft,
+    color: colors.textPrimary,
+    fontSize: 11,
+  },
+  textArea: {
+    minHeight: 72,
+    textAlignVertical: "top",
+  },
+  primaryButton: {
+    minHeight: 40,
+    marginTop: 3,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primaryOrange,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  primaryButtonText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  secondaryButton: {
+    minHeight: 38,
+    marginBottom: spacing.sm,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surfaceSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryButtonText: {
+    color: colors.textPrimary,
+    fontSize: 10,
+    fontWeight: "800",
+  },
+  podcastSelector: {
+    marginHorizontal: -spacing.lg,
+    marginTop: spacing.sm,
+  },
+  selectorContent: {
+    paddingHorizontal: spacing.lg,
+    gap: 7,
+  },
+  podcastChip: {
+    maxWidth: 160,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  podcastChipSelected: {
+    borderColor: "#E6BE55",
+    backgroundColor: "rgba(129,140,248,0.10)",
+  },
+  podcastChipText: {
+    color: colors.textSecondary,
+    fontSize: 9,
+    fontWeight: "700",
+  },
+  podcastChipTextSelected: {
+    color: colors.primaryOrange,
+  },
+  selectedShowRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: spacing.md,
+  },
+  selectedArtwork: {
+    width: 54,
+    height: 54,
+    borderRadius: 10,
+  },
+  selectedArtworkEmpty: {
+    width: 54,
+    height: 54,
+    borderRadius: 10,
+    backgroundColor: colors.surfaceSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  selectedShowCopy: {
+    flex: 1,
+    marginLeft: 10,
+  },
+  selectedShowTitle: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  selectedShowMeta: {
+    marginTop: 4,
+    color: colors.textMuted,
+    fontSize: 8,
+    fontWeight: "800",
+  },
+  publishBlock: {
+    marginTop: 2,
+  },
+  modeRow: {
+    flexDirection: "row",
+    gap: 7,
+    marginBottom: spacing.sm,
+  },
+  modeButton: {
+    flex: 1,
+    height: 36,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surfaceSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modeButtonActive: {
+    borderColor: "#E6BE55",
+    backgroundColor: "rgba(129,140,248,0.10)",
+  },
+  modeText: {
+    color: colors.textSecondary,
+    fontSize: 9,
+    fontWeight: "800",
+  },
+  modeTextActive: {
+    color: colors.primaryOrange,
+  },
+  scheduleRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  scheduleField: {
+    flex: 1,
+  },
+  fieldLabel: {
+    marginBottom: 4,
+    color: colors.textMuted,
+    fontSize: 8,
+    fontWeight: "700",
+  },
+  helperText: {
+    marginBottom: spacing.sm,
+    color: colors.textMuted,
+    fontSize: 9,
+    lineHeight: 14,
+  },
+  creatorSessions: {
+    marginTop: spacing.sm,
+  },
+  ownerLiveCard: {
+    marginBottom: spacing.sm,
+    padding: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: "#E6BE55",
+    backgroundColor: colors.surface,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  ownerLiveCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  ownerLiveTitle: {
+    color: colors.textPrimary,
+    fontSize: 10,
+    fontWeight: "800",
+  },
+  ownerLiveMeta: {
+    marginTop: 4,
+    color: colors.textMuted,
+    fontSize: 8,
+  },
+  ownerActions: {
+    marginLeft: 8,
+    flexDirection: "row",
+    gap: 5,
+  },
+  inlinePrimary: {
+    height: 31,
+    paddingHorizontal: 10,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primaryOrange,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  inlinePrimaryText: {
+    color: "#FFFFFF",
+    fontSize: 8,
+    fontWeight: "900",
+  },
+  inlineSecondary: {
+    height: 31,
+    paddingHorizontal: 8,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  inlineSecondaryText: {
+    color: colors.textSecondary,
+    fontSize: 8,
+    fontWeight: "800",
+  },
+  disabledButton: {
+    opacity: 0.38,
+  },
+  pressed: {
+    opacity: 0.82,
+  },
+  bottomSpace: {
+    height: 20,
+  },
+});

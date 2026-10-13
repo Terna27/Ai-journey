@@ -376,8 +376,8 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: radius.pill,
-    borderWidth: 2,
-    borderColor: colors.primaryOrange,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   avatarFallback: {
@@ -387,8 +387,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceElevated,
-    borderWidth: 2,
-    borderColor: colors.primaryOrange,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   avatarInitials: {
@@ -425,17 +425,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    borderWidth: 1,
+    borderWidth: 0,
   },
 
   verifiedBadge: {
     backgroundColor: "rgba(50,213,131,0.10)",
-    borderColor: "rgba(50,213,131,0.25)",
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   warningBadge: {
     backgroundColor: "rgba(244,140,6,0.10)",
-    borderColor: "rgba(244,140,6,0.25)",
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   badgeText: {
@@ -455,9 +455,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: "rgba(255,94,58,0.10)",
-    borderWidth: 1,
-    borderColor: "rgba(255,94,58,0.25)",
+    backgroundColor: "rgba(129,140,248,0.10)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   roleText: {
@@ -478,8 +478,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   row: {
@@ -529,7 +529,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    backgroundColor: "rgba(255,94,58,0.06)",
+    backgroundColor: "rgba(129,140,248,0.06)",
   },
 
   artistDot: {
@@ -567,8 +567,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.md,
     backgroundColor: "rgba(240,68,56,0.10)",
-    borderWidth: 1,
-    borderColor: "rgba(240,68,56,0.25)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   errorText: {

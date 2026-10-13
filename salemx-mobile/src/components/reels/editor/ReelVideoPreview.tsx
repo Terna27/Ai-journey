@@ -250,20 +250,20 @@ const styles = StyleSheet.create({
   preview: {
     height: 320,
     overflow: "hidden",
-    borderRadius: 16,
+    borderRadius: 10,
     backgroundColor: "#171719",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   empty: {
     height: 280,
-    borderRadius: 16,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#171719",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   addIcon: {
@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
   playCircle: {
     width: 50,
     height: 50,
-    borderRadius: 25,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.58)",
@@ -319,12 +319,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 9,
 
-    borderRadius: 12,
+    borderRadius: 10,
 
     backgroundColor: "rgba(0,0,0,0.68)",
 
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   musicTitleRow: {
@@ -373,7 +373,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 3,
     marginHorizontal: 6,
-    borderRadius: 2,
+    borderRadius: 10,
     backgroundColor: "rgba(255,255,255,0.22)",
   },
 
@@ -382,7 +382,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 2,
+    borderRadius: 10,
     backgroundColor: colors.primaryOrange,
   },
 
@@ -392,10 +392,10 @@ const styles = StyleSheet.create({
     width: 11,
     height: 11,
     marginLeft: -5,
-    borderRadius: 6,
+    borderRadius: 10,
     backgroundColor: "#FFFFFF",
-    borderWidth: 2,
-    borderColor: colors.primaryOrange,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   previewNow: {
@@ -437,10 +437,10 @@ const styles = StyleSheet.create({
     right: 10,
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: 14,
+    borderRadius: 10,
     backgroundColor: "rgba(0,0,0,0.62)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   changeText: {

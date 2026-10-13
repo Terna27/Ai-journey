@@ -182,8 +182,8 @@ const styles = StyleSheet.create({
   },
 
   bordered: {
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   emptyBackground: {

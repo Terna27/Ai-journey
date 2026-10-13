@@ -54,7 +54,7 @@ export function NowPlayingScreen() {
   return <Animated.ScrollView style={styles.screen} showsVerticalScrollIndicator={false}
     contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]} scrollEventThrottle={16}
     onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}>
-    <LinearGradient pointerEvents="none" colors={["rgba(255,94,58,0.18)", "rgba(11,11,13,0)"]}
+    <LinearGradient pointerEvents="none" colors={["rgba(129,140,248,0.18)", "rgba(11,11,13,0)"]}
       style={styles.backdrop} />
     <Text numberOfLines={1} style={styles.source}>PLAYING FROM {source?.title || (podcast ? "PODCASTS" : "SALEM-X")}</Text>
     <Animated.View style={[styles.artwork, { transform: [{ scale: scrollY.interpolate({ inputRange: [0, 300], outputRange: [1, 0.94], extrapolate: "clamp" }) }] }]}>
@@ -91,7 +91,7 @@ export function NowPlayingScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel={podcast ? "Previous episode" : "Previous song"} disabled={!hasPrevious} onPress={previous}
         style={[styles.control, !hasPrevious && styles.disabled]}><Text style={styles.icon}>|◀</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={isPlaying ? "Pause" : "Play"} disabled={isBuffering || !!playbackError}
-        onPress={togglePlayPause} style={styles.play}>{isBuffering ? <ActivityIndicator color="#0B0B0D" /> : <Text style={styles.playIcon}>{isPlaying ? "Ⅱ" : "▶"}</Text>}</Pressable>
+        onPress={togglePlayPause} style={styles.play}>{isBuffering ? <ActivityIndicator color="#312E81" /> : <Text style={styles.playIcon}>{isPlaying ? "Ⅱ" : "▶"}</Text>}</Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={podcast ? "Next episode" : "Next song"} disabled={!hasNext} onPress={next}
         style={[styles.control, !hasNext && styles.disabled]}><Text style={styles.icon}>▶|</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`Repeat ${repeatMode}. Tap to change.`} accessibilityState={{ selected: repeatMode !== "off" }}
@@ -101,16 +101,6 @@ export function NowPlayingScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel="Back ten seconds" style={styles.control} onPress={() => void seek(Math.max(0, positionSeconds - 10))}><Text style={styles.subtitle}>−10s</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Forward ten seconds" style={styles.control} onPress={() => void seek(Math.min(durationSeconds, positionSeconds + 10))}><Text style={styles.subtitle}>+10s</Text></Pressable>
     </View>}
-    {!podcast && currentTrack && <View style={styles.radioBox}>
-      <View style={styles.times}>
-        <Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.startRadio()} style={styles.radioButton}><Text style={styles.active}>{playback.radioBusy ? 'Loading radio…' : 'Start song radio'}</Text></Pressable>
-        <Pressable accessibilityRole="switch" accessibilityLabel="Continue with related songs when the queue ends" accessibilityState={{ checked: playback.autoplayEnabled }} onPress={playback.toggleAutoplay} style={styles.radioButton}><Text style={playback.autoplayEnabled ? styles.active : styles.subtitle}>Autoplay {playback.autoplayEnabled ? 'On' : 'Off'}</Text></Pressable>
-      </View>
-      <View style={{paddingVertical:12,gap:8}}><Text style={styles.active}>Sleep timer · {playback.sleepMode==='off'?'Off':playback.sleepMode==='end'?'When this song ends':`${Math.floor((playback.sleepRemainingSeconds??0)/60)}:${String((playback.sleepRemainingSeconds??0)%60).padStart(2,'0')} remaining`}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{[5,10,15,30,45,60,90].map(minutes=><Pressable key={minutes} accessibilityRole="button" disabled={playback.partyMode} onPress={()=>playback.setSleepTimer(minutes)} style={{padding:10,minHeight:44,borderWidth:1,borderColor:colors.border,borderRadius:8}}><Text style={styles.active}>{minutes} min</Text></Pressable>)}<Pressable accessibilityRole="button" disabled={playback.partyMode} onPress={()=>playback.setSleepTimer('end')} style={{padding:10,minHeight:44,borderWidth:1,borderColor:colors.border,borderRadius:8}}><Text style={styles.active}>When this song ends</Text></Pressable>{playback.sleepMode!=='off'&&<Pressable accessibilityRole="button" onPress={()=>playback.setSleepTimer(null)} style={{padding:10,minHeight:44}}><Text style={styles.subtitle}>Cancel timer</Text></Pressable>}</View><Text style={styles.caption}>{playback.partyMode?'Leave the listening party to use a personal sleep timer.':'When this song ends overrides repeat, autoplay and crossfade. Skipping to another song cancels that option.'}</Text><Text style={styles.caption}>Minute timers may be delayed if Android suspends the app in the background.</Text></View>
-      <View style={{paddingVertical:12,gap:8}}><Text style={styles.active}>Crossfade · {playback.crossfadeSeconds===0?'Off':`${playback.crossfadeSeconds} seconds`}{playback.crossfadeActive?' · Blending songs':''}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{[0,2,4,6,8,12].map(seconds=><Pressable key={seconds} accessibilityRole="radio" accessibilityLabel={seconds===0?'Crossfade off':`Crossfade ${seconds} seconds`} accessibilityState={{selected:playback.crossfadeSeconds===seconds}} onPress={()=>playback.setCrossfadeSeconds(seconds)} style={{padding:10,minHeight:44,borderWidth:1,borderColor:playback.crossfadeSeconds===seconds?'#22c55e':colors.border,borderRadius:8}}><Text style={playback.crossfadeSeconds===seconds?styles.active:styles.subtitle}>{seconds===0?'Off':`${seconds}s`}</Text></Pressable>)}</View><Text style={styles.caption}>Blends queued songs while the app is active. Podcasts, repeat-one and listening parties use normal transitions. If the next song is not ready, playback continues normally.</Text></View>
-      <Text style={styles.caption}>Related music continues when the queue ends. Repeat takes priority.</Text>
-      {playback.radioError && <><Text accessibilityRole="alert" style={styles.error}>{playback.radioError}</Text><Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.retryRadio()} style={styles.radioButton}><Text style={styles.active}>Retry radio</Text></Pressable></>}
-    </View>}
     {!podcast && currentTrack ? <>
       <View style={styles.hint}><AnimatedPlayerMessage bounce>⌃  Swipe up for lyrics, the artist and more songs</AnimatedPlayerMessage></View>
       <NowPlayingLyrics key={currentTrack.id} musicID={currentTrack.id} positionSeconds={positionSeconds} onSeek={seek} track={currentTrack} />
@@ -118,12 +108,22 @@ export function NowPlayingScreen() {
     {artistID ? <>
       <NowPlayingArtist key={`${artistID}:${user?.id ?? "guest"}`} artistID={artistID} />
     </> : !podcast ? <Text style={styles.hint}>Artist details aren't linked to this song yet.</Text> : null}
+    {!podcast && currentTrack && <View style={styles.radioBox}>
+      <View style={styles.times}>
+        <Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.startRadio()} style={styles.radioButton}><Text style={styles.active}>{playback.radioBusy ? 'Loading radio…' : 'Start song radio'}</Text></Pressable>
+        <Pressable accessibilityRole="switch" accessibilityLabel="Continue with related songs when the queue ends" accessibilityState={{ checked: playback.autoplayEnabled }} onPress={playback.toggleAutoplay} style={styles.radioButton}><Text style={playback.autoplayEnabled ? styles.active : styles.subtitle}>Autoplay {playback.autoplayEnabled ? 'On' : 'Off'}</Text></Pressable>
+      </View>
+      <View style={{paddingVertical:12,gap:8}}><Text style={styles.active}>Sleep timer · {playback.sleepMode==='off'?'Off':playback.sleepMode==='end'?'When this song ends':`${Math.floor((playback.sleepRemainingSeconds??0)/60)}:${String((playback.sleepRemainingSeconds??0)%60).padStart(2,'0')} remaining`}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{[5,10,15,30,45,60,90].map(minutes=><Pressable key={minutes} accessibilityRole="button" disabled={playback.partyMode} onPress={()=>playback.setSleepTimer(minutes)} style={{backgroundColor:"rgba(129,140,248,0.12)",padding:10,minHeight:44,borderWidth:0,borderColor:"transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,borderRadius:10}}><Text style={styles.active}>{minutes} min</Text></Pressable>)}<Pressable accessibilityRole="button" disabled={playback.partyMode} onPress={()=>playback.setSleepTimer('end')} style={{backgroundColor:"rgba(129,140,248,0.12)",padding:10,minHeight:44,borderWidth:0,borderColor:"transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,borderRadius:10}}><Text style={styles.active}>When this song ends</Text></Pressable>{playback.sleepMode!=='off'&&<Pressable accessibilityRole="button" onPress={()=>playback.setSleepTimer(null)} style={styles.radioButton}><Text style={styles.subtitle}>Cancel timer</Text></Pressable>}</View><Text style={styles.caption}>{playback.partyMode?'Leave the listening party to use a personal sleep timer.':'When this song ends overrides repeat, autoplay and crossfade. Skipping to another song cancels that option.'}</Text><Text style={styles.caption}>Minute timers may be delayed if Android suspends the app in the background.</Text></View>
+      <View style={{paddingVertical:12,gap:8}}><Text style={styles.active}>Crossfade · {playback.crossfadeSeconds===0?'Off':`${playback.crossfadeSeconds} seconds`}{playback.crossfadeActive?' · Blending songs':''}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{[0,2,4,6,8,12].map(seconds=><Pressable key={seconds} accessibilityRole="radio" accessibilityLabel={seconds===0?'Crossfade off':`Crossfade ${seconds} seconds`} accessibilityState={{selected:playback.crossfadeSeconds===seconds}} onPress={()=>playback.setCrossfadeSeconds(seconds)} style={{backgroundColor:"rgba(129,140,248,0.12)",padding:10,minHeight:44,borderWidth:0,borderColor:"transparent",shadowColor:"#000",shadowOffset:{width:0,height:3},shadowOpacity:0.24,shadowRadius:6,elevation:4,borderRadius:10}}><Text style={playback.crossfadeSeconds===seconds?styles.active:styles.subtitle}>{seconds===0?'Off':`${seconds}s`}</Text></Pressable>)}</View><Text style={styles.caption}>Blends queued songs while the app is active. Podcasts, repeat-one and listening parties use normal transitions. If the next song is not ready, playback continues normally.</Text></View>
+      <Text style={styles.caption}>Related music continues when the queue ends. Repeat takes priority.</Text>
+      {playback.radioError && <><Text accessibilityRole="alert" style={styles.error}>{playback.radioError}</Text><Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.retryRadio()} style={styles.radioButton}><Text style={styles.active}>Retry radio</Text></Pressable></>}
+    </View>}
   </Animated.ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  radioBox: { marginTop: 20, padding: 14, borderRadius: 16, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border },
-  radioButton: { minHeight: 44, paddingHorizontal: 10, justifyContent: "center" },
+  radioBox: { marginTop: 20, padding: 14, borderRadius: 10, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent" },
+  radioButton: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, margin: 3, minHeight: 44, paddingHorizontal: 10, justifyContent: "center" },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { flexGrow: 1, width: "100%", maxWidth: 500, alignSelf: "center", paddingHorizontal: 20 },
   backdrop: { position: "absolute", top: 0, left: 0, right: 0, height: 600 },
@@ -133,19 +133,19 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   copy: { flex: 1 }, title: { color: "#FFF", fontSize: 24, lineHeight: 30, fontWeight: "800" },
   subtitle: { color: colors.textSecondary, fontSize: 15, marginTop: 5 },
-  seekArea: { height: 44, justifyContent: "center", marginTop: 12 },
-  rail: { height: 4, backgroundColor: "rgba(255,255,255,0.22)", borderRadius: 4, overflow: "hidden" },
-  fill: { height: 4, backgroundColor: colors.primaryOrange, borderRadius: 4 },
+  seekArea: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, paddingHorizontal: 10, height: 44, justifyContent: "center", marginTop: 12 },
+  rail: { height: 4, backgroundColor: "rgba(255,255,255,0.22)", borderRadius: 10, overflow: "hidden" },
+  fill: { height: 4, backgroundColor: colors.primaryOrange, borderRadius: 10 },
   times: { flexDirection: "row", justifyContent: "space-between" },
   time: { color: colors.textSecondary, fontSize: 11, fontVariant: ["tabular-nums"] },
   controls: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 18 },
-  control: { minWidth: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  control: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, minWidth: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
   icon: { fontSize: 24, color: "#FFF", fontWeight: "800" },
   mode: { fontSize: 27, color: colors.textSecondary }, caption: { fontSize: 9, color: colors.textSecondary },
   active: { color: colors.primaryOrange }, disabled: { opacity: 0.3 },
-  play: { width: 70, height: 70, borderRadius: 35, backgroundColor: "#FFF", alignItems: "center", justifyContent: "center" },
-  playIcon: { fontSize: 30, color: "#0B0B0D", fontWeight: "900" },
+  play: { width: 70, height: 70, borderRadius: 35, backgroundColor: colors.primaryOrange, alignItems: "center", justifyContent: "center" },
+  playIcon: { fontSize: 30, color: "#312E81", fontWeight: "900" },
   hint: { color: colors.textSecondary, textAlign: "center", fontSize: 12, marginTop: 24, paddingVertical: 12 },
   error: { color: colors.error, fontSize: 12, marginTop: 8 },
-  errorBox: { paddingVertical: 8 },
+  errorBox: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
 });

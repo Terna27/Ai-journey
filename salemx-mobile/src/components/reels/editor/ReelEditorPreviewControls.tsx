@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
   artwork: {
     width: 38,
     height: 38,
-    borderRadius: 7,
+    borderRadius: 10,
     backgroundColor: "#242428",
   },
 
@@ -114,12 +114,12 @@ const styles = StyleSheet.create({
     minWidth: 74,
     height: 30,
     paddingHorizontal: 10,
-    borderRadius: 15,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(255,130,60,0.14)",
-    borderWidth: 1,
-    borderColor: colors.primaryOrange,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   buttonDisabled: {

@@ -1,0 +1,237 @@
+import { useState } from "react";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+
+import { APIError } from "../../api/errors";
+import {
+  getGoogleIDToken,
+  getGoogleSignInErrorMessage,
+  isGoogleSignInCancelled,
+} from "../../auth/googleSignIn";
+import { useAuth } from "../../context/AuthContext";
+import { colors, radius, spacing } from "../../theme";
+import type { AuthStackParamList } from "../../navigation/types";
+
+type Props = NativeStackScreenProps<AuthStackParamList, "SignUpMethod">;
+
+export function SignUpMethodScreen({ navigation }: Props) {
+  const { signInWithGoogle } = useAuth();
+
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const [error, setError] = useState("");
+
+  async function handleGoogle() {
+    if (googleLoading) {
+      return;
+    }
+
+    setGoogleLoading(true);
+    setError("");
+
+    try {
+      const idToken = await getGoogleIDToken({ promptAccountSelection: true });
+
+      await signInWithGoogle(idToken, true);
+    } catch (caught) {
+      if (isGoogleSignInCancelled(caught)) {
+        return;
+      }
+
+      setError(getGoogleSignInErrorMessage(caught));
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
+
+  return (
+    <View style={styles.screen}>
+      <View style={styles.content}>
+        <Text style={styles.eyebrow}>SALEM-X</Text>
+
+        <Text style={styles.title}>Sign up with</Text>
+
+        <Text style={styles.subtitle}>Create your Salem-X account.</Text>
+
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Sign up with Google"
+          disabled={googleLoading}
+          onPress={() => {
+            void handleGoogle();
+          }}
+          style={({ pressed }) => [
+            styles.googleButton,
+            pressed && !googleLoading && styles.pressed,
+            googleLoading && styles.disabled,
+          ]}
+        >
+          {googleLoading ? (
+            <ActivityIndicator color={colors.textPrimary} />
+          ) : (
+            <>
+              <View style={styles.googleMark}>
+                <Text style={styles.googleMarkText}>G</Text>
+              </View>
+
+              <Text style={styles.googleText}>Sign up with Google</Text>
+            </>
+          )}
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Continue with email"
+          onPress={() => {
+            navigation.navigate("Register");
+          }}
+          style={({ pressed }) => [
+            styles.emailButton,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.emailText}>Continue with email</Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            navigation.replace("LoginMethod");
+          }}
+          style={styles.switchButton}
+        >
+          <Text style={styles.switchText}>
+            Already have an account?{" "}
+            <Text style={styles.switchAccent}>Log in</Text>
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+    paddingHorizontal: spacing.xl,
+  },
+
+  content: {
+    flex: 1,
+    justifyContent: "center",
+  },
+
+  eyebrow: {
+    color: colors.primaryOrange,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 1.6,
+    textAlign: "center",
+  },
+
+  title: {
+    marginTop: spacing.md,
+    color: colors.textPrimary,
+    fontSize: 26,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+
+  subtitle: {
+    marginTop: spacing.sm,
+    marginBottom: spacing.xxl,
+    color: colors.textSecondary,
+    fontSize: 13,
+    textAlign: "center",
+  },
+
+  error: {
+    marginBottom: spacing.md,
+    color: "#FF8A80",
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: "center",
+  },
+
+  googleButton: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+
+  googleMark: {
+    width: 25,
+    height: 25,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 13,
+    backgroundColor: "#FFFFFF",
+  },
+
+  googleMarkText: {
+    color: "#111111",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+
+  googleText: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+
+  emailButton: {
+    minHeight: 52,
+    marginTop: spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.md,
+    backgroundColor: colors.primaryOrange,
+  },
+
+  emailText: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "900",
+  },
+
+  switchButton: {
+    minHeight: 46,
+    marginTop: spacing.lg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  switchText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+  },
+
+  switchAccent: {
+    color: colors.primaryOrange,
+    fontWeight: "900",
+  },
+
+  disabled: {
+    opacity: 0.6,
+  },
+
+  pressed: {
+    opacity: 0.72,
+  },
+});

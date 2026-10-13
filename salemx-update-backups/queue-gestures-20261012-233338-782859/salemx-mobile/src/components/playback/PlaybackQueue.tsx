@@ -1,0 +1,18 @@
+import {useState} from 'react';
+import {Modal,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {Ionicons} from '@expo/vector-icons';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {usePlayback} from '../../context/PlaybackContext';
+import {Artwork} from '../music/Artwork';
+import {colors} from '../../theme';
+export function PlaybackQueue(){
+ const [open,setOpen]=useState(false);const playback=usePlayback();const insets=useSafeAreaInsets();
+ if(playback.partyMode)return null;
+ return <><Pressable accessibilityRole="button" accessibilityLabel="Open playback queue" style={styles.button} onPress={()=>setOpen(true)}><Text style={styles.accent}>Queue · {playback.upcomingQueue.length} upcoming</Text></Pressable>
+ <Modal visible={open} animationType="slide" onRequestClose={()=>setOpen(false)}><View style={[styles.screen,{paddingTop:insets.top+16,paddingBottom:insets.bottom+16}]}><View style={styles.heading}><Text style={styles.title}>Your queue</Text><Pressable accessibilityRole="button" accessibilityLabel="Close queue" style={styles.button} onPress={()=>setOpen(false)}><Ionicons name="close" size={24} color={colors.textPrimary}/></Pressable></View>
+ <Text style={styles.copy}>Now playing</Text><Text style={styles.accent}>{playback.currentTrack?.song_title}</Text><Text style={styles.copy}>{playback.currentTrack?.artist_name}</Text>
+ <Text style={styles.copy}>Up next · Use the arrows to reorder songs. Editing uses this order and turns shuffle off.</Text>
+ <ScrollView>{playback.upcomingQueue.length===0?<Text style={styles.copy}>No upcoming songs. Add songs from their ••• menu.</Text>:playback.upcomingQueue.map(({track,index},position)=><View key={`${index}:${track.id}`} style={styles.row}><Artwork uri={track.image_url} label={`${track.song_title} artwork`} size={44} radiusValue={10}/><Pressable accessibilityRole="button" accessibilityLabel={`Play ${track.song_title} now`} style={styles.song} onPress={()=>playback.playQueuedTrack(index)}><Text numberOfLines={1} style={styles.accent}>{track.song_title}</Text><Text numberOfLines={1} style={styles.copy}>{track.artist_name}</Text></Pressable><View style={styles.actions}>{(['up','down','remove'] as const).map(action=><Pressable key={action} accessibilityRole="button" accessibilityLabel={`${action==='remove'?'Remove':`Move ${action}`} ${track.song_title}`} disabled={action==='up'?position===0:action==='down'?position===playback.upcomingQueue.length-1:false} style={[styles.icon,(action==='up'&&position===0||action==='down'&&position===playback.upcomingQueue.length-1)&&{opacity:0.3}]} onPress={()=>action==='remove'?playback.removeQueuedTrack(index):playback.moveQueuedTrack(index,action==='up'?-1:1)}><Ionicons name={action==='up'?'arrow-up':action==='down'?'arrow-down':'close'} size={20} color={colors.textPrimary}/></Pressable>)}</View></View>)}</ScrollView>
+ </View></Modal></>;
+}
+const styles=StyleSheet.create({screen:{flex:1,backgroundColor:colors.background,paddingHorizontal:16,gap:12},heading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},title:{color:colors.textPrimary,fontSize:24,fontWeight:'800'},copy:{color:colors.textSecondary,fontSize:12},accent:{color:colors.primaryOrange,fontWeight:'700'},button:{minHeight:44,padding:12,backgroundColor:colors.surfaceElevated,borderRadius:10,justifyContent:'center',marginTop:12},row:{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:colors.nightshade,borderRadius:10,padding:10,marginBottom:10},song:{flex:1,minHeight:44,justifyContent:'center'},actions:{flexDirection:'row'},icon:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'}});

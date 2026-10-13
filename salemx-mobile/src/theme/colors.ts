@@ -1,20 +1,21 @@
 export const colors = {
-  primaryOrange: "#FF5E3A",
+  primaryOrange: "#818CF8",
   primaryRed: "#D62828",
-  ember: "#E85D04",
-  amber: "#F48C06",
+  ember: "#818CF8",
+  amber: "#818CF8",
 
-  background: "#0B0B0D",
-  surface: "#141316",
-  surfaceSoft: "#1A191D",
-  surfaceElevated: "#211F24",
+  background: "#171412",
+  nightshade: "#211A2E",
+  surface: "#211D1A",
+  surfaceSoft: "#292420",
+  surfaceElevated: "#322B26",
 
   textPrimary: "#FFFFFF",
   textSecondary: "rgba(255,255,255,0.65)",
   textMuted: "rgba(255,255,255,0.40)",
 
-  border: "rgba(255,255,255,0.08)",
-  borderStrong: "rgba(255,255,255,0.14)",
+  border: "transparent",
+  borderStrong: "transparent",
 
   success: "#32D583",
   error: "#F04438",

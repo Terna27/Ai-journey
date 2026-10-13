@@ -431,7 +431,7 @@ const styles = StyleSheet.create({
   playCircle: {
     width: 58,
     height: 58,
-    borderRadius: 29,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.52)",
@@ -488,18 +488,18 @@ const styles = StyleSheet.create({
   avatar: {
     width: 34,
     height: 34,
-    borderRadius: 17,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.55)",
+    borderRadius: 10,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   avatarFallback: {
     width: 34,
     height: 34,
-    borderRadius: 17,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#FF5E3A",
+    backgroundColor: "#818CF8",
   },
 
   avatarFallbackText: {
@@ -527,13 +527,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: "#FF5E3A",
+    borderRadius: 10,
+    backgroundColor: "#818CF8",
   },
 
   followingButton: {
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.70)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     backgroundColor: "rgba(0,0,0,0.32)",
   },
 
@@ -570,7 +570,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    borderRadius: 15,
+    borderRadius: 10,
     backgroundColor: "rgba(0,0,0,0.46)",
   },
 

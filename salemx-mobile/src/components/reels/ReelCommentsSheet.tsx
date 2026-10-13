@@ -1072,7 +1072,7 @@ export function ReelCommentsSheet({
 
           {loading ? (
             <View style={styles.state}>
-              <ActivityIndicator size="small" color="#FF5E3A" />
+              <ActivityIndicator size="small" color="#818CF8" />
             </View>
           ) : (
             <FlatList
@@ -1217,7 +1217,7 @@ export function ReelCommentsSheet({
 
             {reactorListLoading ? (
               <View style={styles.reactorState}>
-                <ActivityIndicator size="small" color="#FF5E3A" />
+                <ActivityIndicator size="small" color="#818CF8" />
               </View>
             ) : reactorListError ? (
               <View style={styles.reactorState}>
@@ -1300,14 +1300,14 @@ const styles = StyleSheet.create({
 
   sheet: {
     height: COMMENT_SHEET_HEIGHT,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    backgroundColor: "#111114",
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    backgroundColor: "#312E81",
     overflow: "hidden",
   },
 
   dragHeader: {
-    backgroundColor: "#111114",
+    backgroundColor: "#312E81",
   },
 
   handle: {
@@ -1316,7 +1316,7 @@ const styles = StyleSheet.create({
     height: 4,
     marginTop: 8,
     marginBottom: 3,
-    borderRadius: 3,
+    borderRadius: 10,
     backgroundColor: "rgba(255,255,255,0.25)",
   },
 
@@ -1326,8 +1326,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255,255,255,0.10)",
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
   },
 
   title: {
@@ -1341,7 +1341,7 @@ const styles = StyleSheet.create({
     height: 34,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 17,
+    borderRadius: 10,
   },
 
   closeText: {
@@ -1375,7 +1375,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 32,
     height: 32,
-    borderRadius: 16,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#29292E",
@@ -1384,14 +1384,14 @@ const styles = StyleSheet.create({
   avatarImage: {
     width: 32,
     height: 32,
-    borderRadius: 16,
+    borderRadius: 10,
     backgroundColor: "#29292E",
   },
 
   replyAvatar: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: 10,
   },
 
   avatarText: {
@@ -1490,7 +1490,7 @@ const styles = StyleSheet.create({
     position: "relative",
     height: 33,
     overflow: "hidden",
-    borderRadius: 17,
+    borderRadius: 10,
     backgroundColor: "rgba(28,28,32,0.96)",
   },
 
@@ -1519,15 +1519,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-    backgroundColor: "#1C1C20",
+    borderRadius: 10,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+    backgroundColor: "#312E81",
   },
 
   reactionButtonSelected: {
-    borderColor: "rgba(255,94,58,0.60)",
-    backgroundColor: "rgba(255,94,58,0.14)",
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+    backgroundColor: "rgba(129,140,248,0.14)",
   },
 
   reactionEmoji: {
@@ -1560,15 +1560,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
-    borderRadius: 12,
+    borderRadius: 10,
     backgroundColor: "rgba(255,255,255,0.055)",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,255,255,0.09)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   reactionSummaryItemSelected: {
-    backgroundColor: "rgba(255,94,58,0.12)",
-    borderColor: "rgba(255,94,58,0.42)",
+    backgroundColor: "rgba(129,140,248,0.12)",
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   reactionSummaryEmoji: {
@@ -1600,9 +1600,9 @@ const styles = StyleSheet.create({
     maxHeight: "58%",
     minHeight: 220,
     paddingBottom: Platform.OS === "ios" ? 24 : 14,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    backgroundColor: "#18181C",
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    backgroundColor: "#312E81",
   },
 
   reactorHandle: {
@@ -1611,7 +1611,7 @@ const styles = StyleSheet.create({
     height: 4,
     marginTop: 8,
     marginBottom: 8,
-    borderRadius: 2,
+    borderRadius: 10,
     backgroundColor: "rgba(255,255,255,0.18)",
   },
 
@@ -1681,17 +1681,17 @@ const styles = StyleSheet.create({
   reactorAvatarImage: {
     width: 36,
     height: 36,
-    borderRadius: 18,
-    backgroundColor: "#28282E",
+    borderRadius: 10,
+    backgroundColor: "#312E81",
   },
 
   reactorAvatar: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#28282E",
+    backgroundColor: "#312E81",
   },
 
   reactorAvatarText: {
@@ -1721,8 +1721,8 @@ const styles = StyleSheet.create({
     marginTop: 5,
     marginLeft: 4,
     paddingLeft: 10,
-    borderLeftWidth: 1,
-    borderLeftColor: "rgba(255,255,255,0.09)",
+    borderLeftWidth: 0,
+    borderLeftColor: "#E6BE55",
   },
 
   state: {
@@ -1757,9 +1757,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(255,255,255,0.08)",
-    backgroundColor: "#18181C",
+    borderTopWidth: 0,
+    borderTopColor: "#E6BE55",
+    backgroundColor: "#312E81",
   },
 
   composerModeText: {
@@ -1788,9 +1788,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(255,255,255,0.10)",
-    backgroundColor: "#111114",
+    borderTopWidth: 0,
+    borderTopColor: "#E6BE55",
+    backgroundColor: "#312E81",
   },
 
   input: {
@@ -1799,7 +1799,7 @@ const styles = StyleSheet.create({
     maxHeight: 88,
     paddingHorizontal: 13,
     paddingVertical: 9,
-    borderRadius: 19,
+    borderRadius: 10,
     color: "#FFFFFF",
     fontSize: 12,
     backgroundColor: "#202024",
@@ -1811,8 +1811,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 19,
-    backgroundColor: "#FF5E3A",
+    borderRadius: 10,
+    backgroundColor: "#818CF8",
   },
 
   postButtonDisabled: {

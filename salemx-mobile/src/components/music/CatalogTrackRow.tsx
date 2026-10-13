@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { usePlayback } from "../../context/PlaybackContext";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { MusicTrack } from "../../types/music";
 import { colors, radius, spacing } from "../../theme";
@@ -19,6 +20,13 @@ export function CatalogTrackRow({
   onPress,
   onMorePress,
 }: Props) {
+  const playback = usePlayback();
+  const showQueueOptions = () => Alert.alert(track.song_title, 'Queue options', [
+    {text: 'Play next', onPress: () => playback.enqueueTrack(track, true)},
+    {text: 'Add to queue', onPress: () => playback.enqueueTrack(track)},
+    {text: 'Cancel', style: 'cancel'},
+  ]);
+  const moreAction = onMorePress ?? (!playback.partyMode && track.audio_url?.trim() ? showQueueOptions : undefined);
   const trackNumber = track.track_number ?? index;
 
   return (
@@ -69,12 +77,12 @@ export function CatalogTrackRow({
         </View>
       </Pressable>
 
-      {onMorePress ? (
+      {moreAction ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`More options for ${track.song_title}`}
           hitSlop={8}
-          onPress={onMorePress}
+          onPress={moreAction}
           style={({ pressed }) => [
             styles.moreButton,
             pressed && styles.pressed,
@@ -92,8 +100,8 @@ const styles = StyleSheet.create({
     minHeight: 68,
     flexDirection: "row",
     alignItems: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
   },
 
   trackNumber: {

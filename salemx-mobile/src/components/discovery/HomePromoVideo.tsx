@@ -172,8 +172,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
     marginBottom: spacing.xl,
     borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.06)",
+    borderWidth: 0,
+    borderColor: "transparent",
     backgroundColor: colors.surface,
 
     shadowColor: "#000000",
@@ -246,8 +246,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: radius.pill,
     backgroundColor: "rgba(0,0,0,0.72)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
+    borderWidth: 0,
+    borderColor: "transparent",
   },
 
   audioIcon: {

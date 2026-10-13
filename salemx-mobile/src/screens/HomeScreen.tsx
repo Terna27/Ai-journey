@@ -391,10 +391,10 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
   return (
     <Screen>
-      <View {...homeSwipeResponder.panHandlers} style={styles.homeSwipeSurface}>
+      <View {...homeSwipeResponder.panHandlers} style={[styles.homeSwipeSurface, { paddingTop: 10 }]}>
         <View style={styles.topBar}>
           <View style={styles.topBarSide}>
-            <PlatformBrand />
+            <PlatformBrand showName={false} />
           </View>
 
           <View style={styles.homeTabs}>
@@ -485,6 +485,13 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
         )}
 
         <HomeCollectionCards
+          onPlaylists={() => {
+            if (authStatus !== "authenticated") {
+              navigation.navigate("LoginGate", { message: "Sign in to see your playlists." });
+              return;
+            }
+            navigation.navigate("Playlists");
+          }}
           onOpen={(collection) =>
             navigation.navigate("HomeCollection", { collection })
           }
@@ -724,8 +731,8 @@ const styles = StyleSheet.create({
     bottom: 2,
     width: 18,
     height: 2,
-    borderRadius: 1,
-    backgroundColor: "#FF5E3A",
+    borderRadius: 10,
+    backgroundColor: "#818CF8",
   },
 
   homeTabPressed: {
@@ -744,8 +751,8 @@ const styles = StyleSheet.create({
     height: 40,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceSoft,
   },
@@ -767,8 +774,8 @@ const styles = StyleSheet.create({
     minHeight: 270,
     justifyContent: "flex-end",
     padding: spacing.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.xl,
     backgroundColor: colors.surface,
   },
@@ -823,8 +830,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceSoft,
   },

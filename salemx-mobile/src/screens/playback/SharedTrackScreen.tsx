@@ -63,6 +63,6 @@ export function SharedTrackScreen({ route, navigation }: NativeStackScreenProps<
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', gap: 18, padding: 24 },
   brand: { color: colors.primaryOrange, fontSize: 12, fontWeight: '800', letterSpacing: 2 }, title: { color: colors.textPrimary, fontSize: 24, fontWeight: '800', textAlign: 'center' },
-  notice: { color: colors.textSecondary, fontSize: 15, textAlign: 'center', lineHeight: 22 }, button: { minHeight: 48, paddingHorizontal: 24, justifyContent: 'center', borderRadius: 24, backgroundColor: colors.primaryOrange },
+  notice: { color: colors.textSecondary, fontSize: 15, textAlign: 'center', lineHeight: 22 }, button: { minHeight: 48, paddingHorizontal: 24, justifyContent: 'center', borderRadius: 10, backgroundColor: colors.primaryOrange },
   buttonText: { color: colors.background, fontWeight: '900' }, retry: { minHeight: 44, justifyContent: 'center' }, link: { color: colors.primaryOrange, fontWeight: '800' },
 });

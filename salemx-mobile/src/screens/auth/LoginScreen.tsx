@@ -258,8 +258,8 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 54,
     paddingHorizontal: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     color: colors.textPrimary,
@@ -270,8 +270,8 @@ const styles = StyleSheet.create({
     minHeight: 54,
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
@@ -300,8 +300,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.md,
     backgroundColor: "rgba(240,68,56,0.10)",
-    borderWidth: 1,
-    borderColor: "rgba(240,68,56,0.25)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   errorText: {

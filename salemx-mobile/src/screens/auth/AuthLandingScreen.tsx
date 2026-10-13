@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
   },
 
   videoFallback: {
-    backgroundColor: "#101114",
+    backgroundColor: "#312E81",
   },
 
   scrim: {
@@ -169,8 +169,8 @@ const styles = StyleSheet.create({
     height: 58,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.pill,
     backgroundColor: "rgba(0,0,0,0.30)",
   },
@@ -222,8 +222,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.28)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.md,
     backgroundColor: "rgba(0,0,0,0.28)",
   },

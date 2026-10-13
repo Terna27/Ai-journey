@@ -602,7 +602,7 @@ export function MyReelsScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#0B0B0D",
+    backgroundColor: "#312E81",
   },
 
   header: {
@@ -611,14 +611,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255,255,255,0.10)",
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
   },
 
   headerButton: {
     width: 38,
     height: 38,
-    borderRadius: 19,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -657,7 +657,7 @@ const styles = StyleSheet.create({
   gridItem: {
     position: "relative",
     overflow: "hidden",
-    borderRadius: 3,
+    borderRadius: 10,
     backgroundColor: "#1D1D20",
   },
 
@@ -686,7 +686,7 @@ const styles = StyleSheet.create({
     height: 28,
     marginTop: -14,
     marginLeft: -14,
-    borderRadius: 14,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.48)",
@@ -710,7 +710,7 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
     paddingHorizontal: 6,
     paddingVertical: 3,
-    borderRadius: 8,
+    borderRadius: 10,
     backgroundColor: "rgba(255,174,66,0.85)",
   },
 
@@ -773,7 +773,7 @@ const styles = StyleSheet.create({
   playerPlayCircle: {
     width: 58,
     height: 58,
-    borderRadius: 29,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.58)",
@@ -809,7 +809,7 @@ const styles = StyleSheet.create({
     right: 16,
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.50)",
@@ -846,7 +846,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 15,
+    borderRadius: 10,
     backgroundColor: "rgba(0,0,0,0.45)",
   },
 
@@ -898,12 +898,12 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingHorizontal: 16,
     paddingVertical: 9,
-    borderRadius: 18,
+    borderRadius: 10,
     backgroundColor: colors.primaryOrange,
   },
 
   retryText: {
-    color: "#0B0B0D",
+    color: "#312E81",
     fontSize: 10,
     fontWeight: "900",
   },
@@ -920,12 +920,12 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: 10,
     backgroundColor: colors.primaryOrange,
   },
 
   createButtonText: {
-    color: "#0B0B0D",
+    color: "#312E81",
     fontSize: 10,
     fontWeight: "900",
   },

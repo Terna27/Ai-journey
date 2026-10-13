@@ -8,10 +8,10 @@ type GenrePalette = {
 
 const fallbackPalettes: readonly GenrePalette[] = [
   {
-    start: "#5B21B6",
-    end: "#312E81",
-    accent: "#C4B5FD",
-    badge: "#7C3AED",
+    start: "#818CF8",
+    end: "#4338CA",
+    accent: "#818CF8",
+    badge: "#818CF8",
     icon: "♫",
   },
   {
@@ -39,22 +39,22 @@ const fallbackPalettes: readonly GenrePalette[] = [
 
 const genrePalettes: Record<string, GenrePalette> = {
   afrobeats: {
-    start: "#E85D04",
+    start: "#818CF8",
     end: "#9D0208",
-    accent: "#FFD166",
-    badge: "#FF9F1C",
+    accent: "#818CF8",
+    badge: "#818CF8",
     icon: "✦",
   },
   amapiano: {
-    start: "#6D28D9",
-    end: "#312E81",
-    accent: "#C4B5FD",
-    badge: "#8B5CF6",
+    start: "#818CF8",
+    end: "#4338CA",
+    accent: "#818CF8",
+    badge: "#818CF8",
     icon: "♬",
   },
   blues: {
-    start: "#1D4ED8",
-    end: "#172554",
+    start: "#818CF8",
+    end: "#312E81",
     accent: "#93C5FD",
     badge: "#2563EB",
     icon: "♪",
@@ -109,17 +109,17 @@ const genrePalettes: Record<string, GenrePalette> = {
     icon: "☀",
   },
   "hip hop": {
-    start: "#7E22CE",
-    end: "#3B0764",
-    accent: "#E879F9",
-    badge: "#A855F7",
+    start: "#818CF8",
+    end: "#4338CA",
+    accent: "#818CF8",
+    badge: "#818CF8",
     icon: "▰",
   },
   jazz: {
-    start: "#4338CA",
-    end: "#1E1B4B",
-    accent: "#A5B4FC",
-    badge: "#4F46E5",
+    start: "#818CF8",
+    end: "#312E81",
+    accent: "#818CF8",
+    badge: "#818CF8",
     icon: "♩",
   },
   pop: {
@@ -173,10 +173,10 @@ export function getGenrePalette(name: string): GenrePalette {
 
   if (normalized.includes("r&b") || normalized.includes("rnb")) {
     return {
-      start: "#9333EA",
-      end: "#581C87",
-      accent: "#D8B4FE",
-      badge: "#A855F7",
+      start: "#818CF8",
+      end: "#818CF8",
+      accent: "#818CF8",
+      badge: "#818CF8",
       icon: "♥",
     };
   }

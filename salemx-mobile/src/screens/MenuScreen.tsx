@@ -183,8 +183,8 @@ const styles = StyleSheet.create({
     maxWidth: 380,
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.background,
-    borderLeftWidth: 1,
-    borderLeftColor: colors.border,
+    borderLeftWidth: 0,
+    borderLeftColor: "#E6BE55",
     elevation: 20,
   },
   headingRow: {
@@ -227,8 +227,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingHorizontal: spacing.sm,
     paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
@@ -238,7 +238,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.md,
-    backgroundColor: "rgba(255,94,58,0.10)",
+    backgroundColor: "rgba(129,140,248,0.10)",
   },
   icon: { color: colors.primaryOrange, fontSize: 18, fontWeight: "900" },
   copy: { flex: 1 },
@@ -252,8 +252,8 @@ const styles = StyleSheet.create({
   logoutSection: {
     marginTop: spacing.lg,
     paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopWidth: 0,
+    borderTopColor: "#E6BE55",
   },
 
   logoutButton: {

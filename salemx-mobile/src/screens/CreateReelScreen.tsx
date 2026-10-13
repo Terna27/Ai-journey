@@ -486,7 +486,7 @@ export function CreateReelScreen() {
           ]}
         >
           {uploading ? (
-            <ActivityIndicator size="small" color="#0B0B0D" />
+            <ActivityIndicator size="small" color="#312E81" />
           ) : (
             <Text style={styles.postButtonText}>Post Reel</Text>
           )}
@@ -512,8 +512,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255,255,255,0.10)",
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
   },
 
   headerSide: {
@@ -571,10 +571,10 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderRadius: 10,
     backgroundColor: "#171719",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     color: "#FFFFFF",
     fontSize: 13,
     textAlignVertical: "top",
@@ -650,14 +650,14 @@ const styles = StyleSheet.create({
     right: 6,
     width: 22,
     height: 22,
-    borderRadius: 11,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.primaryOrange,
   },
 
   selectedBadgeText: {
-    color: "#0B0B0D",
+    color: "#312E81",
     fontSize: 12,
     fontWeight: "900",
   },
@@ -665,10 +665,10 @@ const styles = StyleSheet.create({
   editor: {
     marginTop: 16,
     padding: 12,
-    borderRadius: 14,
+    borderRadius: 10,
     backgroundColor: "#141416",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.09)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   visibilityRow: {
@@ -684,12 +684,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#171719",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   visibilityButtonSelected: {
-    borderColor: colors.primaryOrange,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     backgroundColor: "rgba(255,130,60,0.10)",
   },
 
@@ -726,7 +726,7 @@ const styles = StyleSheet.create({
   postButton: {
     height: 46,
     marginTop: 18,
-    borderRadius: 23,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.primaryOrange,
@@ -737,7 +737,7 @@ const styles = StyleSheet.create({
   },
 
   postButtonText: {
-    color: "#0B0B0D",
+    color: "#312E81",
     fontSize: 12,
     fontWeight: "900",
   },

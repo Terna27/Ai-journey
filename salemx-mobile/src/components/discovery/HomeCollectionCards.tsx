@@ -11,13 +11,15 @@ export type HomeCollection = keyof typeof homeCollections;
 type Props = {
   onOpen: (collection: HomeCollection) => void;
   onLikedSongs: () => void;
+  onPlaylists: () => void;
 };
 
-export function HomeCollectionCards({ onOpen, onLikedSongs }: Props) {
+export function HomeCollectionCards({ onOpen, onLikedSongs, onPlaylists }: Props) {
   const cards = [
     ...Object.entries(homeCollections).map(([key, value]) => ({
       ...value, key, onPress: () => onOpen(key as HomeCollection),
     })),
+    { key: "playlists", title: "My Playlists", subtitle: "Create and enjoy your collections", symbol: "≡♫", color: "#312E81", onPress: onPlaylists },
     { key: "liked", title: "Liked songs", subtitle: "Your personal favorites", symbol: "♥", color: "#713443", onPress: onLikedSongs },
   ];
 

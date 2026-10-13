@@ -1,0 +1,755 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import * as ImagePicker from "expo-image-picker";
+
+import { APIError } from "../api/errors";
+import { getMusic } from "../api/music";
+import { createReelUpload } from "../api/reelUpload";
+
+import { ReelAudioMixer } from "../components/reels/editor/ReelAudioMixer";
+import { ReelEditorPreviewControls } from "../components/reels/editor/ReelEditorPreviewControls";
+import { ReelMusicTimeline } from "../components/reels/editor/ReelMusicTimeline";
+import { ReelVideoPreview } from "../components/reels/editor/ReelVideoPreview";
+
+import { useAuth } from "../context/AuthContext";
+import { useReelAudioPreview } from "../hooks/useReelAudioPreview";
+import { useReelEditor } from "../hooks/useReelEditor";
+
+import type { RootStackParamList } from "../navigation/types";
+import { colors } from "../theme";
+import type { MusicTrack } from "../types/music";
+import type { ReelVisibility } from "../types/reel";
+
+function errorMessage(error: unknown) {
+  if (error instanceof APIError) {
+    return error.message;
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "Could not upload your Reel.";
+}
+
+export function CreateReelScreen() {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+
+  const { status, artist } = useAuth();
+
+  const [video, setVideo] = useState<ImagePicker.ImagePickerAsset | null>(null);
+
+  const [caption, setCaption] = useState("");
+
+  const [visibility, setVisibility] = useState<ReelVisibility>("PUBLIC");
+
+  const [tracks, setTracks] = useState<MusicTrack[]>([]);
+
+  const [selectedTrackID, setSelectedTrackID] = useState<number | null>(null);
+
+  const [musicLoading, setMusicLoading] = useState(true);
+
+  const [uploading, setUploading] = useState(false);
+
+  const [error, setError] = useState("");
+
+  const [musicLoadError, setMusicLoadError] = useState("");
+
+  const [videoRestartToken, setVideoRestartToken] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadMusic = async () => {
+      setMusicLoading(true);
+      setMusicLoadError("");
+
+      try {
+        const result = await getMusic({
+          limit: 50,
+        });
+
+        if (active) {
+          setTracks(result);
+        }
+      } catch {
+        if (active) {
+          setMusicLoadError("Music could not be loaded.");
+        }
+      } finally {
+        if (active) {
+          setMusicLoading(false);
+        }
+      }
+    };
+
+    void loadMusic();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const selectedTrack = useMemo(
+    () => tracks.find((track) => track.id === selectedTrackID) ?? null,
+    [selectedTrackID, tracks],
+  );
+
+  const videoDurationMS = useMemo(
+    () => Math.max(0, Math.round(video?.duration ?? 0)),
+    [video],
+  );
+
+  /*
+   * One dedicated editor player:
+   * - loads the selected Salem-X song,
+   * - discovers its real duration,
+   * - previews the selected range,
+   * - never creates ordinary listening-history sessions.
+   */
+  const [editorMusicVolume, setEditorMusicVolume] = useState(1);
+
+  const audioPreview = useReelAudioPreview({
+    track: selectedTrack,
+    musicVolume: editorMusicVolume,
+    onPreviewStart: () => {
+      setVideoRestartToken((value) => value + 1);
+    },
+  });
+
+  const editor = useReelEditor({
+    selectedTrackID,
+    videoDurationMS,
+    musicDurationMS: audioPreview.durationMS,
+  });
+
+  useEffect(() => {
+    setEditorMusicVolume(editor.musicVolume);
+  }, [editor.musicVolume]);
+
+  const chooseVideo = async () => {
+    setError("");
+
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!permission.granted) {
+      setError("Photo and video library access is required to create a Reel.");
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["videos"],
+      allowsEditing: false,
+      quality: 1,
+    });
+
+    if (result.canceled) {
+      return;
+    }
+
+    const asset = result.assets[0];
+
+    if (!asset) {
+      return;
+    }
+
+    audioPreview.stop();
+    setVideo(asset);
+  };
+
+  const selectTrack = (track: MusicTrack) => {
+    audioPreview.stop();
+
+    setSelectedTrackID(track.id === selectedTrackID ? null : track.id);
+  };
+
+  const removeMusic = () => {
+    audioPreview.stop();
+
+    setSelectedTrackID(null);
+    editor.resetMusic();
+  };
+
+  const previewEdit = async () => {
+    await audioPreview.preview(editor.musicStartMS, editor.musicEndMS);
+  };
+
+  const submit = async () => {
+    if (status !== "authenticated") {
+      navigation.navigate("LoginGate", {
+        message: "Sign in to create a Reel.",
+      });
+      return;
+    }
+
+    if (!video) {
+      setError("Choose a video before posting.");
+      return;
+    }
+
+    if (videoDurationMS <= 0) {
+      setError(
+        "Could not determine this video's duration. Choose the video again.",
+      );
+      return;
+    }
+
+    if (caption.trim().length > 2200) {
+      setError("Caption must not exceed 2200 characters.");
+      return;
+    }
+
+    if (selectedTrackID != null && editor.musicEndMS <= editor.musicStartMS) {
+      setError("Wait for the selected song to finish loading before posting.");
+      return;
+    }
+
+    setUploading(true);
+    setError("");
+
+    audioPreview.stop();
+
+    try {
+      await createReelUpload({
+        video: {
+          uri: video.uri,
+          name: video.fileName ?? `salemx-reel-${Date.now()}.mp4`,
+          type: video.mimeType ?? "video/mp4",
+        },
+
+        caption,
+        musicID: selectedTrackID,
+        durationMS: videoDurationMS,
+
+        musicStartMS: selectedTrackID != null ? editor.musicStartMS : null,
+
+        musicEndMS: selectedTrackID != null ? editor.musicEndMS : null,
+
+        musicVolume: editor.musicVolume,
+
+        originalAudioVolume: editor.originalAudioVolume,
+
+        originalAudioMuted: editor.originalAudioMuted,
+
+        visibility,
+      });
+
+      navigation.replace("MyReels");
+    } catch (uploadError) {
+      setError(errorMessage(uploadError));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const musicError = musicLoadError || audioPreview.error;
+
+  return (
+    <View style={styles.screen}>
+      <View style={styles.header}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={uploading}
+          onPress={() => navigation.goBack()}
+          style={styles.headerSide}
+        >
+          <Text style={styles.cancel}>Cancel</Text>
+        </Pressable>
+
+        <Text style={styles.headerTitle}>Create Reel</Text>
+
+        <View style={styles.headerSide} />
+      </View>
+
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
+        <ReelVideoPreview
+          video={video}
+          originalAudioVolume={editor.originalAudioVolume}
+          originalAudioMuted={editor.originalAudioMuted}
+          restartToken={videoRestartToken}
+          musicPreviewing={audioPreview.previewing}
+          musicCurrentMS={audioPreview.currentMS}
+          musicStartMS={editor.musicStartMS}
+          musicEndMS={editor.musicEndMS}
+          musicTitle={selectedTrack?.song_title}
+          musicArtist={selectedTrack?.artist_name}
+          onChooseVideo={() => void chooseVideo()}
+        />
+
+        <View style={styles.section}>
+          <Text style={styles.label}>Caption</Text>
+
+          <TextInput
+            multiline
+            maxLength={2200}
+            value={caption}
+            onChangeText={setCaption}
+            placeholder="Write something about this Reel..."
+            placeholderTextColor="rgba(255,255,255,0.35)"
+            style={styles.caption}
+          />
+
+          <Text style={styles.counter}>{caption.length}/2200</Text>
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeading}>
+            <View style={styles.headingCopy}>
+              <Text style={styles.label}>Add music</Text>
+
+              <Text style={styles.sectionHint}>
+                Choose a Salem-X song and edit the exact section used.
+              </Text>
+            </View>
+
+            {selectedTrack ? (
+              <Pressable onPress={removeMusic}>
+                <Text style={styles.removeMusic}>Remove</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {musicLoading ? (
+            <View style={styles.musicState}>
+              <ActivityIndicator size="small" color={colors.primaryOrange} />
+            </View>
+          ) : musicLoadError ? (
+            <Text style={styles.inlineError}>{musicLoadError}</Text>
+          ) : (
+            <ScrollView
+              horizontal
+              nestedScrollEnabled
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.musicList}
+            >
+              {tracks.map((track) => {
+                const selected = track.id === selectedTrackID;
+
+                return (
+                  <Pressable
+                    key={track.id}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected,
+                    }}
+                    onPress={() => selectTrack(track)}
+                    style={({ pressed }) => [
+                      styles.trackCard,
+                      selected && styles.trackCardSelected,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {track.image_url ? (
+                      <Image
+                        source={{
+                          uri: track.image_url,
+                        }}
+                        style={styles.trackArtwork}
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.trackArtwork,
+                          styles.trackArtworkFallback,
+                        ]}
+                      >
+                        <Text style={styles.musicNote}>♪</Text>
+                      </View>
+                    )}
+
+                    <Text numberOfLines={1} style={styles.trackTitle}>
+                      {track.song_title}
+                    </Text>
+
+                    <Text numberOfLines={1} style={styles.trackArtist}>
+                      {track.artist_name}
+                    </Text>
+
+                    {selected ? (
+                      <View style={styles.selectedBadge}>
+                        <Text style={styles.selectedBadgeText}>✓</Text>
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
+
+          {selectedTrack ? (
+            <View style={styles.editor}>
+              <ReelEditorPreviewControls
+                track={selectedTrack}
+                previewing={audioPreview.previewing}
+                disabled={
+                  !audioPreview.isLoaded ||
+                  editor.musicEndMS <= editor.musicStartMS
+                }
+                onPreview={() => void previewEdit()}
+              />
+
+              <ReelMusicTimeline
+                musicStartMS={editor.musicStartMS}
+                musicEndMS={editor.musicEndMS}
+                musicDurationMS={audioPreview.durationMS}
+                maximumClipDurationMS={editor.maximumMusicClipDurationMS}
+                minimumClipDurationMS={editor.minimumMusicClipDurationMS}
+                onChange={editor.setMusicRange}
+                onInteractionStart={audioPreview.stop}
+              />
+
+              <ReelAudioMixer
+                musicVolume={editor.musicVolume}
+                originalAudioVolume={editor.originalAudioVolume}
+                originalAudioMuted={editor.originalAudioMuted}
+                onMusicVolumeChange={editor.setMusicVolume}
+                onOriginalAudioVolumeChange={editor.setOriginalAudioVolume}
+                onOriginalAudioMutedChange={editor.setOriginalAudioMuted}
+              />
+
+              {musicError ? (
+                <Text style={styles.inlineError}>{musicError}</Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.label}>Who can see this?</Text>
+
+          <View style={styles.visibilityRow}>
+            {(
+              [
+                ["PUBLIC", "Public"],
+                ["FOLLOWERS", "Followers"],
+                ["PRIVATE", "Private"],
+              ] as const
+            ).map(([value, label]) => {
+              const selected = visibility === value;
+
+              return (
+                <Pressable
+                  key={value}
+                  onPress={() => setVisibility(value)}
+                  style={({ pressed }) => [
+                    styles.visibilityButton,
+                    selected && styles.visibilityButtonSelected,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.visibilityText,
+                      selected && styles.visibilityTextSelected,
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <Text style={styles.identityHint}>
+          {artist
+            ? `Posting as ${artist.name}`
+            : "Posting from your Salem-X account"}
+        </Text>
+
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+
+        <Pressable
+          accessibilityRole="button"
+          disabled={uploading || !video}
+          onPress={() => void submit()}
+          style={({ pressed }) => [
+            styles.postButton,
+            (!video || uploading) && styles.postButtonDisabled,
+            pressed && video && !uploading && styles.pressed,
+          ]}
+        >
+          {uploading ? (
+            <ActivityIndicator size="small" color="#362A33" />
+          ) : (
+            <Text style={styles.postButtonText}>Post Reel</Text>
+          )}
+        </Pressable>
+
+        <Text style={styles.moderationHint}>
+          New Reels are reviewed before appearing publicly.
+        </Text>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+
+  header: {
+    height: 58,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
+  },
+
+  headerSide: {
+    width: 68,
+  },
+
+  headerTitle: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+
+  cancel: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+
+  content: {
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
+    padding: 16,
+    paddingBottom: 48,
+  },
+
+  section: {
+    marginTop: 22,
+  },
+
+  sectionHeading: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 16,
+  },
+
+  headingCopy: {
+    flex: 1,
+  },
+
+  label: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  sectionHint: {
+    marginTop: 3,
+    color: "rgba(255,255,255,0.48)",
+    fontSize: 10,
+  },
+
+  caption: {
+    minHeight: 90,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: "#171719",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+    color: "#FFFFFF",
+    fontSize: 13,
+    textAlignVertical: "top",
+  },
+
+  counter: {
+    alignSelf: "flex-end",
+    marginTop: 4,
+    color: "rgba(255,255,255,0.35)",
+    fontSize: 9,
+  },
+
+  removeMusic: {
+    color: colors.primaryOrange,
+    fontSize: 10,
+    fontWeight: "700",
+  },
+
+  musicState: {
+    height: 125,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  musicList: {
+    paddingTop: 10,
+    paddingBottom: 4,
+    gap: 10,
+  },
+
+  trackCard: {
+    position: "relative",
+    width: 105,
+  },
+
+  trackCardSelected: {
+    opacity: 1,
+  },
+
+  trackArtwork: {
+    width: 105,
+    height: 105,
+    borderRadius: 10,
+    backgroundColor: "#202024",
+  },
+
+  trackArtworkFallback: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  musicNote: {
+    color: "rgba(255,255,255,0.55)",
+    fontSize: 25,
+  },
+
+  trackTitle: {
+    marginTop: 6,
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+
+  trackArtist: {
+    marginTop: 2,
+    color: "rgba(255,255,255,0.48)",
+    fontSize: 9,
+  },
+
+  selectedBadge: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.primaryOrange,
+  },
+
+  selectedBadgeText: {
+    color: "#362A33",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+
+  editor: {
+    marginTop: 16,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: "#141416",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+  },
+
+  visibilityRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 9,
+  },
+
+  visibilityButton: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#171719",
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+  },
+
+  visibilityButtonSelected: {
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+    backgroundColor: "rgba(255,130,60,0.10)",
+  },
+
+  visibilityText: {
+    color: "rgba(255,255,255,0.58)",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+
+  visibilityTextSelected: {
+    color: "#FFFFFF",
+  },
+
+  identityHint: {
+    marginTop: 20,
+    color: "rgba(255,255,255,0.46)",
+    fontSize: 10,
+    textAlign: "center",
+  },
+
+  inlineError: {
+    marginTop: 10,
+    color: "#FF6B6B",
+    fontSize: 10,
+  },
+
+  error: {
+    marginTop: 12,
+    color: "#FF6B6B",
+    fontSize: 11,
+    textAlign: "center",
+  },
+
+  postButton: {
+    height: 46,
+    marginTop: 18,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.primaryOrange,
+  },
+
+  postButtonDisabled: {
+    opacity: 0.42,
+  },
+
+  postButtonText: {
+    color: "#362A33",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+
+  moderationHint: {
+    marginTop: 8,
+    color: "rgba(255,255,255,0.36)",
+    fontSize: 9,
+    textAlign: "center",
+  },
+
+  pressed: {
+    opacity: 0.72,
+  },
+});

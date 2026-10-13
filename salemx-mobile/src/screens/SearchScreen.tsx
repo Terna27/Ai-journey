@@ -776,14 +776,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
 
   searchBoxActive: {
-    borderColor: "rgba(255,94,58,0.42)",
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   searchIcon: {
@@ -833,8 +833,8 @@ const styles = StyleSheet.create({
 
   recentSearchList: {
     overflow: "hidden",
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
@@ -843,8 +843,8 @@ const styles = StyleSheet.create({
     minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
   },
 
   recentSearchMain: {
@@ -904,8 +904,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     marginTop: spacing.xxxl,
     paddingBottom: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
   },
 
   resultsLabel: {
@@ -968,8 +968,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
     paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomWidth: 0,
+    borderBottomColor: "#E6BE55",
   },
 
   resultArtwork: {
@@ -982,8 +982,8 @@ const styles = StyleSheet.create({
   artworkFallback: {
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   artworkFallbackText: {
@@ -999,8 +999,8 @@ const styles = StyleSheet.create({
   artistFallback: {
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderWidth: 0,
+    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
   },
 
   artistFallbackText: {

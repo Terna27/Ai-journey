@@ -11,7 +11,7 @@ import { colors } from "../../theme";
 type Props = { musicID: number; positionSeconds: number; track?: MusicTrack; onSeek?: (seconds: number) => Promise<void> | void };
 
 export function NowPlayingLyrics({ musicID, positionSeconds, onSeek, track }: Props) {
-  const { height: screenHeight } = useWindowDimensions();
+  const { height: screenHeight, width: screenWidth } = useWindowDimensions();
   const [shareIndex, setShareIndex] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [lyrics, setLyrics] = useState<TrackLyrics | null>(null);
@@ -26,6 +26,10 @@ export function NowPlayingLyrics({ musicID, positionSeconds, onSeek, track }: Pr
   const activeIndexRef = useRef(-1);
   const followingRef = useRef(true);
   const viewportHeight = useRef(200);
+  const followTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearFollowTimer = () => { if (followTimer.current !== null) { clearTimeout(followTimer.current); followTimer.current = null; } };
+  const resumeFollowingSoon = () => { clearFollowTimer(); followTimer.current = setTimeout(() => { followTimer.current = null; setFollowing(true); }, 2500); };
+  useEffect(() => () => clearFollowTimer(), []);
 
   useEffect(() => {
     const animation = Animated.timing(panelHeight, { toValue: expanded ? screenHeight / 2 : 150, duration: 220, useNativeDriver: false });
@@ -35,7 +39,7 @@ export function NowPlayingLyrics({ musicID, positionSeconds, onSeek, track }: Pr
   useEffect(() => {
     let active = true;
     setLoading(true); setLyrics(null); setError(false); setSeekError(false);
-    lineOffsets.current = {}; followingRef.current = true; setFollowing(true);
+    clearFollowTimer(); lineOffsets.current = {}; followingRef.current = true; setFollowing(true);
     void getTrackLyrics(musicID).then(result => { if (active) setLyrics(result); }).catch(caught => {
       if (active && !(caught instanceof APIError && caught.status === 404)) setError(true);
     }).finally(() => { if (active) setLoading(false); });
@@ -78,7 +82,7 @@ export function NowPlayingLyrics({ musicID, positionSeconds, onSeek, track }: Pr
       const text = <Text style={[styles.line, isActive && styles.active]}>
         {line.words?.length ? line.words.map((word, wordIndex) => {
           const state = wordTimingState(word.start_ms, word.end_ms, time);
-          return <Text key={wordIndex} style={[styles.word, state === 'past' && styles.pastWord, isActive && state === 'active' && styles.activeWord]}>
+          return <Text key={wordIndex} style={[styles.word, state === 'past' && styles.pastWord, isActive && state === 'active' && styles.activeWord, isActive && styles.currentLineWord]}>
             {wordIndex > 0 ? ' ' : ''}{word.text}
           </Text>;
         }) : line.text}
@@ -92,24 +96,29 @@ export function NowPlayingLyrics({ musicID, positionSeconds, onSeek, track }: Pr
         }} style={styles.lineTouch}>{text}</Pressable>;
     }) : plain ? <Text numberOfLines={expanded ? undefined : 2} style={styles.line}>{plain}</Text> :
     <AnimatedPlayerMessage>Lyrics aren't available for this song yet.</AnimatedPlayerMessage>;
-  return <Animated.View style={[styles.panel, { height: panelHeight }]}>
+  return <Animated.View style={[styles.panel, { height: panelHeight, width: screenWidth * 0.97, alignSelf: "center" }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={expanded ? "Collapse lyrics" : "Expand lyrics"}
       accessibilityState={{ expanded }} onPress={() => { setExpanded(value => !value); setFollowing(true); }} style={styles.header}>
       <Text style={styles.title}>Lyrics</Text><Text style={styles.action}>{expanded ? "Collapse ⌄" : "Expand ⌃"}</Text>
     </Pressable>
     {track && lines.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Create a lyric card" onPress={() => setShareIndex(Math.max(0, activeIndex))} style={styles.follow}><Text style={styles.action}>Share a lyric ↗</Text></Pressable>}
     {track && shareIndex !== null && <LyricShareSheet visible track={track} lines={lines} initialIndex={shareIndex} onClose={() => setShareIndex(null)} />}
-    {expanded && !following && <Pressable accessibilityRole="button" accessibilityLabel="Follow current lyrics" onPress={() => setFollowing(true)} style={styles.follow}><Text style={styles.action}>Follow lyrics</Text></Pressable>}
+    {expanded && !following && <Pressable accessibilityRole="button" accessibilityLabel="Follow current lyrics" onPress={() => setFollowing(true)} style={styles.textFollow}><Text style={styles.action}>Follow lyrics</Text></Pressable>}
     {seekError && <Text accessibilityRole="alert" style={styles.notice}>Couldn't seek. Try again.</Text>}
     {expanded ? <ScrollView ref={scrollRef} nestedScrollEnabled contentContainerStyle={styles.body}
       onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; if (followingRef.current) scrollToCurrent(); }}
-      onScrollBeginDrag={() => setFollowing(false)}>{content}</ScrollView> :
+      style={{flex: 1, minHeight: 0}}
+      onContentSizeChange={() => { if (followingRef.current) scrollToCurrent(); }}
+      onScrollBeginDrag={() => { clearFollowTimer(); setFollowing(false); }}
+      onScrollEndDrag={resumeFollowingSoon}
+      onMomentumScrollBegin={clearFollowTimer}
+      onMomentumScrollEnd={resumeFollowingSoon}>{content}</ScrollView> :
       <Pressable accessibilityRole="button" accessibilityLabel="Expand lyrics" onPress={() => setExpanded(true)} style={styles.preview}>{content}</Pressable>}
   </Animated.View>;
 }
 
 const styles = StyleSheet.create({
-  panel: { marginTop: 20, backgroundColor: colors.surfaceElevated, borderRadius: 20, borderWidth: 1, borderColor: colors.border, overflow: "hidden" },
+  panel: { marginTop: 20, backgroundColor: colors.nightshade, borderRadius: 10, borderWidth: 0, borderColor: "transparent", shadowColor: "#9CA3AF", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.3, shadowRadius: 6, elevation: 4, overflow: "hidden" },
   header: { minHeight: 48, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { color: colors.textPrimary, fontSize: 18, fontWeight: "800" },
   action: { color: colors.primaryOrange, fontSize: 12, fontWeight: "800" },
@@ -117,11 +126,13 @@ const styles = StyleSheet.create({
   preview: { flex: 1, paddingHorizontal: 16, paddingBottom: 14, justifyContent: "center", overflow: "hidden" },
   lineTouch: { minHeight: 44, justifyContent: "center" },
   line: { color: colors.textSecondary, fontSize: 17, fontWeight: "600", lineHeight: 26 },
-  active: { color: colors.textPrimary, fontWeight: "800" },
+  active: { color: "#818CF8", fontWeight: "800" },
+  currentLineWord: { color: "#818CF8" },
   word: { color: colors.textSecondary },
   pastWord: { color: colors.textPrimary },
   activeWord: { color: colors.primaryOrange, fontWeight: "900", textDecorationLine: "underline" },
-  follow: { alignSelf: "flex-end", paddingHorizontal: 16, minHeight: 36, justifyContent: "center" },
+  textFollow: { alignSelf: "flex-end", paddingHorizontal: 16, minHeight: 44, justifyContent: "center" },
+  follow: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, margin: 8, alignSelf: "flex-end", paddingHorizontal: 16, minHeight: 36, justifyContent: "center" },
   notice: { color: colors.textSecondary, fontSize: 13, textAlign: "center" },
-  retry: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  retry: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, margin: 8, minHeight: 44, alignItems: "center", justifyContent: "center" },
 });
