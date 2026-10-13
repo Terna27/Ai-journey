@@ -1,3 +1,4 @@
+// SALEMx_COMMENTS_KEYBOARD_FIX_V1
 import {
   ActivityIndicator,
   Animated,
@@ -1026,7 +1027,7 @@ export function ReelCommentsSheet({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior="padding"
         keyboardVerticalOffset={0}
         style={styles.overlay}
       >
@@ -1042,11 +1043,9 @@ export function ReelCommentsSheet({
             styles.sheet,
             {
               transform: [{ translateY: sheetTranslateY }],
+              maxHeight: "100%",
             },
-            Platform.OS === "android" &&
-              keyboardHeight > 0 && {
-                marginBottom: keyboardHeight,
-              },
+
           ]}
         >
           <View style={styles.dragHeader}>
@@ -1784,7 +1783,7 @@ const styles = StyleSheet.create({
   composer: {
     paddingHorizontal: 12,
     paddingTop: 9,
-    paddingBottom: Platform.OS === "ios" ? 20 : 12,
+    paddingBottom: Platform.OS === "ios" ? 20 : 20,
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 8,
