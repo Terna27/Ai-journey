@@ -242,12 +242,18 @@ func (r *ReelViewRepository) RecordProgress(
 
 		_, err = tx.Exec(
 			ctx,
-			`
-				UPDATE reels
-				SET view_count = view_count + 1
-				WHERE id = $1
-			`,
+			`WITH newly_counted AS (
+                        INSERT INTO reel_unique_views (reel_id, user_id)
+                        VALUES ($1, $2)
+                        ON CONFLICT (reel_id, user_id) DO NOTHING
+                        RETURNING reel_id
+                    )
+                    UPDATE reels
+                    SET view_count = view_count + 1
+                    WHERE id = $1
+                      AND EXISTS (SELECT 1 FROM newly_counted)`,
 			input.ReelID,
+			input.UserID,
 		)
 		if err != nil {
 			return models.ReelViewSession{}, err
