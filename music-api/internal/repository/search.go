@@ -81,6 +81,21 @@ func (r *SearchRepository) SearchTracks(
 				OR similarity(song_title, $1) >= $6
 				OR similarity(artist_name, $1) >= $6
 				OR similarity(genre, $1) >= $7
+                OR EXISTS (
+                    SELECT 1
+                    FROM track_lyrics salemx_lyrics_search
+                    WHERE salemx_lyrics_search.music_id = music.id
+                      AND salemx_lyrics_search.status = 'PUBLISHED'
+                      AND salemx_lyrics_search.rights_confirmed = TRUE
+                      AND (
+                          salemx_lyrics_search.plain_lyrics ILIKE '%' || $1 || '%'
+                          OR EXISTS (
+                              SELECT 1
+                              FROM jsonb_array_elements(salemx_lyrics_search.synced_lines) AS lyric_line
+                              WHERE lyric_line->>'text' ILIKE '%' || $1 || '%'
+                          )
+                      )
+                )
 			)
 			AND (
 				$2 = ''
@@ -227,6 +242,21 @@ func (r *SearchRepository) CountTracks(
 				OR similarity(song_title, $1) >= $3
 				OR similarity(artist_name, $1) >= $3
 				OR similarity(genre, $1) >= $4
+                OR EXISTS (
+                    SELECT 1
+                    FROM track_lyrics salemx_lyrics_search
+                    WHERE salemx_lyrics_search.music_id = music.id
+                      AND salemx_lyrics_search.status = 'PUBLISHED'
+                      AND salemx_lyrics_search.rights_confirmed = TRUE
+                      AND (
+                          salemx_lyrics_search.plain_lyrics ILIKE '%' || $1 || '%'
+                          OR EXISTS (
+                              SELECT 1
+                              FROM jsonb_array_elements(salemx_lyrics_search.synced_lines) AS lyric_line
+                              WHERE lyric_line->>'text' ILIKE '%' || $1 || '%'
+                          )
+                      )
+                )
 			)
 			AND (
 				$2 = ''
