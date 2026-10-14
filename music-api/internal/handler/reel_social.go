@@ -65,7 +65,7 @@ func (h *ReelSocialHandler) Follow(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 	// Serialize all follow/unfollow operations for this pair, including first follows.
-	_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 57))`, actor, target)
+	_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(($1::bigint)::text || ':' || ($2::bigint)::text, 57))`, actor, target)
 	if err != nil {
 		reelSocialFailure(w, err)
 		return
