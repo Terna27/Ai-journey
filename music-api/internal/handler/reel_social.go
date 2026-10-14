@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -37,7 +38,7 @@ func (h *ReelSocialHandler) userExists(ctx context.Context, id int64) (bool, err
 	return yes, err
 }
 func reelSocialFailure(w http.ResponseWriter, err error) {
-	_ = err
+	log.Printf("[Salemx Reels social] database operation failed: %v", err)
 	WriteError(w, http.StatusInternalServerError, "REEL_SOCIAL_ERROR", "could not process Reels social request")
 }
 
