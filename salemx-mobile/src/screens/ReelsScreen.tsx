@@ -27,7 +27,7 @@ import {
   unlikeReel,
   unsaveReel,
 } from "../api/reels";
-import { followArtist, unfollowArtist } from "../api/artists";
+import { ReelCelebrationOverlay } from "../components/reels/ReelCelebrationOverlay";
 import { getMusicByID } from "../api/music";
 import type { ReelFeedMode } from "../api/reels";
 import { ReelCard } from "../components/reels/ReelCard";
@@ -205,7 +205,7 @@ export function ReelsScreen() {
 
       if (nextFeed === "following" && authStatus !== "authenticated") {
         navigation.navigate("LoginGate", {
-          message: "Sign in to view Reels from artists you follow.",
+          message: "Sign in to view Reels from creators you follow.",
         });
         return;
       }
@@ -497,75 +497,6 @@ export function ReelsScreen() {
     [authStatus, updateReelShareCount],
   );
 
-  const replaceArtistFollowState = useCallback(
-    (artistID: number, followed: boolean) => {
-      setItems((current) =>
-        current.map((candidate) => {
-          if (candidate.artist?.id !== artistID) {
-            return candidate;
-          }
-
-          return {
-            ...candidate,
-            viewer: {
-              ...candidate.viewer,
-              followed_creator: followed,
-            },
-          };
-        }),
-      );
-    },
-    [],
-  );
-
-  const handleFollowPress = useCallback(
-    async (item: ReelFeedItem) => {
-      const artistID = item.artist?.id;
-
-      if (!artistID) {
-        return;
-      }
-
-      if (authStatus !== "authenticated") {
-        navigation.navigate("LoginGate", {
-          message: "Sign in to follow this artist.",
-        });
-        return;
-      }
-
-      if (currentArtist?.id === artistID) {
-        return;
-      }
-
-      const requestKey = `follow:${artistID}`;
-
-      if (pendingEngagementRef.current.has(requestKey)) {
-        return;
-      }
-
-      pendingEngagementRef.current.add(requestKey);
-
-      const previous = item.viewer.followed_creator;
-
-      const optimistic = !previous;
-
-      replaceArtistFollowState(artistID, optimistic);
-
-      try {
-        const result = optimistic
-          ? await followArtist(artistID)
-          : await unfollowArtist(artistID);
-
-        replaceArtistFollowState(artistID, result.is_following);
-      } catch {
-        replaceArtistFollowState(artistID, previous);
-      } finally {
-        pendingEngagementRef.current.delete(requestKey);
-      }
-    },
-    [authStatus, currentArtist?.id, navigation, replaceArtistFollowState],
-  );
-
   const viewabilityConfig = useRef({
     itemVisiblePercentThreshold: 80,
     minimumViewTime: 120,
@@ -646,6 +577,10 @@ export function ReelsScreen() {
             active={index === activeIndex}
             screenFocused={isFocused}
             height={height}
+            ownUserID={currentUser?.id ?? null}
+            signedIn={authStatus === "authenticated"}
+            onSocialLogin={() => navigation.navigate("LoginGate", {message:"Sign in to follow Reels creators."})}
+            onCreatorPress={(userID, name) => navigation.navigate("ReelSocialProfile", {userID, name})}
             onArtistPress={(artistID) => {
               navigation.navigate("ArtistDetails", {
                 artistID,
@@ -659,9 +594,6 @@ export function ReelsScreen() {
             }}
             onSavePress={(reelItem) => {
               void handleSavePress(reelItem);
-            }}
-            onFollowPress={(reelItem) => {
-              void handleFollowPress(reelItem);
             }}
             onCommentPress={handleCommentPress}
             onInlineCommentAuth={() => {
@@ -680,7 +612,7 @@ export function ReelsScreen() {
           <View style={[styles.stateScreen, { height }]}>
             <Text style={styles.emptyTitle}>
               {feedMode === "following"
-                ? "No Reels from followed artists yet"
+                ? "No Reels from followed creators yet"
                 : "No Reels yet"}
             </Text>
 
@@ -818,6 +750,7 @@ export function ReelsScreen() {
 
         </View>
       </View>
+      <ReelCelebrationOverlay enabled={isFocused && authStatus === "authenticated"} />
     </View>
   );
 }

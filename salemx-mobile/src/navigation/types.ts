@@ -71,6 +71,10 @@ export type RootStackParamList = {
   };
   PodcastHistory: undefined;
   Podcasts: undefined;
+  // SALEMX_REEL_SOCIAL_MOBILE_V1
+  ReelSocialProfile: { userID: number; name?: string };
+  ReelSocialList: { userID: number; kind: "followers" | "following"; name?: string };
+  ReelFollowNotifications: undefined;
   Reels: undefined;
   CreateReel: { draftId?: string } | undefined;
   ReelDrafts: undefined;

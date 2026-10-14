@@ -34,6 +34,9 @@ import { NowPlayingScreen } from "../screens/playback/NowPlayingScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
 import { PodcastsScreen } from "../screens/PodcastsScreen";
 import { ReelsScreen } from "../screens/ReelsScreen";
+import { ReelSocialProfileScreen } from "../screens/ReelSocialProfileScreen";
+import { ReelSocialListScreen } from "../screens/ReelSocialListScreen";
+import { ReelFollowNotificationsScreen } from "../screens/ReelFollowNotificationsScreen";
 import { CreateReelScreen } from "../screens/CreateReelScreen";
 import { ReelDraftsScreen } from "../screens/ReelDraftsScreen";
 import { MyReelsScreen } from "../screens/MyReelsScreen";
@@ -316,6 +319,9 @@ export function RootNavigator() {
         options={{ title: "Podcasts" }}
       />
 
+      <Stack.Screen name="ReelSocialProfile" component={ReelSocialProfileScreen} options={{title:"Reels profile"}} />
+      <Stack.Screen name="ReelSocialList" component={ReelSocialListScreen} options={{title:"Reels connections"}} />
+      <Stack.Screen name="ReelFollowNotifications" component={ReelFollowNotificationsScreen} options={{title:"Reels notifications"}} />
       <Stack.Screen
         name="Reels"
         component={ReelsScreen}

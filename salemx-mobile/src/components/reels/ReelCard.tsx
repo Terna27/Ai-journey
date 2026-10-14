@@ -17,6 +17,7 @@ import { createReelComment } from "../../api/reels";
 
 import { useReelViewTracking } from "../../hooks/useReelViewTracking";
 import type { ReelFeedItem } from "../../types/reel";
+import { ReelSocialFollowButton } from "./ReelSocialFollowButton";
 
 type Props = {
   item: ReelFeedItem;
@@ -24,6 +25,10 @@ type Props = {
   screenFocused: boolean;
   height: number;
   onArtistPress?: (artistID: number) => void;
+  onCreatorPress?: (userID: number, name: string) => void;
+  ownUserID?: number | null;
+  signedIn?: boolean;
+  onSocialLogin?: () => void;
   onMusicPress?: (item: ReelFeedItem) => void;
   onLikePress?: (item: ReelFeedItem) => void;
   onSavePress?: (item: ReelFeedItem) => void;
@@ -53,6 +58,10 @@ export function ReelCard({
   screenFocused,
   height,
   onArtistPress,
+  onCreatorPress,
+  ownUserID,
+  signedIn = false,
+  onSocialLogin,
   onMusicPress,
   onLikePress,
   onSavePress,
@@ -190,8 +199,10 @@ export function ReelCard({
     artist?.profile_image_url?.trim() || creator?.avatar?.trim() || null;
 
   const openArtist = () => {
-    if (artist?.id && onArtistPress) {
-      onArtistPress(artist.id);
+    if (creator?.user_id && onCreatorPress) {
+      onCreatorPress(creator.user_id, displayName);
+    } else if (item.reel.creator_user_id && onCreatorPress) {
+      onCreatorPress(item.reel.creator_user_id, displayName);
     }
   };
 
@@ -271,7 +282,7 @@ export function ReelCard({
       ]}>
         <View pointerEvents="box-none" style={styles.details}>
           <Pressable
-            disabled={!artist?.id}
+            disabled={!item.reel.creator_user_id}
             onPress={openArtist}
             style={({ pressed }) => [
               styles.creatorRow,
@@ -292,35 +303,12 @@ export function ReelCard({
               {displayName}
             </Text>
 
-            {artist?.id && artist.id !== ownArtistID ? (
-              <Pressable
-                accessibilityLabel={
-                  item.viewer.followed_creator
-                    ? `Unfollow ${displayName}`
-                    : `Follow ${displayName}`
-                }
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={(event) => {
-                  event.stopPropagation();
-                  onFollowPress?.(item);
-                }}
-                style={({ pressed }) => [
-                  styles.followButton,
-                  item.viewer.followed_creator && styles.followingButton,
-                  pressed && styles.followButtonPressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.followButtonText,
-                    item.viewer.followed_creator && styles.followingButtonText,
-                  ]}
-                >
-                  {item.viewer.followed_creator ? "Following" : "Follow"}
-                </Text>
-              </Pressable>
-            ) : null}
+            <ReelSocialFollowButton
+              userID={item.reel.creator_user_id}
+              ownUserID={ownUserID}
+              signedIn={signedIn}
+              onLogin={() => onSocialLogin?.()}
+            />
 
             {artist?.id ? <Text style={styles.artistArrow}>›</Text> : null}
           </Pressable>

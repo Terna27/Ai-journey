@@ -1,0 +1,308 @@
+cmd/server/main.go:615:		handler.NewArtistFollowHandler(
+cmd/server/main.go:630:		handler.NewReelHandler(
+cmd/server/main.go:770:	mux.HandleFunc(
+cmd/server/main.go:775:	mux.HandleFunc(
+cmd/server/main.go:784:	mux.HandleFunc(
+cmd/server/main.go:789:	mux.HandleFunc(
+cmd/server/main.go:794:	mux.HandleFunc(
+cmd/server/main.go:799:	mux.HandleFunc(
+cmd/server/main.go:804:	mux.HandleFunc(
+cmd/server/main.go:809:	mux.HandleFunc(
+cmd/server/main.go:837:	mux.Handle(
+cmd/server/main.go:847:	mux.HandleFunc(
+cmd/server/main.go:852:	mux.Handle(
+cmd/server/main.go:864:	mux.HandleFunc(
+cmd/server/main.go:871:	mux.HandleFunc(
+cmd/server/main.go:877:	mux.Handle(
+cmd/server/main.go:890:	mux.Handle(
+cmd/server/main.go:900:	mux.Handle(
+cmd/server/main.go:910:	mux.Handle(
+cmd/server/main.go:920:	mux.Handle(
+cmd/server/main.go:934:	mux.Handle(
+cmd/server/main.go:951:	mux.Handle(
+cmd/server/main.go:964:	mux.Handle(
+cmd/server/main.go:977:	mux.Handle(
+cmd/server/main.go:992:	mux.Handle(
+cmd/server/main.go:1009:	mux.Handle(
+cmd/server/main.go:1022:	mux.Handle(
+cmd/server/main.go:1035:	mux.Handle(
+cmd/server/main.go:1048:	mux.Handle(
+cmd/server/main.go:1061:	mux.Handle(
+cmd/server/main.go:1078:	mux.Handle(
+cmd/server/main.go:1088:	mux.Handle(
+cmd/server/main.go:1101:	mux.Handle(
+cmd/server/main.go:1114:	mux.Handle(
+cmd/server/main.go:1127:	mux.Handle(
+cmd/server/main.go:1140:	mux.Handle(
+cmd/server/main.go:1153:	mux.Handle(
+cmd/server/main.go:1170:	mux.Handle(
+cmd/server/main.go:1187:	mux.Handle(
+cmd/server/main.go:1197:	mux.Handle(
+cmd/server/main.go:1211:	mux.HandleFunc("GET /api/v1/podcasts/monthly-top", podcastHandler.MonthlyPodcasts)
+cmd/server/main.go:1212:	mux.HandleFunc("POST /api/v1/podcasts/{id}/visit", podcastHandler.RecordPodcastVisit)
+cmd/server/main.go:1213:	mux.HandleFunc(
+cmd/server/main.go:1218:	mux.HandleFunc(
+cmd/server/main.go:1223:	mux.HandleFunc(
+cmd/server/main.go:1228:	mux.HandleFunc(
+cmd/server/main.go:1237:	mux.Handle(
+cmd/server/main.go:1254:	mux.Handle(
+cmd/server/main.go:1267:	mux.Handle(
+cmd/server/main.go:1280:	mux.Handle(
+cmd/server/main.go:1293:	mux.Handle(
+cmd/server/main.go:1306:	mux.Handle(
+cmd/server/main.go:1323:	mux.Handle(
+cmd/server/main.go:1336:	mux.Handle(
+cmd/server/main.go:1349:	mux.Handle(
+cmd/server/main.go:1362:	mux.Handle(
+cmd/server/main.go:1379:	mux.Handle(
+cmd/server/main.go:1395:	mux.Handle(
+cmd/server/main.go:1415:	mux.Handle(
+cmd/server/main.go:1432:	mux.HandleFunc(
+cmd/server/main.go:1437:	mux.Handle(
+cmd/server/main.go:1450:	mux.Handle(
+cmd/server/main.go:1470:	mux.HandleFunc(
+cmd/server/main.go:1479:	mux.HandleFunc(
+cmd/server/main.go:1488:	mux.Handle(
+cmd/server/main.go:1508:	mux.Handle(
+cmd/server/main.go:1528:	mux.Handle(
+cmd/server/main.go:1548:	mux.Handle(
+cmd/server/main.go:1568:	mux.Handle(
+cmd/server/main.go:1588:	mux.HandleFunc(
+cmd/server/main.go:1597:	mux.Handle(
+cmd/server/main.go:1610:	mux.Handle(
+cmd/server/main.go:1623:	mux.Handle(
+cmd/server/main.go:1640:	mux.HandleFunc(
+cmd/server/main.go:1645:	mux.HandleFunc(
+cmd/server/main.go:1654:	mux.Handle(
+cmd/server/main.go:1667:	mux.Handle(
+cmd/server/main.go:1680:	mux.Handle(
+cmd/server/main.go:1696:	mux.HandleFunc(
+cmd/server/main.go:1701:	mux.Handle(
+cmd/server/main.go:1714:	mux.Handle(
+cmd/server/main.go:1727:	mux.Handle(
+cmd/server/main.go:1740:	mux.Handle(
+cmd/server/main.go:1753:	mux.Handle(
+cmd/server/main.go:1770:	mux.HandleFunc(
+cmd/server/main.go:1779:	mux.HandleFunc(
+cmd/server/main.go:1784:	mux.HandleFunc(
+cmd/server/main.go:1793:	mux.HandleFunc(
+cmd/server/main.go:1798:	mux.HandleFunc(
+cmd/server/main.go:1803:	mux.Handle(
+cmd/server/main.go:1819:	mux.Handle(
+cmd/server/main.go:1840:	mux.HandleFunc("GET /api/v1/music/{id}/radio", radioHandler.ForTrack)
+cmd/server/main.go:1842:	mux.HandleFunc(
+cmd/server/main.go:1847:	mux.Handle(
+cmd/server/main.go:1864:	mux.HandleFunc(
+cmd/server/main.go:1869:	mux.HandleFunc(
+cmd/server/main.go:1878:	mux.HandleFunc(
+cmd/server/main.go:1887:	mux.Handle(
+cmd/server/main.go:1907:	mux.Handle(
+cmd/server/main.go:1927:	mux.Handle(
+cmd/server/main.go:1947:	mux.Handle(
+cmd/server/main.go:1967:	mux.Handle(
+cmd/server/main.go:1987:	mux.Handle(
+cmd/server/main.go:2007:	mux.Handle(
+cmd/server/main.go:2024:	mux.Handle(
+cmd/server/main.go:2046:	mux.Handle("POST /api/v1/listening-parties/{id}/social", collaborationAuth((&handler.PartySocialHandler{Repo: repository.NewListeningPartyRepository(playlistRepo.DB)}).Action))
+cmd/server/main.go:2047:	mux.Handle("POST /api/v1/listening-parties", collaborationAuth(partyHandler.Create))
+cmd/server/main.go:2048:	mux.Handle("POST /api/v1/listening-parties/join", collaborationAuth(partyHandler.Join))
+cmd/server/main.go:2049:	mux.Handle("GET /api/v1/listening-parties/{id}", collaborationAuth(partyHandler.Snapshot))
+cmd/server/main.go:2050:	mux.Handle("POST /api/v1/listening-parties/{id}/control", collaborationAuth(partyHandler.Control))
+cmd/server/main.go:2051:	mux.Handle("POST /api/v1/listening-parties/{id}/invite", collaborationAuth(partyHandler.Invite))
+cmd/server/main.go:2052:	mux.Handle("POST /api/v1/listening-parties/{id}/events", collaborationAuth(partyHandler.Event))
+cmd/server/main.go:2053:	mux.Handle("DELETE /api/v1/listening-parties/{id}/membership", collaborationAuth(partyHandler.Leave))
+cmd/server/main.go:2054:	mux.Handle("GET /api/v1/playlists/{id}/collaboration", collaborationAuth(collaborationHandler.State))
+cmd/server/main.go:2055:	mux.Handle("PUT /api/v1/playlists/{id}/collaboration", collaborationAuth(collaborationHandler.SetEnabled))
+cmd/server/main.go:2056:	mux.Handle("POST /api/v1/playlists/{id}/invite", collaborationAuth(collaborationHandler.Invite))
+cmd/server/main.go:2057:	mux.Handle("POST /api/v1/playlists/join", collaborationAuth(collaborationHandler.Join))
+cmd/server/main.go:2058:	mux.Handle("DELETE /api/v1/playlists/{id}/members/{userID}", collaborationAuth(collaborationHandler.Remove))
+cmd/server/main.go:2059:	mux.Handle("DELETE /api/v1/playlists/{id}/membership", collaborationAuth(collaborationHandler.Leave))
+cmd/server/main.go:2061:	mux.Handle(
+cmd/server/main.go:2074:	mux.Handle(
+cmd/server/main.go:2087:	mux.Handle(
+cmd/server/main.go:2100:	mux.Handle(
+cmd/server/main.go:2113:	mux.Handle(
+cmd/server/main.go:2126:	mux.Handle(
+cmd/server/main.go:2139:	mux.Handle(
+cmd/server/main.go:2160:	mux.Handle(
+cmd/server/main.go:2173:	mux.Handle(
+cmd/server/main.go:2186:	mux.Handle(
+cmd/server/main.go:2199:	mux.Handle(
+cmd/server/main.go:2218:	mux.HandleFunc("GET /premium", paystackPremium.Page)
+cmd/server/main.go:2219:	mux.HandleFunc("GET /api/v1/premium/paystack/config", paystackPremium.Config)
+cmd/server/main.go:2220:	mux.Handle("POST /api/v1/premium/paystack/checkout", collaborationAuth(paystackPremium.Initialize))
+cmd/server/main.go:2221:	mux.Handle("POST /api/v1/premium/paystack/verify", collaborationAuth(paystackPremium.Verify))
+cmd/server/main.go:2222:	mux.HandleFunc("POST /api/v1/premium/paystack/webhook", paystackPremium.Webhook)
+cmd/server/main.go:2223:	mux.Handle("GET /api/v1/premium/config", collaborationAuth(premium.Config))
+cmd/server/main.go:2224:	mux.Handle("GET /api/v1/me/premium", collaborationAuth(premium.Status))
+cmd/server/main.go:2225:	mux.Handle("POST /api/v1/me/premium/verify", collaborationAuth(premium.Verify))
+cmd/server/main.go:2227:	mux.Handle("POST /api/v1/trivia", collaborationAuth(trivia.Create))
+cmd/server/main.go:2228:	mux.Handle("POST /api/v1/trivia/join", collaborationAuth(trivia.Join))
+cmd/server/main.go:2229:	mux.Handle("GET /api/v1/trivia/{id}", collaborationAuth(trivia.State))
+cmd/server/main.go:2230:	mux.Handle("POST /api/v1/trivia/{id}/start", collaborationAuth(trivia.Start))
+cmd/server/main.go:2231:	mux.Handle("POST /api/v1/trivia/{id}/answer", collaborationAuth(trivia.Answer))
+cmd/server/main.go:2233:	mux.Handle("GET /api/v1/me/artist-alerts", collaborationAuth(artistAlerts.Get))
+cmd/server/main.go:2234:	mux.Handle("POST /api/v1/me/artist-alerts/read", collaborationAuth(artistAlerts.Read))
+cmd/server/main.go:2235:	mux.Handle("PUT /api/v1/me/artist-alerts/preferences", collaborationAuth(artistAlerts.Preferences))
+cmd/server/main.go:2236:	mux.Handle("GET /api/v1/me/listening-recap", collaborationAuth((&handler.ListeningRecapHandler{Repo: playbackRepo}).Get))
+cmd/server/main.go:2237:	mux.Handle(
+cmd/server/main.go:2259:	mux.Handle(
+cmd/server/main.go:2272:	mux.Handle(
+cmd/server/main.go:2285:	mux.Handle(
+cmd/server/main.go:2298:	mux.Handle(
+cmd/server/main.go:2311:	mux.Handle(
+cmd/server/main.go:2324:	mux.Handle(
+cmd/server/main.go:2344:	mux.Handle(
+cmd/server/main.go:2357:	mux.Handle(
+cmd/server/main.go:2370:	mux.Handle(
+cmd/server/main.go:2383:	mux.Handle(
+cmd/server/main.go:2396:	mux.Handle(
+cmd/server/main.go:2409:	mux.Handle(
+cmd/server/main.go:2422:	mux.Handle(
+cmd/server/main.go:2435:	mux.Handle(
+cmd/server/main.go:2452:	mux.Handle(
+cmd/server/main.go:2474:	mux.HandleFunc(
+cmd/server/main.go:2479:	mux.HandleFunc(
+cmd/server/main.go:2484:	mux.HandleFunc(
+cmd/server/main.go:2489:	mux.HandleFunc(
+cmd/server/main.go:2498:	mux.Handle(
+cmd/server/main.go:2511:	mux.Handle(
+cmd/server/main.go:2524:	mux.Handle(
+cmd/server/main.go:2537:	mux.Handle(
+cmd/server/main.go:2561:	mux.Handle(
+cmd/server/main.go:2574:	mux.Handle(
+cmd/server/main.go:2587:	mux.Handle(
+cmd/server/main.go:2600:	mux.Handle(
+cmd/server/main.go:2613:	mux.Handle(
+cmd/server/main.go:2628:	mux.Handle(
+cmd/server/main.go:2642:	mux.Handle(
+cmd/server/main.go:2655:	mux.Handle("DELETE /api/v1/admin/music/{id}",
+cmd/server/main.go:2658:	mux.Handle("GET /api/v1/me/music",
+cmd/server/main.go:2666:	mux.Handle(
+cmd/server/main.go:2679:	mux.Handle(
+cmd/server/main.go:2692:	mux.Handle(
+cmd/server/main.go:2705:	mux.Handle(
+cmd/server/main.go:2718:	mux.Handle(
+cmd/server/main.go:2731:	mux.Handle(
+cmd/server/main.go:2744:	mux.Handle(
+cmd/server/main.go:2757:	mux.Handle(
+cmd/server/main.go:2770:	mux.Handle(
+cmd/server/main.go:2783:	mux.Handle(
+cmd/server/main.go:2796:	mux.Handle(
+cmd/server/main.go:2809:	mux.Handle(
+cmd/server/main.go:2822:	mux.Handle(
+cmd/server/main.go:2835:	mux.Handle(
+cmd/server/main.go:2848:	mux.Handle(
+cmd/server/main.go:2861:	mux.Handle(
+cmd/server/main.go:2874:	mux.Handle(
+cmd/server/main.go:2887:	mux.Handle(
+cmd/server/main.go:2900:	mux.Handle(
+cmd/server/main.go:2913:	mux.Handle(
+cmd/server/main.go:2926:	mux.Handle(
+cmd/server/main.go:2939:	mux.Handle(
+cmd/server/main.go:2952:	mux.Handle(
+cmd/server/main.go:2965:	mux.Handle(
+cmd/server/main.go:2983:	mux.Handle(
+cmd/server/main.go:2996:	mux.Handle(
+cmd/server/main.go:3012:	mux.Handle(
+cmd/server/main.go:3025:	mux.Handle(
+cmd/server/main.go:3038:	mux.Handle(
+cmd/server/main.go:3051:	mux.Handle(
+cmd/server/main.go:3064:	mux.Handle(
+cmd/server/main.go:3077:	mux.Handle(
+cmd/server/main.go:3090:	mux.Handle(
+cmd/server/main.go:3112:	mux.Handle(
+cmd/server/main.go:3125:	mux.Handle(
+cmd/server/main.go:3138:	mux.Handle(
+cmd/server/main.go:3151:	mux.Handle(
+cmd/server/main.go:3164:	mux.Handle(
+cmd/server/main.go:3177:	mux.Handle(
+cmd/server/main.go:3190:	mux.Handle(
+cmd/server/main.go:3203:	mux.Handle(
+cmd/server/main.go:3220:	mux.HandleFunc(
+cmd/server/main.go:3225:	mux.HandleFunc(
+internal/handler/GoogleLoginUser.go:146:		r.Header.Get("X-Device-Name"),
+internal/handler/GoogleLoginUser.go:150:		r.Header.Get("X-Device-Platform"),
+internal/handler/podcast_playback.go:393:		r.URL.Query().Get("limit")
+internal/handler/podcast_playback.go:411:		r.URL.Query().Get("offset")
+internal/handler/artist_alerts_test.go:25:			h.Get(w, r)
+internal/handler/security_test.go:27:	mux.Handle(
+internal/handler/security_test.go:75:	mux.Handle(
+internal/handler/security_test.go:128:	mux.Handle(
+internal/handler/security_test.go:183:	mux.Handle(
+internal/handler/security_test.go:376:	mux.Handle(
+internal/handler/security_test.go:384:	mux.Handle(
+internal/handler/search.go:33:		values.Get("q")
+internal/handler/search.go:36:		values.Get("type")
+internal/handler/search.go:39:		values.Get("sort")
+internal/handler/search.go:42:		values.Get("genre")
+internal/handler/search.go:55:		values.Get("page"); rawPage != "" {
+internal/handler/search.go:83:		values.Get("limit"); rawLimit != "" {
+internal/handler/paystack_premium.go:92:	if !h.Service.ValidateSignature(body, r.Header.Get("x-paystack-signature")) {
+internal/handler/GetAllMusic.go:11:	search := strings.TrimSpace(r.URL.Query().Get("search"))
+internal/handler/GetAllMusic.go:12:	genre := strings.TrimSpace(r.URL.Query().Get("genre"))
+internal/handler/GetAllMusic.go:13:	sortBy := strings.TrimSpace(r.URL.Query().Get("sort"))
+internal/handler/GetAllMusic.go:18:	if value := r.URL.Query().Get("page"); value != "" {
+internal/handler/GetAllMusic.go:33:	if value := r.URL.Query().Get("limit"); value != "" {
+internal/handler/podcast_live.go:552:			r.URL.Query().Get("limit"),
+internal/handler/podcast_live.go:558:			r.URL.Query().Get("offset"),
+internal/handler/podcast_live.go:595:			r.URL.Query().Get("limit"),
+internal/handler/podcast_live.go:601:			r.URL.Query().Get("offset"),
+internal/handler/podcast_live.go:713:			r.Header.Get("Authorization"),
+internal/handler/admin_reports.go:37:		query.Get("page"),
+internal/handler/admin_reports.go:42:		query.Get("limit"),
+internal/handler/admin_reports.go:49:			query.Get("status"),
+internal/handler/admin_reports.go:50:			query.Get("target_type"),
+internal/handler/LoginUser.go:133:		r.Header.Get("X-Device-Name"),
+internal/handler/LoginUser.go:136:		r.Header.Get("X-Device-Platform"),
+internal/handler/artist_follow.go:17:func NewArtistFollowHandler(
+internal/handler/DownloadApp_test.go:25:	loc := rr.Header().Get("Location")
+internal/handler/DownloadApp_test.go:45:	loc := rr.Header().Get("Location")
+internal/handler/DownloadApp_test.go:70:	ct := rr.Header().Get("Content-Type")
+internal/handler/mood.go:59:	if raw := r.URL.Query().Get(
+internal/handler/mood.go:76:	if raw := r.URL.Query().Get(
+internal/handler/playback.go:338:		r.URL.Query().Get("limit")
+internal/handler/playback.go:356:		r.URL.Query().Get("offset")
+internal/handler/listening_recap.go:44:	start, end, zone, err := recapPeriod(r.URL.Query().Get("month"), r.URL.Query().Get("timezone"), time.Now())
+internal/handler/admin_audit.go:36:		query.Get("page"),
+internal/handler/admin_audit.go:41:		query.Get("limit"),
+internal/handler/admin_audit.go:48:			query.Get("action"),
+internal/handler/admin_audit.go:49:			query.Get("target_type"),
+internal/handler/listening_recap_test.go:35:		(&ListeningRecapHandler{Repo: repo}).Get(response, request)
+internal/handler/listening_recap_test.go:46:			if response.Header().Get("Cache-Control") != "no-store" {
+internal/handler/creator_analytics.go:108:	return r.URL.Query().Get("range")
+internal/handler/radio.go:27:	raw := r.URL.Query().Get("exclude")
+internal/handler/reel_comment.go:87:			r.URL.Query().Get("limit"),
+internal/handler/reel_comment.go:110:			r.URL.Query().Get("cursor"),
+internal/handler/reel_comment.go:420:		h.service.Delete(
+internal/handler/reel_comment.go:518:		r.URL.Query().Get("type")
+internal/handler/reel_comment.go:524:			r.URL.Query().Get("limit"),
+internal/handler/podcast.go:152:			r.URL.Query().Get("limit"),
+internal/handler/podcast.go:158:			r.URL.Query().Get("offset"),
+internal/handler/radio_test.go:24:		mux.HandleFunc("GET /music/{id}/radio", NewRadioHandler(stub).ForTrack)
+internal/handler/radio_test.go:35:	mux.HandleFunc("GET /music/{id}/radio", NewRadioHandler(stub).ForTrack)
+internal/handler/paystack_premium_test.go:26:	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") || strings.Contains(w.Body.String(), "NONCE_VALUE") {
+internal/handler/reel.go:24:func NewReelHandler(
+internal/handler/reel.go:69:	err = h.Service.Delete(r.Context(), int64(userID), id)
+internal/handler/reel.go:114:			r.URL.Query().Get("limit"),
+internal/handler/reel.go:134:			r.URL.Query().Get("cursor"),
+internal/handler/reel.go:204:		r.URL.Query().Get("limit"),
+internal/handler/reel.go:223:		r.URL.Query().Get("cursor"),
+internal/handler/reel.go:229:	feed := r.URL.Query().Get("feed")
+internal/handler/admin_live.go:38:		query.Get("page"),
+internal/handler/admin_live.go:43:		query.Get("limit"),
+internal/handler/admin_live.go:50:			query.Get("search"),
+internal/handler/admin_live.go:51:			query.Get("status"),
+internal/handler/admin.go:95:		query.Get("page"),
+internal/handler/admin.go:100:		query.Get("limit"),
+internal/handler/admin.go:107:			query.Get("search"),
+internal/handler/admin.go:108:			query.Get("role"),
+internal/handler/admin.go:109:			query.Get("status"),
+internal/handler/admin.go:141:		query.Get("page"),
+internal/handler/admin.go:146:		query.Get("limit"),
+internal/handler/admin.go:152:		query.Get("search"),
+internal/handler/admin_moderation.go:36:		query.Get("page"),
+internal/handler/admin_moderation.go:41:		query.Get("limit"),
+internal/handler/admin_moderation.go:45:	return query.Get("search"),
+internal/handler/admin_moderation.go:46:		query.Get("visibility"),
+internal/handler/listening_party_test.go:41:		if w.Code == 201 && w.Header().Get("Cache-Control") != "no-store" {

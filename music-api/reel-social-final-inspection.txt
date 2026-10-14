@@ -1,0 +1,2394 @@
+
+======================================================================
+FILE: internal/repository/artist_follow.go
+======================================================================
+package repository
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// ArtistFollowRepository owns persistence for the relationship
+// between users and artists they follow.
+//
+// Business rules such as preventing an artist owner from following
+// their own artist profile belong in the service layer.
+type ArtistFollowRepository struct {
+	DB *pgxpool.Pool
+}
+
+func NewArtistFollowRepository(
+	db *pgxpool.Pool,
+) *ArtistFollowRepository {
+	return &ArtistFollowRepository{
+		DB: db,
+	}
+}
+
+// Follow creates a user -> artist follow relationship.
+//
+// The composite primary key on (user_id, artist_id) guarantees
+// uniqueness. ON CONFLICT DO NOTHING makes the operation idempotent,
+// including when duplicate requests arrive concurrently.
+func (r *ArtistFollowRepository) Follow(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) error {
+	query := `
+		INSERT INTO artist_follows (
+			user_id,
+			artist_id
+		)
+		VALUES ($1, $2)
+		ON CONFLICT (user_id, artist_id)
+		DO NOTHING
+	`
+
+	_, err := r.DB.Exec(
+		ctx,
+		query,
+		userID,
+		artistID,
+	)
+
+	return err
+}
+
+// Unfollow removes a user -> artist follow relationship.
+//
+// DELETE is naturally idempotent: removing a relationship that does
+// not exist is still considered successful.
+func (r *ArtistFollowRepository) Unfollow(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) error {
+	query := `
+		DELETE FROM artist_follows
+		WHERE user_id = $1
+		  AND artist_id = $2
+	`
+
+	_, err := r.DB.Exec(
+		ctx,
+		query,
+		userID,
+		artistID,
+	)
+
+	return err
+}
+
+// IsFollowing reports whether userID currently follows artistID.
+func (r *ArtistFollowRepository) IsFollowing(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (bool, error) {
+	query := `
+		SELECT EXISTS (
+			SELECT 1
+			FROM artist_follows
+			WHERE user_id = $1
+			  AND artist_id = $2
+		)
+	`
+
+	var isFollowing bool
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		userID,
+		artistID,
+	).Scan(
+		&isFollowing,
+	)
+	if err != nil {
+		return false, err
+	}
+
+	return isFollowing, nil
+}
+
+// FollowerCount returns the authoritative follower count for an artist.
+//
+// The count is derived from artist_follows rather than maintained as a
+// denormalized counter so it cannot drift from the underlying rows.
+func (r *ArtistFollowRepository) FollowerCount(
+	ctx context.Context,
+	artistID int,
+) (int64, error) {
+	query := `
+		SELECT COUNT(*)::bigint
+		FROM artist_follows
+		WHERE artist_id = $1
+	`
+
+	var count int64
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		artistID,
+	).Scan(
+		&count,
+	)
+	if err != nil {
+		return 0, err
+	}
+
+	return count, nil
+}
+
+// GetStatus returns both personalized follow state and the artist's
+// public follower count in one database round trip.
+func (r *ArtistFollowRepository) GetStatus(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (
+	bool,
+	int64,
+	error,
+) {
+	query := `
+		SELECT
+			EXISTS (
+				SELECT 1
+				FROM artist_follows
+				WHERE user_id = $1
+				  AND artist_id = $2
+			) AS is_following,
+			(
+				SELECT COUNT(*)::bigint
+				FROM artist_follows
+				WHERE artist_id = $2
+			) AS follower_count
+	`
+
+	var (
+		isFollowing   bool
+		followerCount int64
+	)
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		userID,
+		artistID,
+	).Scan(
+		&isFollowing,
+		&followerCount,
+	)
+	if err != nil {
+		return false, 0, err
+	}
+
+	return isFollowing, followerCount, nil
+}
+
+======================================================================
+FILE: internal/repository/reel.go
+======================================================================
+package repository
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"music-api/internal/models"
+)
+
+type ReelRepository struct {
+	db *pgxpool.Pool
+}
+
+func NewReelRepository(
+	db *pgxpool.Pool,
+) *ReelRepository {
+	return &ReelRepository{
+		db: db,
+	}
+}
+
+type reelRowScanner interface {
+	Scan(dest ...any) error
+}
+
+func reelColumns(prefix string) string {
+	return `
+		` + prefix + `id,
+		` + prefix + `creator_user_id,
+		` + prefix + `artist_id,
+		` + prefix + `video_url,
+		` + prefix + `video_public_id,
+		` + prefix + `poster_url,
+		` + prefix + `poster_public_id,
+		` + prefix + `caption,
+		` + prefix + `music_id,
+		` + prefix + `podcast_episode_id,
+		` + prefix + `live_session_id::text,
+		` + prefix + `duration_ms,
+		` + prefix + `music_start_ms,
+		` + prefix + `music_end_ms,
+		` + prefix + `music_volume,
+		` + prefix + `original_audio_volume,
+		` + prefix + `original_audio_muted,
+		` + prefix + `visibility,
+		` + prefix + `processing_status,
+		` + prefix + `moderation_status,
+		` + prefix + `published_at,
+		` + prefix + `view_count,
+		` + prefix + `like_count,
+		` + prefix + `comment_count,
+		` + prefix + `save_count,
+		` + prefix + `share_count,
+		` + prefix + `created_at,
+		` + prefix + `updated_at,
+		` + prefix + `deleted_at
+	`
+}
+
+func scanReel(
+	row reelRowScanner,
+) (models.Reel, error) {
+	var reel models.Reel
+
+	err := row.Scan(
+		&reel.ID,
+		&reel.CreatorUserID,
+		&reel.ArtistID,
+		&reel.VideoURL,
+		&reel.VideoPublicID,
+		&reel.PosterURL,
+		&reel.PosterPublicID,
+		&reel.Caption,
+		&reel.MusicID,
+		&reel.PodcastEpisodeID,
+		&reel.LiveSessionID,
+		&reel.DurationMS,
+		&reel.MusicStartMS,
+		&reel.MusicEndMS,
+		&reel.MusicVolume,
+		&reel.OriginalAudioVolume,
+		&reel.OriginalAudioMuted,
+		&reel.Visibility,
+		&reel.ProcessingStatus,
+		&reel.ModerationStatus,
+		&reel.PublishedAt,
+		&reel.ViewCount,
+		&reel.LikeCount,
+		&reel.CommentCount,
+		&reel.SaveCount,
+		&reel.ShareCount,
+		&reel.CreatedAt,
+		&reel.UpdatedAt,
+		&reel.DeletedAt,
+	)
+	if err != nil {
+		return models.Reel{}, err
+	}
+
+	return reel, nil
+}
+
+func (r *ReelRepository) Create(
+	ctx context.Context,
+	reel models.Reel,
+) (models.Reel, error) {
+	query := `
+		INSERT INTO reels (
+			creator_user_id,
+			artist_id,
+			video_url,
+			video_public_id,
+			poster_url,
+			poster_public_id,
+			caption,
+			music_id,
+			podcast_episode_id,
+			live_session_id,
+			duration_ms,
+			music_start_ms,
+			music_end_ms,
+			music_volume,
+			original_audio_volume,
+			original_audio_muted,
+			visibility,
+			processing_status,
+			moderation_status,
+			published_at
+		)
+		VALUES (
+			$1,
+			$2,
+			$3,
+			$4,
+			$5,
+			$6,
+			$7,
+			$8,
+			$9,
+			$10,
+			$11,
+			$12,
+			$13,
+			$14,
+			$15,
+			$16,
+			$17,
+			$18,
+			$19,
+			$20
+		)
+		RETURNING
+	` + reelColumns("")
+
+	return scanReel(
+		r.db.QueryRow(
+			ctx,
+			query,
+			reel.CreatorUserID,
+			reel.ArtistID,
+			reel.VideoURL,
+			reel.VideoPublicID,
+			reel.PosterURL,
+			reel.PosterPublicID,
+			reel.Caption,
+			reel.MusicID,
+			reel.PodcastEpisodeID,
+			reel.LiveSessionID,
+			reel.DurationMS,
+			reel.MusicStartMS,
+			reel.MusicEndMS,
+			reel.MusicVolume,
+			reel.OriginalAudioVolume,
+			reel.OriginalAudioMuted,
+			reel.Visibility,
+			reel.ProcessingStatus,
+			reel.ModerationStatus,
+			reel.PublishedAt,
+		),
+	)
+}
+
+func (r *ReelRepository) GetByID(
+	ctx context.Context,
+	id int64,
+) (models.Reel, error) {
+	query := `
+		SELECT
+	` + reelColumns("") + `
+		FROM reels
+		WHERE id = $1
+		  AND deleted_at IS NULL
+	`
+
+	return scanReel(
+		r.db.QueryRow(
+			ctx,
+			query,
+			id,
+		),
+	)
+}
+
+func (r *ReelRepository) GetPublicByID(
+	ctx context.Context,
+	id int64,
+	viewerUserID *int,
+) (models.ReelFeedItem, error) {
+	query := `
+		SELECT
+	` + reelFeedColumns("$2") + `
+		FROM reels r
+		JOIN users u
+		  ON u.id = r.creator_user_id
+		LEFT JOIN artists a
+		  ON a.id = r.artist_id
+		LEFT JOIN music m
+		  ON m.id = r.music_id
+		WHERE r.id = $1
+		  AND r.visibility = 'PUBLIC'
+		  AND r.processing_status = 'READY'
+		  AND r.moderation_status = 'APPROVED'
+		  AND r.published_at IS NOT NULL
+		  AND r.published_at <= NOW()
+		  AND r.deleted_at IS NULL
+	`
+
+	return scanReelFeedItem(
+		r.db.QueryRow(
+			ctx,
+			query,
+			id,
+			viewerUserID,
+		),
+	)
+}
+
+func (r *ReelRepository) GetPublicFeed(
+	ctx context.Context,
+	cursorPublishedAt *time.Time,
+	cursorID *int64,
+	limit int,
+	viewerUserID *int,
+	feed string,
+) ([]models.ReelFeedItem, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+
+	if limit > 100 {
+		limit = 100
+	}
+
+	feedFilter := ""
+
+	if feed == "following" {
+		feedFilter = `
+		  AND r.artist_id IS NOT NULL
+		  AND EXISTS (
+			SELECT 1
+			FROM artist_follows feed_follow
+			WHERE feed_follow.user_id = $4
+			  AND feed_follow.artist_id = r.artist_id
+		  )
+		`
+	}
+
+	query := `
+		SELECT
+	` + reelFeedColumns("$4") + `
+		FROM reels r
+		JOIN users u
+		  ON u.id = r.creator_user_id
+		LEFT JOIN artists a
+		  ON a.id = r.artist_id
+		LEFT JOIN music m
+		  ON m.id = r.music_id
+		WHERE r.visibility = 'PUBLIC'
+		  AND r.processing_status = 'READY'
+		  AND r.moderation_status = 'APPROVED'
+		  AND r.published_at IS NOT NULL
+		  AND r.published_at <= NOW()
+		  AND r.deleted_at IS NULL
+	` + feedFilter + `
+		  AND (
+			$1::timestamptz IS NULL
+			OR $2::bigint IS NULL
+			OR (r.published_at, r.id) < ($1, $2)
+		  )
+		ORDER BY
+			r.published_at DESC,
+			r.id DESC
+		LIMIT $3
+	`
+
+	rows, err := r.db.Query(
+		ctx,
+		query,
+		cursorPublishedAt,
+		cursorID,
+		limit,
+		viewerUserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make(
+		[]models.ReelFeedItem,
+		0,
+		limit,
+	)
+
+	for rows.Next() {
+		item, err := scanReelFeedItem(rows)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
+func (r *ReelRepository) GetByCreator(
+	ctx context.Context,
+	creatorUserID int64,
+	cursorCreatedAt *time.Time,
+	cursorID *int64,
+	limit int,
+) ([]models.ReelFeedItem, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+
+	if limit > 100 {
+		limit = 100
+	}
+
+	/*
+	 * Owner listing intentionally does NOT apply public-feed
+	 * eligibility rules.
+	 *
+	 * The creator must be able to see:
+	 * - pending Reels
+	 * - rejected / blocked Reels
+	 * - private / followers-only Reels
+	 * - unpublished Reels
+	 * - failed / processing Reels
+	 */
+	query := `
+		SELECT
+	` + reelFeedColumns("$1") + `
+		FROM reels r
+		JOIN users u
+		  ON u.id = r.creator_user_id
+		LEFT JOIN artists a
+		  ON a.id = r.artist_id
+		LEFT JOIN music m
+		  ON m.id = r.music_id
+		WHERE r.creator_user_id = $1
+		  AND r.deleted_at IS NULL
+		  AND (
+			$2::timestamptz IS NULL
+			OR $3::bigint IS NULL
+			OR (r.created_at, r.id) < ($2, $3)
+		  )
+		ORDER BY
+			r.created_at DESC,
+			r.id DESC
+		LIMIT $4
+	`
+
+	rows, err := r.db.Query(
+		ctx,
+		query,
+		creatorUserID,
+		cursorCreatedAt,
+		cursorID,
+		limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make(
+		[]models.ReelFeedItem,
+		0,
+		limit,
+	)
+
+	for rows.Next() {
+		item, err := scanReelFeedItem(rows)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
+func (r *ReelRepository) Update(
+	ctx context.Context,
+	reel models.Reel,
+) (models.Reel, error) {
+	query := `
+		UPDATE reels
+		SET
+			artist_id = $2,
+			video_url = $3,
+			video_public_id = $4,
+			poster_url = $5,
+			poster_public_id = $6,
+			caption = $7,
+			music_id = $8,
+			podcast_episode_id = $9,
+			live_session_id = $10,
+			duration_ms = $11,
+			music_start_ms = $12,
+			music_end_ms = $13,
+			music_volume = $14,
+			original_audio_volume = $15,
+			original_audio_muted = $16,
+			visibility = $17,
+			processing_status = $18,
+			moderation_status = $19,
+			published_at = $20,
+			updated_at = NOW()
+		WHERE id = $1
+		  AND deleted_at IS NULL
+		RETURNING
+	` + reelColumns("")
+
+	return scanReel(
+		r.db.QueryRow(
+			ctx,
+			query,
+			reel.ID,
+			reel.ArtistID,
+			reel.VideoURL,
+			reel.VideoPublicID,
+			reel.PosterURL,
+			reel.PosterPublicID,
+			reel.Caption,
+			reel.MusicID,
+			reel.PodcastEpisodeID,
+			reel.LiveSessionID,
+			reel.DurationMS,
+			reel.MusicStartMS,
+			reel.MusicEndMS,
+			reel.MusicVolume,
+			reel.OriginalAudioVolume,
+			reel.OriginalAudioMuted,
+			reel.Visibility,
+			reel.ProcessingStatus,
+			reel.ModerationStatus,
+			reel.PublishedAt,
+		),
+	)
+}
+
+func (r *ReelRepository) SoftDelete(
+	ctx context.Context,
+	id int64,
+) error {
+	commandTag, err := r.db.Exec(
+		ctx,
+		`
+			UPDATE reels
+			SET
+				deleted_at = NOW(),
+				updated_at = NOW()
+			WHERE id = $1
+			  AND deleted_at IS NULL
+		`,
+		id,
+	)
+	if err != nil {
+		return err
+	}
+
+	if commandTag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+
+	return nil
+}
+
+func reelFeedColumns(
+	viewerUserPlaceholder string,
+) string {
+	return `
+		r.id,
+		r.creator_user_id,
+		r.artist_id,
+		r.video_url,
+		r.video_public_id,
+		r.poster_url,
+		r.poster_public_id,
+		r.caption,
+		r.music_id,
+		r.podcast_episode_id,
+		r.live_session_id::text,
+		r.duration_ms,
+		r.music_start_ms,
+		r.music_end_ms,
+		r.music_volume,
+		r.original_audio_volume,
+		r.original_audio_muted,
+		r.visibility,
+		r.processing_status,
+		r.moderation_status,
+		r.published_at,
+		r.view_count,
+		r.like_count,
+		r.comment_count,
+		r.save_count,
+		r.share_count,
+		r.created_at,
+		r.updated_at,
+		r.deleted_at,
+
+		u.id,
+		u.name,
+
+		a.id,
+		a.name,
+		NULLIF(BTRIM(a.profile_image_url), ''),
+
+		m.id,
+		m.song_title,
+		m.artist_name,
+		NULLIF(BTRIM(m.image_url), ''),
+		NULLIF(BTRIM(m.audio_url), ''),
+
+		EXISTS (
+			SELECT 1
+			FROM reel_likes rl
+			WHERE rl.reel_id = r.id
+			  AND rl.user_id = ` + viewerUserPlaceholder + `
+		),
+
+		EXISTS (
+			SELECT 1
+			FROM reel_saves rs
+			WHERE rs.reel_id = r.id
+			  AND rs.user_id = ` + viewerUserPlaceholder + `
+		),
+
+		EXISTS (
+			SELECT 1
+			FROM artist_follows af
+			WHERE af.user_id = ` + viewerUserPlaceholder + `
+			  AND af.artist_id = r.artist_id
+		)
+	`
+}
+
+func scanReelFeedItem(
+	row reelRowScanner,
+) (models.ReelFeedItem, error) {
+	var (
+		item models.ReelFeedItem
+
+		creatorUserID int64
+		creatorName   string
+
+		artistID              *int64
+		artistName            *string
+		artistProfileImageURL *string
+
+		musicID         *int64
+		musicTitle      *string
+		musicArtistName *string
+		musicImageURL   *string
+		musicAudioURL   *string
+	)
+
+	err := row.Scan(
+		&item.Reel.ID,
+		&item.Reel.CreatorUserID,
+		&item.Reel.ArtistID,
+		&item.Reel.VideoURL,
+		&item.Reel.VideoPublicID,
+		&item.Reel.PosterURL,
+		&item.Reel.PosterPublicID,
+		&item.Reel.Caption,
+		&item.Reel.MusicID,
+		&item.Reel.PodcastEpisodeID,
+		&item.Reel.LiveSessionID,
+		&item.Reel.DurationMS,
+		&item.Reel.MusicStartMS,
+		&item.Reel.MusicEndMS,
+		&item.Reel.MusicVolume,
+		&item.Reel.OriginalAudioVolume,
+		&item.Reel.OriginalAudioMuted,
+		&item.Reel.Visibility,
+		&item.Reel.ProcessingStatus,
+		&item.Reel.ModerationStatus,
+		&item.Reel.PublishedAt,
+		&item.Reel.ViewCount,
+		&item.Reel.LikeCount,
+		&item.Reel.CommentCount,
+		&item.Reel.SaveCount,
+		&item.Reel.ShareCount,
+		&item.Reel.CreatedAt,
+		&item.Reel.UpdatedAt,
+		&item.Reel.DeletedAt,
+
+		&creatorUserID,
+		&creatorName,
+
+		&artistID,
+		&artistName,
+		&artistProfileImageURL,
+
+		&musicID,
+		&musicTitle,
+		&musicArtistName,
+		&musicImageURL,
+		&musicAudioURL,
+
+		&item.Viewer.Liked,
+		&item.Viewer.Saved,
+		&item.Viewer.FollowedCreator,
+	)
+	if err != nil {
+		return models.ReelFeedItem{}, err
+	}
+
+	item.Creator = &models.ReelCreatorSummary{
+		UserID: creatorUserID,
+		Name:   creatorName,
+	}
+
+	if artistID != nil && artistName != nil {
+		item.Artist = &models.ReelArtistSummary{
+			ID:              *artistID,
+			Name:            *artistName,
+			ProfileImageURL: artistProfileImageURL,
+		}
+
+		item.Creator.Avatar = artistProfileImageURL
+	}
+
+	if musicID != nil &&
+		musicTitle != nil &&
+		musicArtistName != nil {
+		item.Music = &models.ReelMusicSummary{
+			ID:         *musicID,
+			Title:      *musicTitle,
+			ArtistName: *musicArtistName,
+			ImageURL:   musicImageURL,
+			AudioURL:   musicAudioURL,
+		}
+	}
+
+	return item, nil
+}
+
+======================================================================
+FILE: internal/models/reel.go
+======================================================================
+package models
+
+import "time"
+
+type ReelVisibility string
+
+const (
+	ReelVisibilityPublic    ReelVisibility = "PUBLIC"
+	ReelVisibilityFollowers ReelVisibility = "FOLLOWERS"
+	ReelVisibilityPrivate   ReelVisibility = "PRIVATE"
+)
+
+type ReelProcessingStatus string
+
+const (
+	ReelProcessingPending    ReelProcessingStatus = "PENDING"
+	ReelProcessingProcessing ReelProcessingStatus = "PROCESSING"
+	ReelProcessingReady      ReelProcessingStatus = "READY"
+	ReelProcessingFailed     ReelProcessingStatus = "FAILED"
+)
+
+type ReelModerationStatus string
+
+const (
+	ReelModerationPending  ReelModerationStatus = "PENDING"
+	ReelModerationApproved ReelModerationStatus = "APPROVED"
+	ReelModerationRejected ReelModerationStatus = "REJECTED"
+	ReelModerationBlocked  ReelModerationStatus = "BLOCKED"
+)
+
+type Reel struct {
+	ID int64 `json:"id"`
+
+	CreatorUserID int64  `json:"creator_user_id"`
+	ArtistID      *int64 `json:"artist_id,omitempty"`
+
+	VideoURL      string  `json:"video_url"`
+	VideoPublicID *string `json:"-"`
+
+	PosterURL      *string `json:"poster_url,omitempty"`
+	PosterPublicID *string `json:"-"`
+
+	Caption *string `json:"caption,omitempty"`
+
+	MusicID          *int64  `json:"music_id,omitempty"`
+	PodcastEpisodeID *int64  `json:"podcast_episode_id,omitempty"`
+	LiveSessionID    *string `json:"live_session_id,omitempty"`
+
+	DurationMS int64 `json:"duration_ms"`
+
+	MusicStartMS        *int64  `json:"music_start_ms,omitempty"`
+	MusicEndMS          *int64  `json:"music_end_ms,omitempty"`
+	MusicVolume         float64 `json:"music_volume"`
+	OriginalAudioVolume float64 `json:"original_audio_volume"`
+	OriginalAudioMuted  bool    `json:"original_audio_muted"`
+
+	Visibility       ReelVisibility       `json:"visibility"`
+	ProcessingStatus ReelProcessingStatus `json:"processing_status"`
+	ModerationStatus ReelModerationStatus `json:"moderation_status"`
+
+	PublishedAt *time.Time `json:"published_at,omitempty"`
+
+	ViewCount    int64 `json:"view_count"`
+	LikeCount    int64 `json:"like_count"`
+	CommentCount int64 `json:"comment_count"`
+	SaveCount    int64 `json:"save_count"`
+	ShareCount   int64 `json:"share_count"`
+
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+}
+
+type ReelFeedItem struct {
+	Reel Reel `json:"reel"`
+
+	Creator *ReelCreatorSummary `json:"creator,omitempty"`
+	Artist  *ReelArtistSummary  `json:"artist,omitempty"`
+	Music   *ReelMusicSummary   `json:"music,omitempty"`
+
+	Viewer ReelViewerState `json:"viewer"`
+}
+
+type ReelCreatorSummary struct {
+	UserID int64   `json:"user_id"`
+	Name   string  `json:"name"`
+	Avatar *string `json:"avatar,omitempty"`
+}
+
+type ReelArtistSummary struct {
+	ID              int64   `json:"id"`
+	Name            string  `json:"name"`
+	ProfileImageURL *string `json:"profile_image_url,omitempty"`
+}
+
+type ReelMusicSummary struct {
+	ID         int64   `json:"id"`
+	Title      string  `json:"title"`
+	ArtistName string  `json:"artist_name"`
+	ImageURL   *string `json:"image_url,omitempty"`
+	AudioURL   *string `json:"audio_url,omitempty"`
+}
+
+type ReelViewerState struct {
+	Liked           bool `json:"liked"`
+	Saved           bool `json:"saved"`
+	FollowedCreator bool `json:"followed_creator"`
+}
+
+type ReelFeedResponse struct {
+	Items      []ReelFeedItem `json:"items"`
+	NextCursor *string        `json:"next_cursor,omitempty"`
+	HasMore    bool           `json:"has_more"`
+}
+
+======================================================================
+FILE: internal/middleware/auth.go
+======================================================================
+package middleware
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"music-api/internal/models"
+	"music-api/internal/repository"
+	"music-api/internal/services"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type authContextKey string
+
+const (
+	userIDKey       authContextKey = "user_id"
+	artistIDKey     authContextKey = "artist_id"
+	platformRoleKey authContextKey = "platform_role"
+)
+
+type authErrorResponse struct {
+	Error authAPIError `json:"error"`
+}
+
+type authAPIError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// JWTAuth authenticates both the new user tokens and temporary legacy
+// artist tokens.
+func JWTAuth(
+	jwtService *services.JWTService,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			authHeader := strings.TrimSpace(
+				r.Header.Get("Authorization"),
+			)
+
+			if authHeader == "" {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"AUTHENTICATION_REQUIRED",
+					"authorization token is required",
+				)
+				return
+			}
+
+			parts := strings.Fields(
+				authHeader,
+			)
+
+			if len(parts) != 2 ||
+				!strings.EqualFold(
+					parts[0],
+					"Bearer",
+				) ||
+				parts[1] == "" {
+
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_AUTHORIZATION_HEADER",
+					"authorization header must use Bearer token",
+				)
+				return
+			}
+
+			identity, err :=
+				jwtService.ValidateIdentity(
+					parts[1],
+				)
+
+			if err != nil {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_TOKEN",
+					"invalid or expired authentication token",
+				)
+				return
+			}
+
+			ctx := r.Context()
+
+			if identity.UserID > 0 {
+				SetUserID(
+					ctx,
+					strconv.Itoa(
+						identity.UserID,
+					),
+				)
+
+				ctx = WithUserID(
+					ctx,
+					identity.UserID,
+				)
+			}
+
+			// Temporary support for old artist JWTs.
+			if identity.ArtistID > 0 {
+				SetUserID(
+					ctx,
+					strconv.Itoa(
+						identity.ArtistID,
+					),
+				)
+
+				ctx = context.WithValue(
+					ctx,
+					artistIDKey,
+					identity.ArtistID,
+				)
+			}
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// RequireVerifiedUser ensures that the authenticated user has
+// verified ownership of their email address.
+//
+// This middleware must run after JWTAuth.
+func RequireVerifiedUser(
+	userRepo UserLookup,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			userID, ok :=
+				UserIDFromContext(
+					r.Context(),
+				)
+
+			if !ok {
+				// Legacy artist tokens do not contain user_id.
+				//
+				// We intentionally do not treat artist_id as user_id.
+				// Those are separate identities and their numeric values
+				// must never be assumed to match.
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"USER_AUTHENTICATION_REQUIRED",
+					"a user authentication token is required for this action",
+				)
+				return
+			}
+
+			user, err :=
+				userRepo.GetByID(
+					r.Context(),
+					userID,
+				)
+
+			if err != nil {
+				if errors.Is(
+					err,
+					pgx.ErrNoRows,
+				) {
+					writeAuthError(
+						w,
+						http.StatusUnauthorized,
+						"USER_NOT_FOUND",
+						"authenticated user could not be found",
+					)
+					return
+				}
+
+				writeAuthError(
+					w,
+					http.StatusInternalServerError,
+					"INTERNAL_ERROR",
+					"failed to verify user account",
+				)
+				return
+			}
+
+			// Suspension is enforced here, on every authenticated
+			// request, rather than at token issue time. The JWT is
+			// long-lived (24h); re-checking the account row means a
+			// suspension takes effect immediately even for tokens
+			// issued before the suspension.
+			if user.IsSuspended {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ACCOUNT_SUSPENDED",
+					"this account has been suspended",
+				)
+				return
+			}
+
+			if !user.EmailVerified {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"EMAIL_VERIFICATION_REQUIRED",
+					"verify your email address before performing this action",
+				)
+				return
+			}
+
+			next.ServeHTTP(
+				w,
+				r,
+			)
+		},
+	)
+}
+
+// UserLookup is the minimal user-repository surface the admin
+// authorization middleware needs. *repository.UserRepository
+// satisfies it, so the wiring in cmd/server stays unchanged while
+// the middleware remains unit-testable without a database.
+type UserLookup interface {
+	GetByID(
+		ctx context.Context,
+		id int,
+	) (models.User, error)
+}
+
+// RequireAdmin restricts a route to ADMIN and SUPER_ADMIN users.
+//
+// Like RequireVerifiedUser, it re-reads the user row on every
+// request. The platform role lives only in the database — never in
+// the JWT — so role changes take effect immediately, and suspended
+// admins are rejected even with a still-valid token.
+//
+// On success the caller's platform role is stored in the request
+// context so admin services can apply privilege rules (for example,
+// ADMIN may not suspend SUPER_ADMIN) without a second lookup.
+//
+// This middleware must run after JWTAuth.
+func RequireAdmin(
+	userRepo UserLookup,
+	next http.Handler,
+) http.Handler {
+	return requirePlatformRole(
+		userRepo,
+		next,
+		false,
+	)
+}
+
+// RequireSuperAdmin restricts a route to SUPER_ADMIN users only.
+// It must run after JWTAuth.
+func RequireSuperAdmin(
+	userRepo UserLookup,
+	next http.Handler,
+) http.Handler {
+	return requirePlatformRole(
+		userRepo,
+		next,
+		true,
+	)
+}
+
+func requirePlatformRole(
+	userRepo UserLookup,
+	next http.Handler,
+	superAdminOnly bool,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			userID, ok :=
+				UserIDFromContext(
+					r.Context(),
+				)
+
+			if !ok {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"USER_AUTHENTICATION_REQUIRED",
+					"a user authentication token is required for this action",
+				)
+				return
+			}
+
+			user, err :=
+				userRepo.GetByID(
+					r.Context(),
+					userID,
+				)
+
+			if err != nil {
+				if errors.Is(
+					err,
+					pgx.ErrNoRows,
+				) {
+					writeAuthError(
+						w,
+						http.StatusUnauthorized,
+						"USER_NOT_FOUND",
+						"authenticated user could not be found",
+					)
+					return
+				}
+
+				writeAuthError(
+					w,
+					http.StatusInternalServerError,
+					"INTERNAL_ERROR",
+					"failed to verify user account",
+				)
+				return
+			}
+
+			if user.IsSuspended {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ACCOUNT_SUSPENDED",
+					"this account has been suspended",
+				)
+				return
+			}
+
+			if user.PlatformRole != models.PlatformRoleAdmin &&
+				user.PlatformRole != models.PlatformRoleSuperAdmin {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ADMIN_REQUIRED",
+					"administrator privileges are required for this action",
+				)
+				return
+			}
+
+			if superAdminOnly &&
+				user.PlatformRole != models.PlatformRoleSuperAdmin {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"SUPER_ADMIN_REQUIRED",
+					"super administrator privileges are required for this action",
+				)
+				return
+			}
+
+			ctx := context.WithValue(
+				r.Context(),
+				platformRoleKey,
+				user.PlatformRole,
+			)
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// RequireArtist converts the authenticated user identity into an artist
+// identity for artist-only routes.
+//
+// Legacy artist tokens already contain artist_id and pass through.
+func RequireArtist(
+	artistRepo *repository.ArtistRepository,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			// Temporary legacy compatibility.
+			if _, ok :=
+				ArtistIDFromContext(
+					r.Context(),
+				); ok {
+
+				next.ServeHTTP(
+					w,
+					r,
+				)
+				return
+			}
+
+			userID, ok :=
+				UserIDFromContext(
+					r.Context(),
+				)
+
+			if !ok {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"AUTHENTICATION_REQUIRED",
+					"user authentication is required",
+				)
+				return
+			}
+
+			artist, err :=
+				artistRepo.GetByUserID(
+					r.Context(),
+					userID,
+				)
+
+			if err != nil {
+				if errors.Is(
+					err,
+					pgx.ErrNoRows,
+				) {
+					writeAuthError(
+						w,
+						http.StatusForbidden,
+						"ARTIST_PROFILE_REQUIRED",
+						"an artist profile is required for this action",
+					)
+					return
+				}
+
+				writeAuthError(
+					w,
+					http.StatusInternalServerError,
+					"INTERNAL_ERROR",
+					"failed to verify artist profile",
+				)
+				return
+			}
+
+			ctx := context.WithValue(
+				r.Context(),
+				artistIDKey,
+				artist.ID,
+			)
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// WithUserID returns a context carrying an authenticated user identity.
+//
+// Authentication middleware uses the same private context key. Keeping both
+// the writer and reader in this package prevents handlers and tests from
+// depending on the underlying context-key representation.
+func WithUserID(
+	ctx context.Context,
+	userID int,
+) context.Context {
+	if userID <= 0 {
+		return ctx
+	}
+
+	return context.WithValue(
+		ctx,
+		userIDKey,
+		userID,
+	)
+}
+
+func UserIDFromContext(
+	ctx context.Context,
+) (int, bool) {
+	userID, ok :=
+		ctx.Value(
+			userIDKey,
+		).(int)
+
+	if !ok || userID <= 0 {
+		return 0, false
+	}
+
+	return userID, true
+}
+
+func ArtistIDFromContext(
+	ctx context.Context,
+) (int, bool) {
+	artistID, ok :=
+		ctx.Value(
+			artistIDKey,
+		).(int)
+
+	if !ok || artistID <= 0 {
+		return 0, false
+	}
+
+	return artistID, true
+}
+
+// PlatformRoleFromContext returns the platform role stored by
+// RequireAdmin / RequireSuperAdmin. The bool is false on routes that
+// do not run through those middlewares.
+func PlatformRoleFromContext(
+	ctx context.Context,
+) (string, bool) {
+	role, ok :=
+		ctx.Value(
+			platformRoleKey,
+		).(string)
+
+	if !ok || role == "" {
+		return "", false
+	}
+
+	return role, true
+}
+
+func writeAuthError(
+	w http.ResponseWriter,
+	status int,
+	code string,
+	message string,
+) {
+	w.Header().Set(
+		"Content-Type",
+		"application/json",
+	)
+
+	w.WriteHeader(status)
+
+	_ = json.NewEncoder(
+		w,
+	).Encode(
+		authErrorResponse{
+			Error: authAPIError{
+				Code:    code,
+				Message: message,
+			},
+		},
+	)
+}
+
+// OptionalJWTAuth preserves public access while attaching a user identity
+// when a valid Bearer token is supplied.
+//
+// No Authorization header:
+//
+//	request continues anonymously.
+//
+// Authorization header supplied:
+//
+//	it must be a valid Bearer token; malformed or expired credentials
+//	receive the same authentication errors as protected routes.
+func OptionalJWTAuth(
+	jwtService *services.JWTService,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			authHeader := strings.TrimSpace(
+				r.Header.Get("Authorization"),
+			)
+
+			if authHeader == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			parts := strings.Fields(authHeader)
+
+			if len(parts) != 2 ||
+				!strings.EqualFold(parts[0], "Bearer") ||
+				parts[1] == "" {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_AUTHORIZATION_HEADER",
+					"authorization header must use Bearer token",
+				)
+				return
+			}
+
+			identity, err :=
+				jwtService.ValidateIdentity(
+					parts[1],
+				)
+			if err != nil {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_TOKEN",
+					"invalid or expired authentication token",
+				)
+				return
+			}
+
+			ctx := r.Context()
+
+			/*
+			 * Reel personalization is user-specific.
+			 *
+			 * Temporary legacy artist-only tokens intentionally remain
+			 * anonymous here because artist_id and user_id are different
+			 * identities and must never be treated as interchangeable.
+			 */
+			if identity.UserID > 0 {
+				SetUserID(
+					ctx,
+					strconv.Itoa(identity.UserID),
+				)
+
+				ctx = WithUserID(
+					ctx,
+					identity.UserID,
+				)
+			}
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// OptionalJWTAuth preserves public access while attaching a user identity
+// when a valid Bearer token is supplied.
+//
+// No Authorization header:
+//
+//	request continues anonymously.
+//
+// Authorization header supplied:
+//
+//	it must be a valid Bearer token; malformed or expired credentials
+//	receive the same authentication errors as protected routes.
+
+======================================================================
+FILE: internal/services/artist_follow.go
+======================================================================
+package services
+
+import (
+	"context"
+	"errors"
+
+	"music-api/internal/models"
+	"music-api/internal/repository"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var (
+	ErrInvalidFollowUserID = errors.New(
+		"invalid user ID",
+	)
+
+	ErrInvalidFollowArtistID = errors.New(
+		"invalid artist ID",
+	)
+
+	ErrFollowArtistNotFound = errors.New(
+		"artist not found",
+	)
+
+	ErrCannotFollowOwnArtist = errors.New(
+		"cannot follow your own artist profile",
+	)
+)
+
+// ArtistFollowStatus contains the current user's follow relationship
+// with an artist and the artist's authoritative follower count.
+type ArtistFollowStatus struct {
+	IsFollowing   bool  `json:"is_following"`
+	FollowerCount int64 `json:"follower_count"`
+}
+
+type ArtistFollowService struct {
+	followRepo *repository.ArtistFollowRepository
+	artistRepo *repository.ArtistRepository
+}
+
+func NewArtistFollowService(
+	followRepo *repository.ArtistFollowRepository,
+	artistRepo *repository.ArtistRepository,
+) *ArtistFollowService {
+	return &ArtistFollowService{
+		followRepo: followRepo,
+		artistRepo: artistRepo,
+	}
+}
+
+func (s *ArtistFollowService) Follow(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (ArtistFollowStatus, error) {
+	_, err := s.validateRelationship(
+		ctx,
+		userID,
+		artistID,
+		true,
+	)
+	if err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	if err := s.followRepo.Follow(
+		ctx,
+		userID,
+		artistID,
+	); err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	return s.GetStatus(
+		ctx,
+		userID,
+		artistID,
+	)
+}
+
+func (s *ArtistFollowService) Unfollow(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (ArtistFollowStatus, error) {
+	_, err := s.validateRelationship(
+		ctx,
+		userID,
+		artistID,
+		false,
+	)
+	if err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	if err := s.followRepo.Unfollow(
+		ctx,
+		userID,
+		artistID,
+	); err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	return s.GetStatus(
+		ctx,
+		userID,
+		artistID,
+	)
+}
+
+func (s *ArtistFollowService) GetStatus(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (ArtistFollowStatus, error) {
+	_, err := s.validateRelationship(
+		ctx,
+		userID,
+		artistID,
+		false,
+	)
+	if err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	isFollowing,
+		followerCount,
+		err := s.followRepo.GetStatus(
+		ctx,
+		userID,
+		artistID,
+	)
+	if err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	return ArtistFollowStatus{
+		IsFollowing:   isFollowing,
+		FollowerCount: followerCount,
+	}, nil
+}
+
+func (s *ArtistFollowService) GetFollowerCount(
+	ctx context.Context,
+	artistID int,
+) (int64, error) {
+	if artistID <= 0 {
+		return 0,
+			ErrInvalidFollowArtistID
+	}
+
+	_, err := s.artistRepo.GetByID(
+		ctx,
+		artistID,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0,
+				ErrFollowArtistNotFound
+		}
+
+		return 0, err
+	}
+
+	return s.followRepo.FollowerCount(
+		ctx,
+		artistID,
+	)
+}
+
+func (s *ArtistFollowService) validateRelationship(
+	ctx context.Context,
+	userID int,
+	artistID int,
+	disallowSelf bool,
+) (models.Artist, error) {
+	if userID <= 0 {
+		return models.Artist{},
+			ErrInvalidFollowUserID
+	}
+
+	if artistID <= 0 {
+		return models.Artist{},
+			ErrInvalidFollowArtistID
+	}
+
+	artist, err := s.artistRepo.GetByID(
+		ctx,
+		artistID,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.Artist{},
+				ErrFollowArtistNotFound
+		}
+
+		return models.Artist{}, err
+	}
+
+	if disallowSelf &&
+		artist.UserID == userID {
+		return models.Artist{},
+			ErrCannotFollowOwnArtist
+	}
+
+	return artist, nil
+}
+
+======================================================================
+FILE: migrations/0057_reel_social_follows.up.sql
+======================================================================
+-- Salemx Reels social graph: independent of artist_follows.
+BEGIN;
+
+CREATE TABLE reel_user_follows (
+    follower_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    followed_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (follower_user_id, followed_user_id),
+    CONSTRAINT reel_user_follows_no_self CHECK (follower_user_id <> followed_user_id)
+);
+
+CREATE INDEX idx_reel_user_follows_followed_created
+    ON reel_user_follows (followed_user_id, created_at DESC, follower_user_id);
+CREATE INDEX idx_reel_user_follows_follower_created
+    ON reel_user_follows (follower_user_id, created_at DESC, followed_user_id);
+
+CREATE TABLE reel_follow_notifications (
+    id BIGSERIAL PRIMARY KEY,
+    recipient_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    actor_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    follow_created_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at TIMESTAMPTZ,
+    CONSTRAINT reel_follow_notification_not_self CHECK (recipient_user_id <> actor_user_id),
+    CONSTRAINT reel_follow_notification_unique UNIQUE (recipient_user_id, actor_user_id, follow_created_at)
+);
+CREATE INDEX idx_reel_follow_notifications_recipient
+    ON reel_follow_notifications (recipient_user_id, created_at DESC, id DESC);
+
+CREATE TABLE reel_celebration_events (
+    id BIGSERIAL PRIMARY KEY,
+    notification_id BIGINT NOT NULL UNIQUE
+        REFERENCES reel_follow_notifications(id) ON DELETE CASCADE,
+    recipient_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    actor_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL CHECK (reason IN ('VERIFIED_ARTIST', 'LARGE_REEL_CREATOR')),
+    actor_reel_follower_count_at_follow BIGINT NOT NULL DEFAULT 0
+        CHECK (actor_reel_follower_count_at_follow >= 0),
+    recipient_reel_follower_count_at_follow BIGINT NOT NULL DEFAULT 0
+        CHECK (recipient_reel_follower_count_at_follow >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    shown_at TIMESTAMPTZ,
+    CONSTRAINT reel_celebration_not_self CHECK (recipient_user_id <> actor_user_id)
+);
+CREATE INDEX idx_reel_celebrations_pending
+    ON reel_celebration_events (recipient_user_id, created_at, id)
+    WHERE shown_at IS NULL;
+
+COMMIT;
+
+MAIN.GO LINES 1-160
+1: package main
+2: 
+3: import (
+4: 	"context"
+5: 	"errors"
+6: 	"log"
+7: 	"net/http"
+8: 	"os"
+9: 	"os/signal"
+10: 	"syscall"
+11: 	"time"
+12: 
+13: 	"music-api/internal/config"
+14: 	"music-api/internal/database"
+15: 	"music-api/internal/handler"
+16: 	"music-api/internal/middleware"
+17: 	"music-api/internal/repository"
+18: 	"music-api/internal/services"
+19: )
+20: 
+21: func main() {
+22: 	// =========================
+23: 	// CONFIGURATION
+24: 	// =========================
+25: 
+26: 	cfg, err := config.Load()
+27: 	if err != nil {
+28: 		log.Fatalf(
+29: 			"failed to load configuration: %v",
+30: 			err,
+31: 		)
+32: 	}
+33: 
+34: 	// =========================
+35: 	// OPTIONAL PRIVATE OBJECT STORAGE
+36: 	// =========================
+37: 
+38: 	ctx, stopBackground := context.WithCancel(context.Background())
+39: 	defer stopBackground()
+40: 
+41: 	privateStorageConfig :=
+42: 		services.S3PrivateObjectStorageConfig{
+43: 			Endpoint: cfg.PrivateObjectStorageEndpoint,
+44: 
+45: 			Region: cfg.PrivateObjectStorageRegion,
+46: 
+47: 			Bucket: cfg.PrivateObjectStorageBucket,
+48: 
+49: 			AccessKeyID: cfg.PrivateObjectStorageAccessKeyID,
+50: 
+51: 			SecretAccessKey: cfg.PrivateObjectStorageSecretAccessKey,
+52: 
+53: 			UsePathStyle: cfg.PrivateObjectStorageUsePathStyle,
+54: 		}
+55: 
+56: 	var privateObjectStorage services.PrivateObjectStorage
+57: 
+58: 	if privateStorageConfig.Configured() {
+59: 		s3Storage, storageErr :=
+60: 			services.NewS3PrivateObjectStorage(
+61: 				ctx,
+62: 				privateStorageConfig,
+63: 			)
+64: 		if storageErr != nil {
+65: 			log.Fatalf(
+66: 				"failed to configure private object storage: %v",
+67: 				storageErr,
+68: 			)
+69: 		}
+70: 
+71: 		privateObjectStorage = s3Storage
+72: 
+73: 		log.Printf(
+74: 			"private object storage configured for bulk catalog staging",
+75: 		)
+76: 	} else {
+77: 		log.Printf(
+78: 			"private object storage is not configured; bulk catalog package staging is unavailable",
+79: 		)
+80: 	}
+81: 
+82: 	// =========================
+83: 	// DATABASE
+84: 	// =========================
+85: 
+86: 	db, err := database.Connect(
+87: 		ctx,
+88: 		cfg.DatabaseURL,
+89: 	)
+90: 	if err != nil {
+91: 		log.Fatalf(
+92: 			"failed to connect to database: %v",
+93: 			err,
+94: 		)
+95: 	}
+96: 	defer db.Close()
+97: 
+98: 	// =========================
+99: 	// REPOSITORIES
+100: 	// =========================
+101: 
+102: 	musicRepo :=
+103: 		repository.NewMusicRepository(
+104: 			db.Pool,
+105: 		)
+106: 
+107: 	artistRepo :=
+108: 		repository.NewArtistRepository(
+109: 			db.Pool,
+110: 		)
+111: 
+112: 	artistFollowRepo :=
+113: 		repository.NewArtistFollowRepository(
+114: 			db.Pool,
+115: 		)
+116: 
+117: 	userRepo :=
+118: 		repository.NewUserRepository(
+119: 			db.Pool,
+120: 		)
+121: 
+122: 	authSessionRepo :=
+123: 		repository.NewAuthSessionRepository(
+124: 			db.Pool,
+125: 		)
+126: 
+127: 	authIdentityRepo :=
+128: 		repository.NewAuthIdentityRepository(
+129: 			db.Pool,
+130: 		)
+131: 	userMusicLikeRepo :=
+132: 		repository.NewUserMusicLikeRepository(
+133: 			db.Pool,
+134: 		)
+135: 
+136: 	playlistRepo :=
+137: 		repository.NewPlaylistRepository(
+138: 			db.Pool,
+139: 		)
+140: 
+141: 	releaseRepo :=
+142: 		repository.NewReleaseRepository(
+143: 			db.Pool,
+144: 		)
+145: 
+146: 	searchRepo :=
+147: 		repository.NewSearchRepository(
+148: 			db.Pool,
+149: 		)
+150: 
+151: 	discoveryRepo :=
+152: 		repository.NewDiscoveryRepository(
+153: 			db.Pool,
+154: 		)
+155: 
+156: 	moodRepo :=
+157: 		repository.NewMoodRepository(
+158: 			db.Pool,
+159: 		)
+160: 
+
+MAIN.GO LINES 250-570
+250: 	platformSettingsService :=
+251: 		services.NewPlatformSettingsService(
+252: 			platformSettingsRepo,
+253: 		)
+254: 
+255: 	platformMoodMediaService :=
+256: 		services.NewPlatformMoodMediaService(
+257: 			platformMoodMediaRepo,
+258: 		)
+259: 	homePromotionService :=
+260: 		services.NewHomePromotionService(
+261: 			homePromotionRepo,
+262: 		)
+263: 
+264: 	discoveryService :=
+265: 		services.NewDiscoveryService(
+266: 			discoveryRepo,
+267: 		)
+268: 
+269: 	moodService :=
+270: 		services.NewMoodService(
+271: 			moodRepo,
+272: 		)
+273: 
+274: 	artistService :=
+275: 		services.NewArtistService(
+276: 			artistRepo,
+277: 		)
+278: 
+279: 	artistFollowService :=
+280: 		services.NewArtistFollowService(
+281: 			artistFollowRepo,
+282: 			artistRepo,
+283: 		)
+284: 
+285: 	userService :=
+286: 		services.NewUserService(
+287: 			userRepo,
+288: 		)
+289: 
+290: 	lyricsService :=
+291: 		services.NewLyricsService(
+292: 			lyricsRepo,
+293: 		)
+294: 
+295: 	playbackService :=
+296: 		services.NewPlaybackService(
+297: 			playbackRepo,
+298: 		)
+299: 
+300: 	recommendationService :=
+301: 		services.NewRecommendationService(
+302: 			recommendationRepo,
+303: 		)
+304: 
+305: 	podcastService :=
+306: 		services.NewPodcastService(
+307: 			podcastRepo,
+308: 		)
+309: 
+310: 	podcastPlaybackService :=
+311: 		services.NewPodcastPlaybackService(
+312: 			podcastPlaybackRepo,
+313: 		)
+314: 
+315: 	// LiveKit is OPTIONAL: when its env vars are unset the
+316: 	// service simply reports itself unconfigured and the
+317: 	// token endpoints return a controlled 503. Scheduling
+318: 	// and state management work without a provider.
+319: 	liveKitService :=
+320: 		services.NewLiveKitService(
+321: 			cfg.LiveKitURL,
+322: 			cfg.LiveKitAPIKey,
+323: 			cfg.LiveKitAPISecret,
+324: 		)
+325: 
+326: 	if liveKitService.Configured() {
+327: 		log.Printf(
+328: 			"LiveKit configured: url=%s api_key_length=%d",
+329: 			cfg.LiveKitURL,
+330: 			len(cfg.LiveKitAPIKey),
+331: 		)
+332: 	} else {
+333: 		log.Printf(
+334: 			"LiveKit is not configured; live-room token endpoints are unavailable",
+335: 		)
+336: 	}
+337: 
+338: 	podcastLiveService :=
+339: 		services.NewPodcastLiveService(
+340: 			podcastLiveRepo,
+341: 			podcastRepo,
+342: 			liveKitService,
+343: 		)
+344: 
+345: 	adminUserService :=
+346: 		services.NewAdminUserService(
+347: 			adminRepo,
+348: 			userRepo,
+349: 			artistRepo,
+350: 		)
+351: 
+352: 	adminCatalogService :=
+353: 		services.NewAdminCatalogService(
+354: 			adminCatalogRepo,
+355: 		)
+356: 
+357: 	adminModerationService :=
+358: 		services.NewAdminModerationService(
+359: 			adminRepo,
+360: 		)
+361: 
+362: 	adminLiveService :=
+363: 		services.NewAdminLiveService(
+364: 			adminRepo,
+365: 		)
+366: 
+367: 	reportService :=
+368: 		services.NewReportService(
+369: 			adminRepo,
+370: 			userRepo,
+371: 			artistRepo,
+372: 			musicRepo,
+373: 			releaseRepo,
+374: 			podcastRepo,
+375: 			podcastLiveRepo,
+376: 		)
+377: 
+378: 	adminReportService :=
+379: 		services.NewAdminReportService(
+380: 			adminRepo,
+381: 		)
+382: 
+383: 	adminAuditService :=
+384: 		services.NewAdminAuditService(
+385: 			adminRepo,
+386: 		)
+387: 
+388: 	creatorAnalyticsService :=
+389: 		services.NewCreatorAnalyticsService(
+390: 			creatorAnalyticsRepo,
+391: 		)
+392: 
+393: 	jwtService :=
+394: 		services.NewJWTService(
+395: 			cfg.JWTSecret,
+396: 		)
+397: 
+398: 	authSessionService :=
+399: 		services.NewAuthSessionService(
+400: 			authSessionRepo,
+401: 			userRepo,
+402: 			jwtService,
+403: 		)
+404: 
+405: 	googleAuthService :=
+406: 		services.NewGoogleAuthService(
+407: 			userService,
+408: 			authIdentityRepo,
+409: 			os.Getenv("GOOGLE_WEB_CLIENT_ID"),
+410: 		)
+411: 	// =========================
+412: 	// CLOUDFLARE R2 MEDIA STORAGE
+413: 	// =========================
+414: 
+415: 	r2Config := services.R2StorageConfig{
+416: 		AccountID:       cfg.R2AccountID,
+417: 		AccessKeyID:     cfg.R2AccessKeyID,
+418: 		SecretAccessKey: cfg.R2SecretAccessKey,
+419: 		BucketName:      cfg.R2BucketName,
+420: 		Endpoint:        cfg.R2Endpoint,
+421: 		PublicURL:       cfg.R2PublicURL,
+422: 		Region:          cfg.R2Region,
+423: 	}
+424: 
+425: 	var mediaStorage *services.R2StorageService
+426: 	if err := r2Config.Validate(); err != nil {
+427: 		log.Printf("Cloudflare R2 media storage is not fully configured: %v", err)
+428: 	} else {
+429: 		r2Storage, err := services.NewR2StorageService(ctx, r2Config)
+430: 		if err != nil {
+431: 			log.Fatalf("failed to initialize Cloudflare R2 media storage: %v", err)
+432: 		}
+433: 		mediaStorage = r2Storage
+434: 		log.Printf("Cloudflare R2 media storage initialized (bucket=%s, public_url=%s)", r2Config.BucketName, r2Config.PublicURL)
+435: 	}
+436: 
+437: 	cloudinaryService := mediaStorage
+438: 
+439: 	// Cleanup is committed with each song deletion and retried after R2 failures.
+440: 	if mediaStorage != nil {
+441: 		go func() {
+442: 			ticker := time.NewTicker(time.Minute)
+443: 			defer ticker.Stop()
+444: 			for {
+445: 				cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+446: 				err := musicRepo.ProcessMediaCleanup(cleanupCtx, mediaStorage.DeleteAsset)
+447: 				cancel()
+448: 				if err != nil {
+449: 					log.Printf("song media cleanup failed; will retry: %v", err)
+450: 				}
+451: 				select {
+452: 				case <-ctx.Done():
+453: 					return
+454: 				case <-ticker.C:
+455: 				}
+456: 			}
+457: 		}()
+458: 	}
+459: 
+460: 	// =========================
+461: 	// EMAIL
+462: 	// =========================
+463: 
+464: 	emailService, err :=
+465: 		services.NewEmailService(
+466: 			cfg.BrevoAPIKey,
+467: 			cfg.EmailFrom,
+468: 			cfg.EmailFromName,
+469: 		)
+470: 
+471: 	if err != nil {
+472: 		log.Fatalf(
+473: 			"failed to initialize email service: %v",
+474: 			err,
+475: 		)
+476: 	}
+477: 
+478: 	emailVerificationService :=
+479: 		services.NewEmailVerificationService(
+480: 			emailVerificationRepo,
+481: 			userService,
+482: 			emailService,
+483: 			cfg.FrontendURL,
+484: 		)
+485: 
+486: 	passwordResetRepo :=
+487: 		repository.NewPasswordResetRepository(
+488: 			db.Pool,
+489: 		)
+490: 
+491: 	passwordResetService :=
+492: 		services.NewPasswordResetService(
+493: 			passwordResetRepo,
+494: 			userRepo,
+495: 			emailService,
+496: 			cfg.FrontendURL,
+497: 		)
+498: 
+499: 	// =========================
+500: 	// REELS
+501: 	// =========================
+502: 
+503: 	reelRepo :=
+504: 		repository.NewReelRepository(
+505: 			db.Pool,
+506: 		)
+507: 
+508: 	reelViewRepo :=
+509: 		repository.NewReelViewRepository(
+510: 			db.Pool,
+511: 		)
+512: 
+513: 	reelEngagementRepo :=
+514: 		repository.NewReelEngagementRepository(
+515: 			db.Pool,
+516: 		)
+517: 
+518: 	reelCommentRepo :=
+519: 		repository.NewReelCommentRepository(
+520: 			db.Pool,
+521: 		)
+522: 
+523: 	reelShareRepo :=
+524: 		repository.NewReelShareRepository(
+525: 			db.Pool,
+526: 		)
+527: 
+528: 	reelService :=
+529: 		services.NewReelService(
+530: 			reelRepo,
+531: 		)
+532: 
+533: 	reelRenderer :=
+534: 		services.NewReelRenderer(
+535: 			reelRepo,
+536: 			musicService,
+537: 			cloudinaryService,
+538: 			os.Getenv("FFMPEG_PATH"),
+539: 		)
+540: 
+541: 	reelViewService :=
+542: 		services.NewReelViewService(
+543: 			reelViewRepo,
+544: 		)
+545: 
+546: 	reelEngagementService :=
+547: 		services.NewReelEngagementService(
+548: 			reelEngagementRepo,
+549: 		)
+550: 
+551: 	reelCommentService :=
+552: 		services.NewReelCommentService(
+553: 			reelCommentRepo,
+554: 		)
+555: 
+556: 	reelShareService :=
+557: 		services.NewReelShareService(
+558: 			reelShareRepo,
+559: 		)
+560: 
+561: 	adminReelService :=
+562: 		services.NewAdminReelService(
+563: 			reelRepo,
+564: 		)
+565: 
+566: 	// =========================
+567: 	// HANDLERS
+568: 	// =========================
+569: 
+570: 	musicHandler :=

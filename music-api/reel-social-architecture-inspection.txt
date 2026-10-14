@@ -1,0 +1,5585 @@
+
+===========================================================================
+FILE: internal/repository/artist_follow.go
+===========================================================================
+
+package repository
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// ArtistFollowRepository owns persistence for the relationship
+// between users and artists they follow.
+//
+// Business rules such as preventing an artist owner from following
+// their own artist profile belong in the service layer.
+type ArtistFollowRepository struct {
+	DB *pgxpool.Pool
+}
+
+func NewArtistFollowRepository(
+	db *pgxpool.Pool,
+) *ArtistFollowRepository {
+	return &ArtistFollowRepository{
+		DB: db,
+	}
+}
+
+// Follow creates a user -> artist follow relationship.
+//
+// The composite primary key on (user_id, artist_id) guarantees
+// uniqueness. ON CONFLICT DO NOTHING makes the operation idempotent,
+// including when duplicate requests arrive concurrently.
+func (r *ArtistFollowRepository) Follow(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) error {
+	query := `
+		INSERT INTO artist_follows (
+			user_id,
+			artist_id
+		)
+		VALUES ($1, $2)
+		ON CONFLICT (user_id, artist_id)
+		DO NOTHING
+	`
+
+	_, err := r.DB.Exec(
+		ctx,
+		query,
+		userID,
+		artistID,
+	)
+
+	return err
+}
+
+// Unfollow removes a user -> artist follow relationship.
+//
+// DELETE is naturally idempotent: removing a relationship that does
+// not exist is still considered successful.
+func (r *ArtistFollowRepository) Unfollow(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) error {
+	query := `
+		DELETE FROM artist_follows
+		WHERE user_id = $1
+		  AND artist_id = $2
+	`
+
+	_, err := r.DB.Exec(
+		ctx,
+		query,
+		userID,
+		artistID,
+	)
+
+	return err
+}
+
+// IsFollowing reports whether userID currently follows artistID.
+func (r *ArtistFollowRepository) IsFollowing(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (bool, error) {
+	query := `
+		SELECT EXISTS (
+			SELECT 1
+			FROM artist_follows
+			WHERE user_id = $1
+			  AND artist_id = $2
+		)
+	`
+
+	var isFollowing bool
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		userID,
+		artistID,
+	).Scan(
+		&isFollowing,
+	)
+	if err != nil {
+		return false, err
+	}
+
+	return isFollowing, nil
+}
+
+// FollowerCount returns the authoritative follower count for an artist.
+//
+// The count is derived from artist_follows rather than maintained as a
+// denormalized counter so it cannot drift from the underlying rows.
+func (r *ArtistFollowRepository) FollowerCount(
+	ctx context.Context,
+	artistID int,
+) (int64, error) {
+	query := `
+		SELECT COUNT(*)::bigint
+		FROM artist_follows
+		WHERE artist_id = $1
+	`
+
+	var count int64
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		artistID,
+	).Scan(
+		&count,
+	)
+	if err != nil {
+		return 0, err
+	}
+
+	return count, nil
+}
+
+// GetStatus returns both personalized follow state and the artist's
+// public follower count in one database round trip.
+func (r *ArtistFollowRepository) GetStatus(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (
+	bool,
+	int64,
+	error,
+) {
+	query := `
+		SELECT
+			EXISTS (
+				SELECT 1
+				FROM artist_follows
+				WHERE user_id = $1
+				  AND artist_id = $2
+			) AS is_following,
+			(
+				SELECT COUNT(*)::bigint
+				FROM artist_follows
+				WHERE artist_id = $2
+			) AS follower_count
+	`
+
+	var (
+		isFollowing   bool
+		followerCount int64
+	)
+
+	err := r.DB.QueryRow(
+		ctx,
+		query,
+		userID,
+		artistID,
+	).Scan(
+		&isFollowing,
+		&followerCount,
+	)
+	if err != nil {
+		return false, 0, err
+	}
+
+	return isFollowing, followerCount, nil
+}
+
+===========================================================================
+FILE: internal/services/artist_follow.go
+===========================================================================
+
+package services
+
+import (
+	"context"
+	"errors"
+
+	"music-api/internal/models"
+	"music-api/internal/repository"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var (
+	ErrInvalidFollowUserID = errors.New(
+		"invalid user ID",
+	)
+
+	ErrInvalidFollowArtistID = errors.New(
+		"invalid artist ID",
+	)
+
+	ErrFollowArtistNotFound = errors.New(
+		"artist not found",
+	)
+
+	ErrCannotFollowOwnArtist = errors.New(
+		"cannot follow your own artist profile",
+	)
+)
+
+// ArtistFollowStatus contains the current user's follow relationship
+// with an artist and the artist's authoritative follower count.
+type ArtistFollowStatus struct {
+	IsFollowing   bool  `json:"is_following"`
+	FollowerCount int64 `json:"follower_count"`
+}
+
+type ArtistFollowService struct {
+	followRepo *repository.ArtistFollowRepository
+	artistRepo *repository.ArtistRepository
+}
+
+func NewArtistFollowService(
+	followRepo *repository.ArtistFollowRepository,
+	artistRepo *repository.ArtistRepository,
+) *ArtistFollowService {
+	return &ArtistFollowService{
+		followRepo: followRepo,
+		artistRepo: artistRepo,
+	}
+}
+
+func (s *ArtistFollowService) Follow(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (ArtistFollowStatus, error) {
+	_, err := s.validateRelationship(
+		ctx,
+		userID,
+		artistID,
+		true,
+	)
+	if err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	if err := s.followRepo.Follow(
+		ctx,
+		userID,
+		artistID,
+	); err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	return s.GetStatus(
+		ctx,
+		userID,
+		artistID,
+	)
+}
+
+func (s *ArtistFollowService) Unfollow(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (ArtistFollowStatus, error) {
+	_, err := s.validateRelationship(
+		ctx,
+		userID,
+		artistID,
+		false,
+	)
+	if err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	if err := s.followRepo.Unfollow(
+		ctx,
+		userID,
+		artistID,
+	); err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	return s.GetStatus(
+		ctx,
+		userID,
+		artistID,
+	)
+}
+
+func (s *ArtistFollowService) GetStatus(
+	ctx context.Context,
+	userID int,
+	artistID int,
+) (ArtistFollowStatus, error) {
+	_, err := s.validateRelationship(
+		ctx,
+		userID,
+		artistID,
+		false,
+	)
+	if err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	isFollowing,
+		followerCount,
+		err := s.followRepo.GetStatus(
+		ctx,
+		userID,
+		artistID,
+	)
+	if err != nil {
+		return ArtistFollowStatus{}, err
+	}
+
+	return ArtistFollowStatus{
+		IsFollowing:   isFollowing,
+		FollowerCount: followerCount,
+	}, nil
+}
+
+func (s *ArtistFollowService) GetFollowerCount(
+	ctx context.Context,
+	artistID int,
+) (int64, error) {
+	if artistID <= 0 {
+		return 0,
+			ErrInvalidFollowArtistID
+	}
+
+	_, err := s.artistRepo.GetByID(
+		ctx,
+		artistID,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0,
+				ErrFollowArtistNotFound
+		}
+
+		return 0, err
+	}
+
+	return s.followRepo.FollowerCount(
+		ctx,
+		artistID,
+	)
+}
+
+func (s *ArtistFollowService) validateRelationship(
+	ctx context.Context,
+	userID int,
+	artistID int,
+	disallowSelf bool,
+) (models.Artist, error) {
+	if userID <= 0 {
+		return models.Artist{},
+			ErrInvalidFollowUserID
+	}
+
+	if artistID <= 0 {
+		return models.Artist{},
+			ErrInvalidFollowArtistID
+	}
+
+	artist, err := s.artistRepo.GetByID(
+		ctx,
+		artistID,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return models.Artist{},
+				ErrFollowArtistNotFound
+		}
+
+		return models.Artist{}, err
+	}
+
+	if disallowSelf &&
+		artist.UserID == userID {
+		return models.Artist{},
+			ErrCannotFollowOwnArtist
+	}
+
+	return artist, nil
+}
+
+===========================================================================
+FILE: internal/handler/artist_follow.go
+===========================================================================
+
+package handler
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"strconv"
+
+	"music-api/internal/middleware"
+	"music-api/internal/services"
+)
+
+type ArtistFollowHandler struct {
+	Service *services.ArtistFollowService
+}
+
+func NewArtistFollowHandler(
+	service *services.ArtistFollowService,
+) *ArtistFollowHandler {
+	return &ArtistFollowHandler{
+		Service: service,
+	}
+}
+
+func (h *ArtistFollowHandler) Follow(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, ok :=
+		middleware.UserIDFromContext(
+			r.Context(),
+		)
+
+	if !ok {
+		WriteError(
+			w,
+			http.StatusUnauthorized,
+			"AUTHENTICATION_REQUIRED",
+			"user authentication is required",
+		)
+		return
+	}
+
+	artistID, err := parseFollowArtistID(r)
+	if err != nil {
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_ARTIST_ID",
+			"invalid artist ID",
+		)
+		return
+	}
+
+	status, err := h.Service.Follow(
+		r.Context(),
+		userID,
+		artistID,
+	)
+	if err != nil {
+		handleArtistFollowError(
+			w,
+			"follow artist",
+			err,
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		status,
+	)
+}
+
+func (h *ArtistFollowHandler) Unfollow(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, ok :=
+		middleware.UserIDFromContext(
+			r.Context(),
+		)
+
+	if !ok {
+		WriteError(
+			w,
+			http.StatusUnauthorized,
+			"AUTHENTICATION_REQUIRED",
+			"user authentication is required",
+		)
+		return
+	}
+
+	artistID, err := parseFollowArtistID(r)
+	if err != nil {
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_ARTIST_ID",
+			"invalid artist ID",
+		)
+		return
+	}
+
+	status, err := h.Service.Unfollow(
+		r.Context(),
+		userID,
+		artistID,
+	)
+	if err != nil {
+		handleArtistFollowError(
+			w,
+			"unfollow artist",
+			err,
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		status,
+	)
+}
+
+func (h *ArtistFollowHandler) GetFollowerCount(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	artistID, err := parseFollowArtistID(r)
+	if err != nil {
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_ARTIST_ID",
+			"invalid artist ID",
+		)
+		return
+	}
+
+	count, err := h.Service.GetFollowerCount(
+		r.Context(),
+		artistID,
+	)
+	if err != nil {
+		handleArtistFollowError(
+			w,
+			"get artist follower count",
+			err,
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		map[string]int64{
+			"follower_count": count,
+		},
+	)
+}
+
+func (h *ArtistFollowHandler) GetStatus(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, ok :=
+		middleware.UserIDFromContext(
+			r.Context(),
+		)
+
+	if !ok {
+		WriteError(
+			w,
+			http.StatusUnauthorized,
+			"AUTHENTICATION_REQUIRED",
+			"user authentication is required",
+		)
+		return
+	}
+
+	artistID, err := parseFollowArtistID(r)
+	if err != nil {
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_ARTIST_ID",
+			"invalid artist ID",
+		)
+		return
+	}
+
+	status, err := h.Service.GetStatus(
+		r.Context(),
+		userID,
+		artistID,
+	)
+	if err != nil {
+		handleArtistFollowError(
+			w,
+			"get artist follow status",
+			err,
+		)
+		return
+	}
+
+	WriteJSON(
+		w,
+		http.StatusOK,
+		status,
+	)
+}
+
+func parseFollowArtistID(
+	r *http.Request,
+) (int, error) {
+	artistID, err := strconv.Atoi(
+		r.PathValue("id"),
+	)
+	if err != nil || artistID <= 0 {
+		return 0,
+			services.ErrInvalidFollowArtistID
+	}
+
+	return artistID, nil
+}
+
+func handleArtistFollowError(
+	w http.ResponseWriter,
+	operation string,
+	err error,
+) {
+	switch {
+	case errors.Is(
+		err,
+		services.ErrInvalidFollowUserID,
+	):
+		WriteError(
+			w,
+			http.StatusUnauthorized,
+			"AUTHENTICATION_REQUIRED",
+			"user authentication is required",
+		)
+
+	case errors.Is(
+		err,
+		services.ErrInvalidFollowArtistID,
+	):
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			"INVALID_ARTIST_ID",
+			"invalid artist ID",
+		)
+
+	case errors.Is(
+		err,
+		services.ErrFollowArtistNotFound,
+	):
+		WriteError(
+			w,
+			http.StatusNotFound,
+			"ARTIST_NOT_FOUND",
+			"artist not found",
+		)
+
+	case errors.Is(
+		err,
+		services.ErrCannotFollowOwnArtist,
+	):
+		WriteError(
+			w,
+			http.StatusBadRequest,
+			"CANNOT_FOLLOW_OWN_ARTIST",
+			"you cannot follow your own artist profile",
+		)
+
+	default:
+		log.Printf(
+			"%s failed: %v",
+			operation,
+			err,
+		)
+
+		WriteError(
+			w,
+			http.StatusInternalServerError,
+			"INTERNAL_ERROR",
+			"artist follow operation failed",
+		)
+	}
+}
+
+===========================================================================
+FILE: internal/handler/server.go
+===========================================================================
+
+package handler
+
+import "music-api/internal/services"
+
+type MusicHandler struct {
+	Service                  *services.MusicService
+	ArtistService            *services.ArtistService
+	UserService              *services.UserService
+	JWTService               *services.JWTService
+	AuthSessionService       *services.AuthSessionService
+	GoogleAuthService        *services.GoogleAuthService
+	CloudinaryService        *services.CloudinaryService
+	EmailVerificationService *services.EmailVerificationService
+	PasswordResetService     *services.PasswordResetService
+	MoodService              *services.MoodService
+}
+
+func NewMusicHandler(
+	svc *services.MusicService,
+	artistService *services.ArtistService,
+	userService *services.UserService,
+	jwtService *services.JWTService,
+	authSessionService *services.AuthSessionService,
+	googleAuthService *services.GoogleAuthService,
+	cloudinaryService *services.CloudinaryService,
+	emailVerificationService *services.EmailVerificationService,
+	passwordResetService *services.PasswordResetService,
+	moodService *services.MoodService,
+) *MusicHandler {
+	return &MusicHandler{
+		Service:                  svc,
+		ArtistService:            artistService,
+		UserService:              userService,
+		JWTService:               jwtService,
+		AuthSessionService:       authSessionService,
+		GoogleAuthService:        googleAuthService,
+		CloudinaryService:        cloudinaryService,
+		EmailVerificationService: emailVerificationService,
+		PasswordResetService:     passwordResetService,
+		MoodService:              moodService,
+	}
+}
+
+===========================================================================
+FILE: internal/middleware/auth.go
+===========================================================================
+
+package middleware
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"music-api/internal/models"
+	"music-api/internal/repository"
+	"music-api/internal/services"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type authContextKey string
+
+const (
+	userIDKey       authContextKey = "user_id"
+	artistIDKey     authContextKey = "artist_id"
+	platformRoleKey authContextKey = "platform_role"
+)
+
+type authErrorResponse struct {
+	Error authAPIError `json:"error"`
+}
+
+type authAPIError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// JWTAuth authenticates both the new user tokens and temporary legacy
+// artist tokens.
+func JWTAuth(
+	jwtService *services.JWTService,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			authHeader := strings.TrimSpace(
+				r.Header.Get("Authorization"),
+			)
+
+			if authHeader == "" {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"AUTHENTICATION_REQUIRED",
+					"authorization token is required",
+				)
+				return
+			}
+
+			parts := strings.Fields(
+				authHeader,
+			)
+
+			if len(parts) != 2 ||
+				!strings.EqualFold(
+					parts[0],
+					"Bearer",
+				) ||
+				parts[1] == "" {
+
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_AUTHORIZATION_HEADER",
+					"authorization header must use Bearer token",
+				)
+				return
+			}
+
+			identity, err :=
+				jwtService.ValidateIdentity(
+					parts[1],
+				)
+
+			if err != nil {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_TOKEN",
+					"invalid or expired authentication token",
+				)
+				return
+			}
+
+			ctx := r.Context()
+
+			if identity.UserID > 0 {
+				SetUserID(
+					ctx,
+					strconv.Itoa(
+						identity.UserID,
+					),
+				)
+
+				ctx = WithUserID(
+					ctx,
+					identity.UserID,
+				)
+			}
+
+			// Temporary support for old artist JWTs.
+			if identity.ArtistID > 0 {
+				SetUserID(
+					ctx,
+					strconv.Itoa(
+						identity.ArtistID,
+					),
+				)
+
+				ctx = context.WithValue(
+					ctx,
+					artistIDKey,
+					identity.ArtistID,
+				)
+			}
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// RequireVerifiedUser ensures that the authenticated user has
+// verified ownership of their email address.
+//
+// This middleware must run after JWTAuth.
+func RequireVerifiedUser(
+	userRepo UserLookup,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			userID, ok :=
+				UserIDFromContext(
+					r.Context(),
+				)
+
+			if !ok {
+				// Legacy artist tokens do not contain user_id.
+				//
+				// We intentionally do not treat artist_id as user_id.
+				// Those are separate identities and their numeric values
+				// must never be assumed to match.
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"USER_AUTHENTICATION_REQUIRED",
+					"a user authentication token is required for this action",
+				)
+				return
+			}
+
+			user, err :=
+				userRepo.GetByID(
+					r.Context(),
+					userID,
+				)
+
+			if err != nil {
+				if errors.Is(
+					err,
+					pgx.ErrNoRows,
+				) {
+					writeAuthError(
+						w,
+						http.StatusUnauthorized,
+						"USER_NOT_FOUND",
+						"authenticated user could not be found",
+					)
+					return
+				}
+
+				writeAuthError(
+					w,
+					http.StatusInternalServerError,
+					"INTERNAL_ERROR",
+					"failed to verify user account",
+				)
+				return
+			}
+
+			// Suspension is enforced here, on every authenticated
+			// request, rather than at token issue time. The JWT is
+			// long-lived (24h); re-checking the account row means a
+			// suspension takes effect immediately even for tokens
+			// issued before the suspension.
+			if user.IsSuspended {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ACCOUNT_SUSPENDED",
+					"this account has been suspended",
+				)
+				return
+			}
+
+			if !user.EmailVerified {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"EMAIL_VERIFICATION_REQUIRED",
+					"verify your email address before performing this action",
+				)
+				return
+			}
+
+			next.ServeHTTP(
+				w,
+				r,
+			)
+		},
+	)
+}
+
+// UserLookup is the minimal user-repository surface the admin
+// authorization middleware needs. *repository.UserRepository
+// satisfies it, so the wiring in cmd/server stays unchanged while
+// the middleware remains unit-testable without a database.
+type UserLookup interface {
+	GetByID(
+		ctx context.Context,
+		id int,
+	) (models.User, error)
+}
+
+// RequireAdmin restricts a route to ADMIN and SUPER_ADMIN users.
+//
+// Like RequireVerifiedUser, it re-reads the user row on every
+// request. The platform role lives only in the database — never in
+// the JWT — so role changes take effect immediately, and suspended
+// admins are rejected even with a still-valid token.
+//
+// On success the caller's platform role is stored in the request
+// context so admin services can apply privilege rules (for example,
+// ADMIN may not suspend SUPER_ADMIN) without a second lookup.
+//
+// This middleware must run after JWTAuth.
+func RequireAdmin(
+	userRepo UserLookup,
+	next http.Handler,
+) http.Handler {
+	return requirePlatformRole(
+		userRepo,
+		next,
+		false,
+	)
+}
+
+// RequireSuperAdmin restricts a route to SUPER_ADMIN users only.
+// It must run after JWTAuth.
+func RequireSuperAdmin(
+	userRepo UserLookup,
+	next http.Handler,
+) http.Handler {
+	return requirePlatformRole(
+		userRepo,
+		next,
+		true,
+	)
+}
+
+func requirePlatformRole(
+	userRepo UserLookup,
+	next http.Handler,
+	superAdminOnly bool,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			userID, ok :=
+				UserIDFromContext(
+					r.Context(),
+				)
+
+			if !ok {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"USER_AUTHENTICATION_REQUIRED",
+					"a user authentication token is required for this action",
+				)
+				return
+			}
+
+			user, err :=
+				userRepo.GetByID(
+					r.Context(),
+					userID,
+				)
+
+			if err != nil {
+				if errors.Is(
+					err,
+					pgx.ErrNoRows,
+				) {
+					writeAuthError(
+						w,
+						http.StatusUnauthorized,
+						"USER_NOT_FOUND",
+						"authenticated user could not be found",
+					)
+					return
+				}
+
+				writeAuthError(
+					w,
+					http.StatusInternalServerError,
+					"INTERNAL_ERROR",
+					"failed to verify user account",
+				)
+				return
+			}
+
+			if user.IsSuspended {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ACCOUNT_SUSPENDED",
+					"this account has been suspended",
+				)
+				return
+			}
+
+			if user.PlatformRole != models.PlatformRoleAdmin &&
+				user.PlatformRole != models.PlatformRoleSuperAdmin {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"ADMIN_REQUIRED",
+					"administrator privileges are required for this action",
+				)
+				return
+			}
+
+			if superAdminOnly &&
+				user.PlatformRole != models.PlatformRoleSuperAdmin {
+				writeAuthError(
+					w,
+					http.StatusForbidden,
+					"SUPER_ADMIN_REQUIRED",
+					"super administrator privileges are required for this action",
+				)
+				return
+			}
+
+			ctx := context.WithValue(
+				r.Context(),
+				platformRoleKey,
+				user.PlatformRole,
+			)
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// RequireArtist converts the authenticated user identity into an artist
+// identity for artist-only routes.
+//
+// Legacy artist tokens already contain artist_id and pass through.
+func RequireArtist(
+	artistRepo *repository.ArtistRepository,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			// Temporary legacy compatibility.
+			if _, ok :=
+				ArtistIDFromContext(
+					r.Context(),
+				); ok {
+
+				next.ServeHTTP(
+					w,
+					r,
+				)
+				return
+			}
+
+			userID, ok :=
+				UserIDFromContext(
+					r.Context(),
+				)
+
+			if !ok {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"AUTHENTICATION_REQUIRED",
+					"user authentication is required",
+				)
+				return
+			}
+
+			artist, err :=
+				artistRepo.GetByUserID(
+					r.Context(),
+					userID,
+				)
+
+			if err != nil {
+				if errors.Is(
+					err,
+					pgx.ErrNoRows,
+				) {
+					writeAuthError(
+						w,
+						http.StatusForbidden,
+						"ARTIST_PROFILE_REQUIRED",
+						"an artist profile is required for this action",
+					)
+					return
+				}
+
+				writeAuthError(
+					w,
+					http.StatusInternalServerError,
+					"INTERNAL_ERROR",
+					"failed to verify artist profile",
+				)
+				return
+			}
+
+			ctx := context.WithValue(
+				r.Context(),
+				artistIDKey,
+				artist.ID,
+			)
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// WithUserID returns a context carrying an authenticated user identity.
+//
+// Authentication middleware uses the same private context key. Keeping both
+// the writer and reader in this package prevents handlers and tests from
+// depending on the underlying context-key representation.
+func WithUserID(
+	ctx context.Context,
+	userID int,
+) context.Context {
+	if userID <= 0 {
+		return ctx
+	}
+
+	return context.WithValue(
+		ctx,
+		userIDKey,
+		userID,
+	)
+}
+
+func UserIDFromContext(
+	ctx context.Context,
+) (int, bool) {
+	userID, ok :=
+		ctx.Value(
+			userIDKey,
+		).(int)
+
+	if !ok || userID <= 0 {
+		return 0, false
+	}
+
+	return userID, true
+}
+
+func ArtistIDFromContext(
+	ctx context.Context,
+) (int, bool) {
+	artistID, ok :=
+		ctx.Value(
+			artistIDKey,
+		).(int)
+
+	if !ok || artistID <= 0 {
+		return 0, false
+	}
+
+	return artistID, true
+}
+
+// PlatformRoleFromContext returns the platform role stored by
+// RequireAdmin / RequireSuperAdmin. The bool is false on routes that
+// do not run through those middlewares.
+func PlatformRoleFromContext(
+	ctx context.Context,
+) (string, bool) {
+	role, ok :=
+		ctx.Value(
+			platformRoleKey,
+		).(string)
+
+	if !ok || role == "" {
+		return "", false
+	}
+
+	return role, true
+}
+
+func writeAuthError(
+	w http.ResponseWriter,
+	status int,
+	code string,
+	message string,
+) {
+	w.Header().Set(
+		"Content-Type",
+		"application/json",
+	)
+
+	w.WriteHeader(status)
+
+	_ = json.NewEncoder(
+		w,
+	).Encode(
+		authErrorResponse{
+			Error: authAPIError{
+				Code:    code,
+				Message: message,
+			},
+		},
+	)
+}
+
+// OptionalJWTAuth preserves public access while attaching a user identity
+// when a valid Bearer token is supplied.
+//
+// No Authorization header:
+//
+//	request continues anonymously.
+//
+// Authorization header supplied:
+//
+//	it must be a valid Bearer token; malformed or expired credentials
+//	receive the same authentication errors as protected routes.
+func OptionalJWTAuth(
+	jwtService *services.JWTService,
+	next http.Handler,
+) http.Handler {
+	return http.HandlerFunc(
+		func(
+			w http.ResponseWriter,
+			r *http.Request,
+		) {
+			authHeader := strings.TrimSpace(
+				r.Header.Get("Authorization"),
+			)
+
+			if authHeader == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			parts := strings.Fields(authHeader)
+
+			if len(parts) != 2 ||
+				!strings.EqualFold(parts[0], "Bearer") ||
+				parts[1] == "" {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_AUTHORIZATION_HEADER",
+					"authorization header must use Bearer token",
+				)
+				return
+			}
+
+			identity, err :=
+				jwtService.ValidateIdentity(
+					parts[1],
+				)
+			if err != nil {
+				writeAuthError(
+					w,
+					http.StatusUnauthorized,
+					"INVALID_TOKEN",
+					"invalid or expired authentication token",
+				)
+				return
+			}
+
+			ctx := r.Context()
+
+			/*
+			 * Reel personalization is user-specific.
+			 *
+			 * Temporary legacy artist-only tokens intentionally remain
+			 * anonymous here because artist_id and user_id are different
+			 * identities and must never be treated as interchangeable.
+			 */
+			if identity.UserID > 0 {
+				SetUserID(
+					ctx,
+					strconv.Itoa(identity.UserID),
+				)
+
+				ctx = WithUserID(
+					ctx,
+					identity.UserID,
+				)
+			}
+
+			next.ServeHTTP(
+				w,
+				r.WithContext(ctx),
+			)
+		},
+	)
+}
+
+// OptionalJWTAuth preserves public access while attaching a user identity
+// when a valid Bearer token is supplied.
+//
+// No Authorization header:
+//
+//	request continues anonymously.
+//
+// Authorization header supplied:
+//
+//	it must be a valid Bearer token; malformed or expired credentials
+//	receive the same authentication errors as protected routes.
+
+===========================================================================
+FILE: internal/repository/reel.go
+===========================================================================
+
+package repository
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"music-api/internal/models"
+)
+
+type ReelRepository struct {
+	db *pgxpool.Pool
+}
+
+func NewReelRepository(
+	db *pgxpool.Pool,
+) *ReelRepository {
+	return &ReelRepository{
+		db: db,
+	}
+}
+
+type reelRowScanner interface {
+	Scan(dest ...any) error
+}
+
+func reelColumns(prefix string) string {
+	return `
+		` + prefix + `id,
+		` + prefix + `creator_user_id,
+		` + prefix + `artist_id,
+		` + prefix + `video_url,
+		` + prefix + `video_public_id,
+		` + prefix + `poster_url,
+		` + prefix + `poster_public_id,
+		` + prefix + `caption,
+		` + prefix + `music_id,
+		` + prefix + `podcast_episode_id,
+		` + prefix + `live_session_id::text,
+		` + prefix + `duration_ms,
+		` + prefix + `music_start_ms,
+		` + prefix + `music_end_ms,
+		` + prefix + `music_volume,
+		` + prefix + `original_audio_volume,
+		` + prefix + `original_audio_muted,
+		` + prefix + `visibility,
+		` + prefix + `processing_status,
+		` + prefix + `moderation_status,
+		` + prefix + `published_at,
+		` + prefix + `view_count,
+		` + prefix + `like_count,
+		` + prefix + `comment_count,
+		` + prefix + `save_count,
+		` + prefix + `share_count,
+		` + prefix + `created_at,
+		` + prefix + `updated_at,
+		` + prefix + `deleted_at
+	`
+}
+
+func scanReel(
+	row reelRowScanner,
+) (models.Reel, error) {
+	var reel models.Reel
+
+	err := row.Scan(
+		&reel.ID,
+		&reel.CreatorUserID,
+		&reel.ArtistID,
+		&reel.VideoURL,
+		&reel.VideoPublicID,
+		&reel.PosterURL,
+		&reel.PosterPublicID,
+		&reel.Caption,
+		&reel.MusicID,
+		&reel.PodcastEpisodeID,
+		&reel.LiveSessionID,
+		&reel.DurationMS,
+		&reel.MusicStartMS,
+		&reel.MusicEndMS,
+		&reel.MusicVolume,
+		&reel.OriginalAudioVolume,
+		&reel.OriginalAudioMuted,
+		&reel.Visibility,
+		&reel.ProcessingStatus,
+		&reel.ModerationStatus,
+		&reel.PublishedAt,
+		&reel.ViewCount,
+		&reel.LikeCount,
+		&reel.CommentCount,
+		&reel.SaveCount,
+		&reel.ShareCount,
+		&reel.CreatedAt,
+		&reel.UpdatedAt,
+		&reel.DeletedAt,
+	)
+	if err != nil {
+		return models.Reel{}, err
+	}
+
+	return reel, nil
+}
+
+func (r *ReelRepository) Create(
+	ctx context.Context,
+	reel models.Reel,
+) (models.Reel, error) {
+	query := `
+		INSERT INTO reels (
+			creator_user_id,
+			artist_id,
+			video_url,
+			video_public_id,
+			poster_url,
+			poster_public_id,
+			caption,
+			music_id,
+			podcast_episode_id,
+			live_session_id,
+			duration_ms,
+			music_start_ms,
+			music_end_ms,
+			music_volume,
+			original_audio_volume,
+			original_audio_muted,
+			visibility,
+			processing_status,
+			moderation_status,
+			published_at
+		)
+		VALUES (
+			$1,
+			$2,
+			$3,
+			$4,
+			$5,
+			$6,
+			$7,
+			$8,
+			$9,
+			$10,
+			$11,
+			$12,
+			$13,
+			$14,
+			$15,
+			$16,
+			$17,
+			$18,
+			$19,
+			$20
+		)
+		RETURNING
+	` + reelColumns("")
+
+	return scanReel(
+		r.db.QueryRow(
+			ctx,
+			query,
+			reel.CreatorUserID,
+			reel.ArtistID,
+			reel.VideoURL,
+			reel.VideoPublicID,
+			reel.PosterURL,
+			reel.PosterPublicID,
+			reel.Caption,
+			reel.MusicID,
+			reel.PodcastEpisodeID,
+			reel.LiveSessionID,
+			reel.DurationMS,
+			reel.MusicStartMS,
+			reel.MusicEndMS,
+			reel.MusicVolume,
+			reel.OriginalAudioVolume,
+			reel.OriginalAudioMuted,
+			reel.Visibility,
+			reel.ProcessingStatus,
+			reel.ModerationStatus,
+			reel.PublishedAt,
+		),
+	)
+}
+
+func (r *ReelRepository) GetByID(
+	ctx context.Context,
+	id int64,
+) (models.Reel, error) {
+	query := `
+		SELECT
+	` + reelColumns("") + `
+		FROM reels
+		WHERE id = $1
+		  AND deleted_at IS NULL
+	`
+
+	return scanReel(
+		r.db.QueryRow(
+			ctx,
+			query,
+			id,
+		),
+	)
+}
+
+func (r *ReelRepository) GetPublicByID(
+	ctx context.Context,
+	id int64,
+	viewerUserID *int,
+) (models.ReelFeedItem, error) {
+	query := `
+		SELECT
+	` + reelFeedColumns("$2") + `
+		FROM reels r
+		JOIN users u
+		  ON u.id = r.creator_user_id
+		LEFT JOIN artists a
+		  ON a.id = r.artist_id
+		LEFT JOIN music m
+		  ON m.id = r.music_id
+		WHERE r.id = $1
+		  AND r.visibility = 'PUBLIC'
+		  AND r.processing_status = 'READY'
+		  AND r.moderation_status = 'APPROVED'
+		  AND r.published_at IS NOT NULL
+		  AND r.published_at <= NOW()
+		  AND r.deleted_at IS NULL
+	`
+
+	return scanReelFeedItem(
+		r.db.QueryRow(
+			ctx,
+			query,
+			id,
+			viewerUserID,
+		),
+	)
+}
+
+func (r *ReelRepository) GetPublicFeed(
+	ctx context.Context,
+	cursorPublishedAt *time.Time,
+	cursorID *int64,
+	limit int,
+	viewerUserID *int,
+	feed string,
+) ([]models.ReelFeedItem, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+
+	if limit > 100 {
+		limit = 100
+	}
+
+	feedFilter := ""
+
+	if feed == "following" {
+		feedFilter = `
+		  AND r.artist_id IS NOT NULL
+		  AND EXISTS (
+			SELECT 1
+			FROM artist_follows feed_follow
+			WHERE feed_follow.user_id = $4
+			  AND feed_follow.artist_id = r.artist_id
+		  )
+		`
+	}
+
+	query := `
+		SELECT
+	` + reelFeedColumns("$4") + `
+		FROM reels r
+		JOIN users u
+		  ON u.id = r.creator_user_id
+		LEFT JOIN artists a
+		  ON a.id = r.artist_id
+		LEFT JOIN music m
+		  ON m.id = r.music_id
+		WHERE r.visibility = 'PUBLIC'
+		  AND r.processing_status = 'READY'
+		  AND r.moderation_status = 'APPROVED'
+		  AND r.published_at IS NOT NULL
+		  AND r.published_at <= NOW()
+		  AND r.deleted_at IS NULL
+	` + feedFilter + `
+		  AND (
+			$1::timestamptz IS NULL
+			OR $2::bigint IS NULL
+			OR (r.published_at, r.id) < ($1, $2)
+		  )
+		ORDER BY
+			r.published_at DESC,
+			r.id DESC
+		LIMIT $3
+	`
+
+	rows, err := r.db.Query(
+		ctx,
+		query,
+		cursorPublishedAt,
+		cursorID,
+		limit,
+		viewerUserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make(
+		[]models.ReelFeedItem,
+		0,
+		limit,
+	)
+
+	for rows.Next() {
+		item, err := scanReelFeedItem(rows)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
+func (r *ReelRepository) GetByCreator(
+	ctx context.Context,
+	creatorUserID int64,
+	cursorCreatedAt *time.Time,
+	cursorID *int64,
+	limit int,
+) ([]models.ReelFeedItem, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+
+	if limit > 100 {
+		limit = 100
+	}
+
+	/*
+	 * Owner listing intentionally does NOT apply public-feed
+	 * eligibility rules.
+	 *
+	 * The creator must be able to see:
+	 * - pending Reels
+	 * - rejected / blocked Reels
+	 * - private / followers-only Reels
+	 * - unpublished Reels
+	 * - failed / processing Reels
+	 */
+	query := `
+		SELECT
+	` + reelFeedColumns("$1") + `
+		FROM reels r
+		JOIN users u
+		  ON u.id = r.creator_user_id
+		LEFT JOIN artists a
+		  ON a.id = r.artist_id
+		LEFT JOIN music m
+		  ON m.id = r.music_id
+		WHERE r.creator_user_id = $1
+		  AND r.deleted_at IS NULL
+		  AND (
+			$2::timestamptz IS NULL
+			OR $3::bigint IS NULL
+			OR (r.created_at, r.id) < ($2, $3)
+		  )
+		ORDER BY
+			r.created_at DESC,
+			r.id DESC
+		LIMIT $4
+	`
+
+	rows, err := r.db.Query(
+		ctx,
+		query,
+		creatorUserID,
+		cursorCreatedAt,
+		cursorID,
+		limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make(
+		[]models.ReelFeedItem,
+		0,
+		limit,
+	)
+
+	for rows.Next() {
+		item, err := scanReelFeedItem(rows)
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
+func (r *ReelRepository) Update(
+	ctx context.Context,
+	reel models.Reel,
+) (models.Reel, error) {
+	query := `
+		UPDATE reels
+		SET
+			artist_id = $2,
+			video_url = $3,
+			video_public_id = $4,
+			poster_url = $5,
+			poster_public_id = $6,
+			caption = $7,
+			music_id = $8,
+			podcast_episode_id = $9,
+			live_session_id = $10,
+			duration_ms = $11,
+			music_start_ms = $12,
+			music_end_ms = $13,
+			music_volume = $14,
+			original_audio_volume = $15,
+			original_audio_muted = $16,
+			visibility = $17,
+			processing_status = $18,
+			moderation_status = $19,
+			published_at = $20,
+			updated_at = NOW()
+		WHERE id = $1
+		  AND deleted_at IS NULL
+		RETURNING
+	` + reelColumns("")
+
+	return scanReel(
+		r.db.QueryRow(
+			ctx,
+			query,
+			reel.ID,
+			reel.ArtistID,
+			reel.VideoURL,
+			reel.VideoPublicID,
+			reel.PosterURL,
+			reel.PosterPublicID,
+			reel.Caption,
+			reel.MusicID,
+			reel.PodcastEpisodeID,
+			reel.LiveSessionID,
+			reel.DurationMS,
+			reel.MusicStartMS,
+			reel.MusicEndMS,
+			reel.MusicVolume,
+			reel.OriginalAudioVolume,
+			reel.OriginalAudioMuted,
+			reel.Visibility,
+			reel.ProcessingStatus,
+			reel.ModerationStatus,
+			reel.PublishedAt,
+		),
+	)
+}
+
+func (r *ReelRepository) SoftDelete(
+	ctx context.Context,
+	id int64,
+) error {
+	commandTag, err := r.db.Exec(
+		ctx,
+		`
+			UPDATE reels
+			SET
+				deleted_at = NOW(),
+				updated_at = NOW()
+			WHERE id = $1
+			  AND deleted_at IS NULL
+		`,
+		id,
+	)
+	if err != nil {
+		return err
+	}
+
+	if commandTag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+
+	return nil
+}
+
+func reelFeedColumns(
+	viewerUserPlaceholder string,
+) string {
+	return `
+		r.id,
+		r.creator_user_id,
+		r.artist_id,
+		r.video_url,
+		r.video_public_id,
+		r.poster_url,
+		r.poster_public_id,
+		r.caption,
+		r.music_id,
+		r.podcast_episode_id,
+		r.live_session_id::text,
+		r.duration_ms,
+		r.music_start_ms,
+		r.music_end_ms,
+		r.music_volume,
+		r.original_audio_volume,
+		r.original_audio_muted,
+		r.visibility,
+		r.processing_status,
+		r.moderation_status,
+		r.published_at,
+		r.view_count,
+		r.like_count,
+		r.comment_count,
+		r.save_count,
+		r.share_count,
+		r.created_at,
+		r.updated_at,
+		r.deleted_at,
+
+		u.id,
+		u.name,
+
+		a.id,
+		a.name,
+		NULLIF(BTRIM(a.profile_image_url), ''),
+
+		m.id,
+		m.song_title,
+		m.artist_name,
+		NULLIF(BTRIM(m.image_url), ''),
+		NULLIF(BTRIM(m.audio_url), ''),
+
+		EXISTS (
+			SELECT 1
+			FROM reel_likes rl
+			WHERE rl.reel_id = r.id
+			  AND rl.user_id = ` + viewerUserPlaceholder + `
+		),
+
+		EXISTS (
+			SELECT 1
+			FROM reel_saves rs
+			WHERE rs.reel_id = r.id
+			  AND rs.user_id = ` + viewerUserPlaceholder + `
+		),
+
+		EXISTS (
+			SELECT 1
+			FROM artist_follows af
+			WHERE af.user_id = ` + viewerUserPlaceholder + `
+			  AND af.artist_id = r.artist_id
+		)
+	`
+}
+
+func scanReelFeedItem(
+	row reelRowScanner,
+) (models.ReelFeedItem, error) {
+	var (
+		item models.ReelFeedItem
+
+		creatorUserID int64
+		creatorName   string
+
+		artistID              *int64
+		artistName            *string
+		artistProfileImageURL *string
+
+		musicID         *int64
+		musicTitle      *string
+		musicArtistName *string
+		musicImageURL   *string
+		musicAudioURL   *string
+	)
+
+	err := row.Scan(
+		&item.Reel.ID,
+		&item.Reel.CreatorUserID,
+		&item.Reel.ArtistID,
+		&item.Reel.VideoURL,
+		&item.Reel.VideoPublicID,
+		&item.Reel.PosterURL,
+		&item.Reel.PosterPublicID,
+		&item.Reel.Caption,
+		&item.Reel.MusicID,
+		&item.Reel.PodcastEpisodeID,
+		&item.Reel.LiveSessionID,
+		&item.Reel.DurationMS,
+		&item.Reel.MusicStartMS,
+		&item.Reel.MusicEndMS,
+		&item.Reel.MusicVolume,
+		&item.Reel.OriginalAudioVolume,
+		&item.Reel.OriginalAudioMuted,
+		&item.Reel.Visibility,
+		&item.Reel.ProcessingStatus,
+		&item.Reel.ModerationStatus,
+		&item.Reel.PublishedAt,
+		&item.Reel.ViewCount,
+		&item.Reel.LikeCount,
+		&item.Reel.CommentCount,
+		&item.Reel.SaveCount,
+		&item.Reel.ShareCount,
+		&item.Reel.CreatedAt,
+		&item.Reel.UpdatedAt,
+		&item.Reel.DeletedAt,
+
+		&creatorUserID,
+		&creatorName,
+
+		&artistID,
+		&artistName,
+		&artistProfileImageURL,
+
+		&musicID,
+		&musicTitle,
+		&musicArtistName,
+		&musicImageURL,
+		&musicAudioURL,
+
+		&item.Viewer.Liked,
+		&item.Viewer.Saved,
+		&item.Viewer.FollowedCreator,
+	)
+	if err != nil {
+		return models.ReelFeedItem{}, err
+	}
+
+	item.Creator = &models.ReelCreatorSummary{
+		UserID: creatorUserID,
+		Name:   creatorName,
+	}
+
+	if artistID != nil && artistName != nil {
+		item.Artist = &models.ReelArtistSummary{
+			ID:              *artistID,
+			Name:            *artistName,
+			ProfileImageURL: artistProfileImageURL,
+		}
+
+		item.Creator.Avatar = artistProfileImageURL
+	}
+
+	if musicID != nil &&
+		musicTitle != nil &&
+		musicArtistName != nil {
+		item.Music = &models.ReelMusicSummary{
+			ID:         *musicID,
+			Title:      *musicTitle,
+			ArtistName: *musicArtistName,
+			ImageURL:   musicImageURL,
+			AudioURL:   musicAudioURL,
+		}
+	}
+
+	return item, nil
+}
+
+===========================================================================
+FILE: internal/models/reel.go
+===========================================================================
+
+package models
+
+import "time"
+
+type ReelVisibility string
+
+const (
+	ReelVisibilityPublic    ReelVisibility = "PUBLIC"
+	ReelVisibilityFollowers ReelVisibility = "FOLLOWERS"
+	ReelVisibilityPrivate   ReelVisibility = "PRIVATE"
+)
+
+type ReelProcessingStatus string
+
+const (
+	ReelProcessingPending    ReelProcessingStatus = "PENDING"
+	ReelProcessingProcessing ReelProcessingStatus = "PROCESSING"
+	ReelProcessingReady      ReelProcessingStatus = "READY"
+	ReelProcessingFailed     ReelProcessingStatus = "FAILED"
+)
+
+type ReelModerationStatus string
+
+const (
+	ReelModerationPending  ReelModerationStatus = "PENDING"
+	ReelModerationApproved ReelModerationStatus = "APPROVED"
+	ReelModerationRejected ReelModerationStatus = "REJECTED"
+	ReelModerationBlocked  ReelModerationStatus = "BLOCKED"
+)
+
+type Reel struct {
+	ID int64 `json:"id"`
+
+	CreatorUserID int64  `json:"creator_user_id"`
+	ArtistID      *int64 `json:"artist_id,omitempty"`
+
+	VideoURL      string  `json:"video_url"`
+	VideoPublicID *string `json:"-"`
+
+	PosterURL      *string `json:"poster_url,omitempty"`
+	PosterPublicID *string `json:"-"`
+
+	Caption *string `json:"caption,omitempty"`
+
+	MusicID          *int64  `json:"music_id,omitempty"`
+	PodcastEpisodeID *int64  `json:"podcast_episode_id,omitempty"`
+	LiveSessionID    *string `json:"live_session_id,omitempty"`
+
+	DurationMS int64 `json:"duration_ms"`
+
+	MusicStartMS        *int64  `json:"music_start_ms,omitempty"`
+	MusicEndMS          *int64  `json:"music_end_ms,omitempty"`
+	MusicVolume         float64 `json:"music_volume"`
+	OriginalAudioVolume float64 `json:"original_audio_volume"`
+	OriginalAudioMuted  bool    `json:"original_audio_muted"`
+
+	Visibility       ReelVisibility       `json:"visibility"`
+	ProcessingStatus ReelProcessingStatus `json:"processing_status"`
+	ModerationStatus ReelModerationStatus `json:"moderation_status"`
+
+	PublishedAt *time.Time `json:"published_at,omitempty"`
+
+	ViewCount    int64 `json:"view_count"`
+	LikeCount    int64 `json:"like_count"`
+	CommentCount int64 `json:"comment_count"`
+	SaveCount    int64 `json:"save_count"`
+	ShareCount   int64 `json:"share_count"`
+
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+}
+
+type ReelFeedItem struct {
+	Reel Reel `json:"reel"`
+
+	Creator *ReelCreatorSummary `json:"creator,omitempty"`
+	Artist  *ReelArtistSummary  `json:"artist,omitempty"`
+	Music   *ReelMusicSummary   `json:"music,omitempty"`
+
+	Viewer ReelViewerState `json:"viewer"`
+}
+
+type ReelCreatorSummary struct {
+	UserID int64   `json:"user_id"`
+	Name   string  `json:"name"`
+	Avatar *string `json:"avatar,omitempty"`
+}
+
+type ReelArtistSummary struct {
+	ID              int64   `json:"id"`
+	Name            string  `json:"name"`
+	ProfileImageURL *string `json:"profile_image_url,omitempty"`
+}
+
+type ReelMusicSummary struct {
+	ID         int64   `json:"id"`
+	Title      string  `json:"title"`
+	ArtistName string  `json:"artist_name"`
+	ImageURL   *string `json:"image_url,omitempty"`
+	AudioURL   *string `json:"audio_url,omitempty"`
+}
+
+type ReelViewerState struct {
+	Liked           bool `json:"liked"`
+	Saved           bool `json:"saved"`
+	FollowedCreator bool `json:"followed_creator"`
+}
+
+type ReelFeedResponse struct {
+	Items      []ReelFeedItem `json:"items"`
+	NextCursor *string        `json:"next_cursor,omitempty"`
+	HasMore    bool           `json:"has_more"`
+}
+
+===========================================================================
+FILE: cmd/server/main.go
+===========================================================================
+
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"music-api/internal/config"
+	"music-api/internal/database"
+	"music-api/internal/handler"
+	"music-api/internal/middleware"
+	"music-api/internal/repository"
+	"music-api/internal/services"
+)
+
+func main() {
+	// =========================
+	// CONFIGURATION
+	// =========================
+
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf(
+			"failed to load configuration: %v",
+			err,
+		)
+	}
+
+	// =========================
+	// OPTIONAL PRIVATE OBJECT STORAGE
+	// =========================
+
+	ctx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+
+	privateStorageConfig :=
+		services.S3PrivateObjectStorageConfig{
+			Endpoint: cfg.PrivateObjectStorageEndpoint,
+
+			Region: cfg.PrivateObjectStorageRegion,
+
+			Bucket: cfg.PrivateObjectStorageBucket,
+
+			AccessKeyID: cfg.PrivateObjectStorageAccessKeyID,
+
+			SecretAccessKey: cfg.PrivateObjectStorageSecretAccessKey,
+
+			UsePathStyle: cfg.PrivateObjectStorageUsePathStyle,
+		}
+
+	var privateObjectStorage services.PrivateObjectStorage
+
+	if privateStorageConfig.Configured() {
+		s3Storage, storageErr :=
+			services.NewS3PrivateObjectStorage(
+				ctx,
+				privateStorageConfig,
+			)
+		if storageErr != nil {
+			log.Fatalf(
+				"failed to configure private object storage: %v",
+				storageErr,
+			)
+		}
+
+		privateObjectStorage = s3Storage
+
+		log.Printf(
+			"private object storage configured for bulk catalog staging",
+		)
+	} else {
+		log.Printf(
+			"private object storage is not configured; bulk catalog package staging is unavailable",
+		)
+	}
+
+	// =========================
+	// DATABASE
+	// =========================
+
+	db, err := database.Connect(
+		ctx,
+		cfg.DatabaseURL,
+	)
+	if err != nil {
+		log.Fatalf(
+			"failed to connect to database: %v",
+			err,
+		)
+	}
+	defer db.Close()
+
+	// =========================
+	// REPOSITORIES
+	// =========================
+
+	musicRepo :=
+		repository.NewMusicRepository(
+			db.Pool,
+		)
+
+	artistRepo :=
+		repository.NewArtistRepository(
+			db.Pool,
+		)
+
+	artistFollowRepo :=
+		repository.NewArtistFollowRepository(
+			db.Pool,
+		)
+
+	userRepo :=
+		repository.NewUserRepository(
+			db.Pool,
+		)
+
+	authSessionRepo :=
+		repository.NewAuthSessionRepository(
+			db.Pool,
+		)
+
+	authIdentityRepo :=
+		repository.NewAuthIdentityRepository(
+			db.Pool,
+		)
+	userMusicLikeRepo :=
+		repository.NewUserMusicLikeRepository(
+			db.Pool,
+		)
+
+	playlistRepo :=
+		repository.NewPlaylistRepository(
+			db.Pool,
+		)
+
+	releaseRepo :=
+		repository.NewReleaseRepository(
+			db.Pool,
+		)
+
+	searchRepo :=
+		repository.NewSearchRepository(
+			db.Pool,
+		)
+
+	discoveryRepo :=
+		repository.NewDiscoveryRepository(
+			db.Pool,
+		)
+
+	moodRepo :=
+		repository.NewMoodRepository(
+			db.Pool,
+		)
+
+	platformSettingsRepo :=
+		repository.NewPlatformSettingsRepository(
+			db.Pool,
+		)
+
+	platformMoodMediaRepo :=
+		repository.NewPlatformMoodMediaRepository(
+			db.Pool,
+		)
+	homePromotionRepo :=
+		repository.NewHomePromotionRepository(
+			db.Pool,
+		)
+
+	emailVerificationRepo :=
+		repository.NewEmailVerificationRepository(
+			db.Pool,
+		)
+
+	lyricsRepo :=
+		repository.NewLyricsRepository(
+			db.Pool,
+		)
+
+	playbackRepo :=
+		repository.NewPlaybackRepository(
+			db.Pool,
+		)
+
+	recommendationRepo :=
+		repository.NewRecommendationRepository(
+			db.Pool,
+		)
+
+	podcastRepo :=
+		repository.NewPodcastRepository(
+			db.Pool,
+		)
+
+	podcastPlaybackRepo :=
+		repository.NewPodcastPlaybackRepository(
+			db.Pool,
+		)
+
+	podcastLiveRepo :=
+		repository.NewPodcastLiveRepository(
+			db.Pool,
+		)
+
+	adminRepo :=
+		repository.NewAdminRepository(
+			db.Pool,
+		)
+
+	adminCatalogRepo :=
+		repository.NewAdminCatalogRepository(
+			db.Pool,
+		)
+
+	creatorAnalyticsRepo :=
+		repository.NewCreatorAnalyticsRepository(
+			db.Pool,
+		)
+
+	// =========================
+	// SERVICES
+	// =========================
+
+	musicService :=
+		services.NewMusicService(
+			musicRepo,
+			userMusicLikeRepo,
+		)
+
+	playlistService :=
+		services.NewPlaylistService(
+			playlistRepo,
+		)
+
+	releaseService :=
+		services.NewReleaseService(
+			releaseRepo,
+		)
+
+	searchService :=
+		services.NewSearchService(
+			searchRepo,
+		)
+
+	platformSettingsService :=
+		services.NewPlatformSettingsService(
+			platformSettingsRepo,
+		)
+
+	platformMoodMediaService :=
+		services.NewPlatformMoodMediaService(
+			platformMoodMediaRepo,
+		)
+	homePromotionService :=
+		services.NewHomePromotionService(
+			homePromotionRepo,
+		)
+
+	discoveryService :=
+		services.NewDiscoveryService(
+			discoveryRepo,
+		)
+
+	moodService :=
+		services.NewMoodService(
+			moodRepo,
+		)
+
+	artistService :=
+		services.NewArtistService(
+			artistRepo,
+		)
+
+	artistFollowService :=
+		services.NewArtistFollowService(
+			artistFollowRepo,
+			artistRepo,
+		)
+
+	userService :=
+		services.NewUserService(
+			userRepo,
+		)
+
+	lyricsService :=
+		services.NewLyricsService(
+			lyricsRepo,
+		)
+
+	playbackService :=
+		services.NewPlaybackService(
+			playbackRepo,
+		)
+
+	recommendationService :=
+		services.NewRecommendationService(
+			recommendationRepo,
+		)
+
+	podcastService :=
+		services.NewPodcastService(
+			podcastRepo,
+		)
+
+	podcastPlaybackService :=
+		services.NewPodcastPlaybackService(
+			podcastPlaybackRepo,
+		)
+
+	// LiveKit is OPTIONAL: when its env vars are unset the
+	// service simply reports itself unconfigured and the
+	// token endpoints return a controlled 503. Scheduling
+	// and state management work without a provider.
+	liveKitService :=
+		services.NewLiveKitService(
+			cfg.LiveKitURL,
+			cfg.LiveKitAPIKey,
+			cfg.LiveKitAPISecret,
+		)
+
+	if liveKitService.Configured() {
+		log.Printf(
+			"LiveKit configured: url=%s api_key_length=%d",
+			cfg.LiveKitURL,
+			len(cfg.LiveKitAPIKey),
+		)
+	} else {
+		log.Printf(
+			"LiveKit is not configured; live-room token endpoints are unavailable",
+		)
+	}
+
+	podcastLiveService :=
+		services.NewPodcastLiveService(
+			podcastLiveRepo,
+			podcastRepo,
+			liveKitService,
+		)
+
+	adminUserService :=
+		services.NewAdminUserService(
+			adminRepo,
+			userRepo,
+			artistRepo,
+		)
+
+	adminCatalogService :=
+		services.NewAdminCatalogService(
+			adminCatalogRepo,
+		)
+
+	adminModerationService :=
+		services.NewAdminModerationService(
+			adminRepo,
+		)
+
+	adminLiveService :=
+		services.NewAdminLiveService(
+			adminRepo,
+		)
+
+	reportService :=
+		services.NewReportService(
+			adminRepo,
+			userRepo,
+			artistRepo,
+			musicRepo,
+			releaseRepo,
+			podcastRepo,
+			podcastLiveRepo,
+		)
+
+	adminReportService :=
+		services.NewAdminReportService(
+			adminRepo,
+		)
+
+	adminAuditService :=
+		services.NewAdminAuditService(
+			adminRepo,
+		)
+
+	creatorAnalyticsService :=
+		services.NewCreatorAnalyticsService(
+			creatorAnalyticsRepo,
+		)
+
+	jwtService :=
+		services.NewJWTService(
+			cfg.JWTSecret,
+		)
+
+	authSessionService :=
+		services.NewAuthSessionService(
+			authSessionRepo,
+			userRepo,
+			jwtService,
+		)
+
+	googleAuthService :=
+		services.NewGoogleAuthService(
+			userService,
+			authIdentityRepo,
+			os.Getenv("GOOGLE_WEB_CLIENT_ID"),
+		)
+	// =========================
+	// CLOUDFLARE R2 MEDIA STORAGE
+	// =========================
+
+	r2Config := services.R2StorageConfig{
+		AccountID:       cfg.R2AccountID,
+		AccessKeyID:     cfg.R2AccessKeyID,
+		SecretAccessKey: cfg.R2SecretAccessKey,
+		BucketName:      cfg.R2BucketName,
+		Endpoint:        cfg.R2Endpoint,
+		PublicURL:       cfg.R2PublicURL,
+		Region:          cfg.R2Region,
+	}
+
+	var mediaStorage *services.R2StorageService
+	if err := r2Config.Validate(); err != nil {
+		log.Printf("Cloudflare R2 media storage is not fully configured: %v", err)
+	} else {
+		r2Storage, err := services.NewR2StorageService(ctx, r2Config)
+		if err != nil {
+			log.Fatalf("failed to initialize Cloudflare R2 media storage: %v", err)
+		}
+		mediaStorage = r2Storage
+		log.Printf("Cloudflare R2 media storage initialized (bucket=%s, public_url=%s)", r2Config.BucketName, r2Config.PublicURL)
+	}
+
+	cloudinaryService := mediaStorage
+
+	// Cleanup is committed with each song deletion and retried after R2 failures.
+	if mediaStorage != nil {
+		go func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				err := musicRepo.ProcessMediaCleanup(cleanupCtx, mediaStorage.DeleteAsset)
+				cancel()
+				if err != nil {
+					log.Printf("song media cleanup failed; will retry: %v", err)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
+
+	// =========================
+	// EMAIL
+	// =========================
+
+	emailService, err :=
+		services.NewEmailService(
+			cfg.BrevoAPIKey,
+			cfg.EmailFrom,
+			cfg.EmailFromName,
+		)
+
+	if err != nil {
+		log.Fatalf(
+			"failed to initialize email service: %v",
+			err,
+		)
+	}
+
+	emailVerificationService :=
+		services.NewEmailVerificationService(
+			emailVerificationRepo,
+			userService,
+			emailService,
+			cfg.FrontendURL,
+		)
+
+	passwordResetRepo :=
+		repository.NewPasswordResetRepository(
+			db.Pool,
+		)
+
+	passwordResetService :=
+		services.NewPasswordResetService(
+			passwordResetRepo,
+			userRepo,
+			emailService,
+			cfg.FrontendURL,
+		)
+
+	// =========================
+	// REELS
+	// =========================
+
+	reelRepo :=
+		repository.NewReelRepository(
+			db.Pool,
+		)
+
+	reelViewRepo :=
+		repository.NewReelViewRepository(
+			db.Pool,
+		)
+
+	reelEngagementRepo :=
+		repository.NewReelEngagementRepository(
+			db.Pool,
+		)
+
+	reelCommentRepo :=
+		repository.NewReelCommentRepository(
+			db.Pool,
+		)
+
+	reelShareRepo :=
+		repository.NewReelShareRepository(
+			db.Pool,
+		)
+
+	reelService :=
+		services.NewReelService(
+			reelRepo,
+		)
+
+	reelRenderer :=
+		services.NewReelRenderer(
+			reelRepo,
+			musicService,
+			cloudinaryService,
+			os.Getenv("FFMPEG_PATH"),
+		)
+
+	reelViewService :=
+		services.NewReelViewService(
+			reelViewRepo,
+		)
+
+	reelEngagementService :=
+		services.NewReelEngagementService(
+			reelEngagementRepo,
+		)
+
+	reelCommentService :=
+		services.NewReelCommentService(
+			reelCommentRepo,
+		)
+
+	reelShareService :=
+		services.NewReelShareService(
+			reelShareRepo,
+		)
+
+	adminReelService :=
+		services.NewAdminReelService(
+			reelRepo,
+		)
+
+	// =========================
+	// HANDLERS
+	// =========================
+
+	musicHandler :=
+		handler.NewMusicHandler(
+			musicService,
+			artistService,
+			userService,
+			jwtService,
+			authSessionService,
+			googleAuthService,
+			cloudinaryService,
+			emailVerificationService,
+			passwordResetService,
+			moodService,
+		)
+
+	playlistHandler :=
+		handler.NewPlaylistHandler(
+			playlistService,
+		)
+
+	releaseHandler :=
+		handler.NewReleaseHandler(
+			releaseService,
+		)
+
+	searchHandler :=
+		handler.NewSearchHandler(
+			searchService,
+		)
+
+	discoveryHandler :=
+		handler.NewDiscoveryHandler(
+			discoveryService,
+		)
+
+	moodHandler :=
+		handler.NewMoodHandler(
+			moodService,
+		)
+
+	lyricsHandler :=
+		handler.NewLyricsHandler(
+			lyricsService,
+		)
+
+	artistFollowHandler :=
+		handler.NewArtistFollowHandler(
+			artistFollowService,
+		)
+
+	playbackHandler :=
+		handler.NewPlaybackHandler(
+			playbackService,
+		)
+
+	recommendationHandler :=
+		handler.NewRecommendationHandler(
+			recommendationService,
+		)
+
+	reelHandler :=
+		handler.NewReelHandler(
+			reelService,
+			artistService,
+			musicService,
+			cloudinaryService,
+		)
+
+	reelViewHandler :=
+		handler.NewReelViewHandler(
+			reelViewService,
+		)
+
+	reelEngagementHandler :=
+		handler.NewReelEngagementHandler(
+			reelEngagementService,
+		)
+
+	reelCommentHandler :=
+		handler.NewReelCommentHandler(
+			reelCommentService,
+		)
+
+	reelShareHandler :=
+		handler.NewReelShareHandler(
+			reelShareService,
+		)
+
+	adminReelHandler :=
+		handler.NewAdminReelHandler(
+			adminReelService,
+		)
+
+	podcastHandler :=
+		handler.NewPodcastHandler(
+			podcastService,
+			cloudinaryService,
+		)
+
+	podcastPlaybackHandler :=
+		handler.NewPodcastPlaybackHandler(
+			podcastPlaybackService,
+		)
+
+	podcastLiveHandler :=
+		handler.NewPodcastLiveHandler(
+			podcastLiveService,
+			jwtService,
+		)
+
+	adminHandler :=
+		handler.NewAdminHandler(
+			adminUserService,
+		)
+
+	adminCatalogImportExecutor :=
+		services.NewAdminCatalogImportExecutor(
+			adminCatalogRepo,
+			adminCatalogService,
+			cloudinaryService,
+			privateObjectStorage,
+		)
+
+	adminCatalogHandler :=
+		handler.NewAdminCatalogHandler(
+			adminCatalogService,
+			cloudinaryService,
+			adminCatalogImportExecutor,
+			privateObjectStorage,
+			cfg.MaxCatalogPackageBytes,
+			moodService,
+		)
+
+	adminModerationHandler :=
+		handler.NewAdminModerationHandler(
+			adminModerationService,
+		)
+
+	adminLiveHandler :=
+		handler.NewAdminLiveHandler(
+			adminLiveService,
+		)
+
+	reportHandler :=
+		handler.NewReportHandler(
+			reportService,
+		)
+
+	adminReportHandler :=
+		handler.NewAdminReportHandler(
+			adminReportService,
+		)
+
+	adminAuditHandler :=
+		handler.NewAdminAuditHandler(
+			adminAuditService,
+		)
+
+	creatorAnalyticsHandler :=
+		handler.NewCreatorAnalyticsHandler(
+			creatorAnalyticsService,
+		)
+
+	platformSettingsHandler :=
+		handler.NewPlatformSettingsHandler(
+			platformSettingsService,
+			cloudinaryService,
+		)
+
+	platformMoodMediaHandler :=
+		handler.NewPlatformMoodMediaHandler(
+			platformMoodMediaService,
+			cloudinaryService,
+		)
+	homePromotionHandler :=
+		handler.NewHomePromotionHandler(
+			homePromotionService,
+			cloudinaryService,
+		)
+
+	healthHandler :=
+		handler.NewHealthHandler(
+			db.Pool,
+		)
+
+	// =========================
+	// REEL MEDIA RENDERER
+	// =========================
+
+	go reelRenderer.Run(ctx)
+
+	// =========================
+	// ROUTER
+	// =========================
+
+	mux := http.NewServeMux()
+
+	// =========================
+	// HEALTH
+	// =========================
+
+	mux.HandleFunc(
+		"GET /health",
+		healthHandler.Health,
+	)
+
+	mux.HandleFunc(
+		"GET /ready",
+		healthHandler.Ready,
+	)
+
+	// =========================
+	// APP DOWNLOAD
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/download/app",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/download/salemx-mobile.apk",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /salemx-mobile.apk",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /salemx-mobile-dev.apk",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /salemx.apk",
+		musicHandler.DownloadApp,
+	)
+
+	mux.HandleFunc(
+		"GET /salemx-dev.apk",
+		musicHandler.DownloadApp,
+	)
+
+	// =========================
+	// AUTH
+	// =========================
+	//
+	// The email-sending auth endpoints (register, resend,
+	// forgot-password) share a per-IP rate limit: they can all
+	// trigger outbound email and are classic email-bombing
+	// vectors. Verify-email and reset-password are state-changing
+	// token consumers, not email senders, so they get a wider
+	// token-validation budget instead.
+
+	authEmailLimiter :=
+		middleware.NewRateLimiter(
+			10,
+			time.Hour,
+		)
+
+	authTokenLimiter :=
+		middleware.NewRateLimiter(
+			30,
+			time.Hour,
+		)
+
+	mux.Handle(
+		"POST /api/v1/auth/register",
+		middleware.RateLimit(
+			authEmailLimiter,
+			http.HandlerFunc(
+				musicHandler.RegisterUser,
+			),
+		),
+	)
+
+	mux.HandleFunc(
+		"POST /api/v1/auth/login",
+		musicHandler.LoginUser,
+	)
+
+	mux.Handle(
+		"POST /api/v1/auth/google",
+		middleware.RateLimit(
+			authTokenLimiter,
+			http.HandlerFunc(
+				musicHandler.GoogleLoginUser,
+			),
+		),
+	)
+
+	// Refresh uses the long-lived refresh credential and therefore
+	// must remain reachable when the short-lived access JWT expires.
+	mux.HandleFunc(
+		"POST /api/v1/auth/refresh",
+		musicHandler.RefreshSession,
+	)
+
+	// Logout revokes the server-side session represented by the
+	// refresh credential. It remains usable after access-token expiry.
+	mux.HandleFunc(
+		"POST /api/v1/auth/logout",
+		musicHandler.Logout,
+	)
+
+	// Logout-all is an account-wide authenticated action.
+	mux.Handle(
+		"POST /api/v1/auth/logout-all",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					musicHandler.LogoutAll,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/auth/verify-email",
+		middleware.RateLimit(
+			authTokenLimiter,
+			http.HandlerFunc(
+				musicHandler.VerifyEmail,
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/auth/resend-verification",
+		middleware.RateLimit(
+			authEmailLimiter,
+			http.HandlerFunc(
+				musicHandler.ResendVerification,
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/auth/forgot-password",
+		middleware.RateLimit(
+			authEmailLimiter,
+			http.HandlerFunc(
+				musicHandler.ForgotPassword,
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/auth/reset-password",
+		middleware.RateLimit(
+			authTokenLimiter,
+			http.HandlerFunc(
+				musicHandler.ResetPassword,
+			),
+		),
+	)
+
+	// =========================
+	// CURRENT USER
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/me",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					musicHandler.GetMe,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// CREATOR REELS
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/me/reels",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelHandler.CreateMyReel,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/reels",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelHandler.GetMyReels,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/me/reels/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(reelHandler.DeleteMyReel),
+			),
+		),
+	)
+
+	// =========================
+	// REEL VIEW TRACKING
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/view",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelViewHandler.RecordProgress,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// REEL ENGAGEMENT
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/like",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.Like,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/reels/{id}/like",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.Unlike,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/save",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.Save,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/reels/{id}/save",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.Unsave,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/reels/{id}/engagement",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelEngagementHandler.GetState,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// REEL COMMENTS
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/reels/{id}/comments",
+		middleware.OptionalJWTAuth(
+			jwtService,
+			http.HandlerFunc(
+				reelCommentHandler.List,
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/comments",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.Create,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/reels/{id}/comments/{commentID}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.Update,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/reels/{id}/comments/{commentID}/reactions",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.ListReactors,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PUT /api/v1/reels/{id}/comments/{commentID}/reaction",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.SetReaction,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/reels/{id}/comments/{commentID}/reaction",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.RemoveReaction,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/reels/{id}/comments/{commentID}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelCommentHandler.Delete,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// REEL SHARES
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/reels/{id}/share",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reelShareHandler.Record,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PUBLIC REELS
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/reels",
+		middleware.OptionalJWTAuth(
+			jwtService,
+			http.HandlerFunc(
+				reelHandler.GetPublicFeed,
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/reels/{id}",
+		middleware.OptionalJWTAuth(
+			jwtService,
+			http.HandlerFunc(
+				reelHandler.GetPublicByID,
+			),
+		),
+	)
+
+	// =========================
+	// PUBLIC PODCASTS
+	// =========================
+
+	mux.HandleFunc("GET /api/v1/podcasts/monthly-top", podcastHandler.MonthlyPodcasts)
+	mux.HandleFunc("POST /api/v1/podcasts/{id}/visit", podcastHandler.RecordPodcastVisit)
+	mux.HandleFunc(
+		"GET /api/v1/podcasts",
+		podcastHandler.GetPublishedPodcasts,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/podcasts/{id}",
+		podcastHandler.GetPublicPodcast,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/podcasts/slug/{slug}",
+		podcastHandler.GetPublicPodcastBySlug,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/podcast-episodes/{id}",
+		podcastHandler.GetPublicEpisode,
+	)
+
+	// =========================
+	// CREATE PODCAST
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/podcasts",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.CreatePodcast,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// CURRENT USER PODCASTS
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/me/podcasts",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.GetMyPodcasts,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/podcasts/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.GetMyPodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/me/podcasts/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.UpdatePodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/me/podcasts/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.DeletePodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/me/podcasts/{id}/artwork",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.UpdatePodcastArtwork,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PODCAST EPISODES
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/me/podcasts/{id}/episodes",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.CreateEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/me/podcast-episodes/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.UpdateEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/me/podcast-episodes/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.DeleteEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/me/podcast-episodes/{id}/media",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastHandler.UpdateEpisodeMedia,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// CURRENT ARTIST RELEASES
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/me/releases",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						releaseHandler.GetMyReleases,
+					),
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/releases/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						releaseHandler.GetMyRelease,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// LIKED MUSIC LIBRARY
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/me/liked-music",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					musicHandler.GetLikedMusic,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// ARTIST PROFILE
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/artists/{id}",
+		musicHandler.GetArtistProfile,
+	)
+
+	mux.Handle(
+		"POST /api/v1/artists/profile",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					musicHandler.CreateArtistProfile,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/me/artist-profile",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						musicHandler.UpdateArtistProfile,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// ARTIST RELEASES
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/artists/{id}/releases",
+		releaseHandler.GetArtistReleases,
+	)
+
+	// =========================
+	// PUBLIC RELEASES
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/releases/{id}",
+		releaseHandler.GetRelease,
+	)
+
+	// =========================
+	// CREATE RELEASE
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/releases",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						releaseHandler.CreateRelease,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// UPDATE RELEASE
+	// =========================
+
+	mux.Handle(
+		"PUT /api/v1/releases/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						releaseHandler.UpdateRelease,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// DELETE RELEASE
+	// =========================
+
+	mux.Handle(
+		"DELETE /api/v1/releases/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						releaseHandler.DeleteRelease,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// ADD TRACK TO RELEASE
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/releases/{id}/tracks/{musicID}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						releaseHandler.AddTrack,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// REMOVE TRACK FROM RELEASE
+	// =========================
+
+	mux.Handle(
+		"DELETE /api/v1/releases/{id}/tracks/{musicID}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						releaseHandler.RemoveTrack,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PUBLIC ARTIST FOLLOW COUNT
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/artists/{id}/followers/count",
+		artistFollowHandler.GetFollowerCount,
+	)
+
+	// =========================
+	// ARTIST FOLLOW
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/artists/{id}/follow",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					artistFollowHandler.Follow,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/artists/{id}/follow",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					artistFollowHandler.Unfollow,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/artists/{id}/follow",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					artistFollowHandler.GetStatus,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PUBLIC PLATFORM SETTINGS
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/platform/settings",
+		platformSettingsHandler.GetPublicSettings,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/platform/mood-media",
+		platformMoodMediaHandler.GetPublic,
+	)
+
+	// =========================
+	// SUPER ADMIN PLATFORM SETTINGS
+	// =========================
+
+	mux.Handle(
+		"PATCH /api/v1/admin/platform/settings",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformSettingsHandler.UpdateNameForAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/platform/settings/logo",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformSettingsHandler.UpdateLogoForAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/platform/mood-media/video",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformMoodMediaHandler.UpdateVideoForAdmin,
+				),
+			),
+		),
+	)
+	// =========================
+	// HOME PROMOTIONS
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/home/promotions",
+		homePromotionHandler.GetPublic,
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/home-promotions",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.ListAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/home-promotions/media",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.CreateAdminWithMedia,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/home-promotions",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.CreateAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/home-promotions/{id}/active",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.SetActiveAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/admin/home-promotions/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					homePromotionHandler.DeleteAdmin,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PUBLIC SEARCH
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/search",
+		searchHandler.Search,
+	)
+
+	// =========================
+	// PUBLIC DISCOVERY
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/discover",
+		discoveryHandler.Discover,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/discovery/hero-artists",
+		discoveryHandler.HeroArtists,
+	)
+
+	// =========================
+	// PUBLIC MOODS
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/moods",
+		moodHandler.List,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/moods/{slug}",
+		moodHandler.Tracks,
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/music/{id}/moods",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						moodHandler.GetOwnedTrackMoods,
+					),
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/me/music/{id}/moods",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						moodHandler.UpdateOwnedTrackMoods,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// HOME RECOMMENDATIONS
+	// =========================
+
+	radioHandler := handler.NewRadioHandler(services.NewRadioService(recommendationRepo))
+	mux.HandleFunc("GET /api/v1/music/{id}/radio", radioHandler.ForTrack)
+
+	mux.HandleFunc(
+		"GET /api/v1/recommendations",
+		recommendationHandler.Popular,
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/recommendations",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					recommendationHandler.ForUser,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PUBLIC MUSIC
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/music",
+		musicHandler.GetAllMusic,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/music/{id}",
+		musicHandler.GetMusic,
+	)
+
+	// =========================
+	// PUBLIC LYRICS
+	// =========================
+
+	mux.HandleFunc(
+		"GET /api/v1/music/{id}/lyrics",
+		lyricsHandler.GetLyrics,
+	)
+
+	// =========================
+	// CREATE MUSIC
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/music",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						musicHandler.CreateMusic,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// UPDATE MUSIC
+	// =========================
+
+	mux.Handle(
+		"PUT /api/v1/music/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						musicHandler.UpdateMusic,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PATCH MUSIC
+	// =========================
+
+	mux.Handle(
+		"PATCH /api/v1/music/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						musicHandler.PatchMusic,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// DELETE MUSIC
+	// =========================
+
+	mux.Handle(
+		"DELETE /api/v1/music/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						musicHandler.DeleteMusic,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// CREATE / UPDATE LYRICS
+	// =========================
+
+	mux.Handle(
+		"PUT /api/v1/music/{id}/lyrics",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						lyricsHandler.UpsertLyrics,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// DELETE LYRICS
+	// =========================
+
+	mux.Handle(
+		"DELETE /api/v1/music/{id}/lyrics",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				middleware.RequireArtist(
+					artistRepo,
+					http.HandlerFunc(
+						lyricsHandler.DeleteLyrics,
+					),
+				),
+			),
+		),
+	)
+
+	// =========================
+	// LIKE MUSIC
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/music/{id}/like",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					musicHandler.LikeMusic,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// UNLIKE MUSIC
+	// =========================
+
+	mux.Handle(
+		"DELETE /api/v1/music/{id}/like",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					musicHandler.UnlikeMusic,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PLAYLISTS
+	// =========================
+
+	collaborationHandler := handler.NewPlaylistCollaborationHandler(services.NewPlaylistCollaborationService(playlistRepo))
+	collaborationAuth := func(fn http.HandlerFunc) http.Handler {
+		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
+	}
+	partyHandler := handler.NewListeningPartyHandler(services.NewListeningPartyService(repository.NewListeningPartyRepository(playlistRepo.DB)))
+	mux.Handle("POST /api/v1/listening-parties/{id}/social", collaborationAuth((&handler.PartySocialHandler{Repo: repository.NewListeningPartyRepository(playlistRepo.DB)}).Action))
+	mux.Handle("POST /api/v1/listening-parties", collaborationAuth(partyHandler.Create))
+	mux.Handle("POST /api/v1/listening-parties/join", collaborationAuth(partyHandler.Join))
+	mux.Handle("GET /api/v1/listening-parties/{id}", collaborationAuth(partyHandler.Snapshot))
+	mux.Handle("POST /api/v1/listening-parties/{id}/control", collaborationAuth(partyHandler.Control))
+	mux.Handle("POST /api/v1/listening-parties/{id}/invite", collaborationAuth(partyHandler.Invite))
+	mux.Handle("POST /api/v1/listening-parties/{id}/events", collaborationAuth(partyHandler.Event))
+	mux.Handle("DELETE /api/v1/listening-parties/{id}/membership", collaborationAuth(partyHandler.Leave))
+	mux.Handle("GET /api/v1/playlists/{id}/collaboration", collaborationAuth(collaborationHandler.State))
+	mux.Handle("PUT /api/v1/playlists/{id}/collaboration", collaborationAuth(collaborationHandler.SetEnabled))
+	mux.Handle("POST /api/v1/playlists/{id}/invite", collaborationAuth(collaborationHandler.Invite))
+	mux.Handle("POST /api/v1/playlists/join", collaborationAuth(collaborationHandler.Join))
+	mux.Handle("DELETE /api/v1/playlists/{id}/members/{userID}", collaborationAuth(collaborationHandler.Remove))
+	mux.Handle("DELETE /api/v1/playlists/{id}/membership", collaborationAuth(collaborationHandler.Leave))
+
+	mux.Handle(
+		"POST /api/v1/playlists",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playlistHandler.CreatePlaylist,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/playlists",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playlistHandler.GetMyPlaylists,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/playlists/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playlistHandler.GetPlaylist,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PUT /api/v1/playlists/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playlistHandler.UpdatePlaylist,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/playlists/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playlistHandler.DeletePlaylist,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/playlists/{id}/tracks/{musicID}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playlistHandler.AddTrack,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/playlists/{id}/tracks/{musicID}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playlistHandler.RemoveTrack,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PLAYBACK TRACKING
+	// =========================
+	//
+	// Playback endpoints are for normal authenticated
+	// listeners: JWT -> verified user -> handler. No
+	// artist profile requirement.
+
+	mux.Handle(
+		"POST /api/v1/playback/sessions",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playbackHandler.CreateSession,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/playback/sessions/{session_id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playbackHandler.GetSession,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/playback/sessions/{session_id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playbackHandler.UpdateProgress,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/playback/sessions/{session_id}/complete",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playbackHandler.CompleteSession,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// LISTENING HISTORY
+	// =========================
+
+	premium := &handler.PremiumHandler{Service: services.NewPremiumService(playlistRepo.DB)}
+	paystackPremium := &handler.PaystackPremiumHandler{Service: premium.Service.Paystack, Premium: premium.Service}
+	mux.HandleFunc("GET /premium", paystackPremium.Page)
+	mux.HandleFunc("GET /api/v1/premium/paystack/config", paystackPremium.Config)
+	mux.Handle("POST /api/v1/premium/paystack/checkout", collaborationAuth(paystackPremium.Initialize))
+	mux.Handle("POST /api/v1/premium/paystack/verify", collaborationAuth(paystackPremium.Verify))
+	mux.HandleFunc("POST /api/v1/premium/paystack/webhook", paystackPremium.Webhook)
+	mux.Handle("GET /api/v1/premium/config", collaborationAuth(premium.Config))
+	mux.Handle("GET /api/v1/me/premium", collaborationAuth(premium.Status))
+	mux.Handle("POST /api/v1/me/premium/verify", collaborationAuth(premium.Verify))
+	trivia := &handler.TriviaHandler{Repo: &repository.TriviaRepository{DB: playlistRepo.DB}}
+	mux.Handle("POST /api/v1/trivia", collaborationAuth(trivia.Create))
+	mux.Handle("POST /api/v1/trivia/join", collaborationAuth(trivia.Join))
+	mux.Handle("GET /api/v1/trivia/{id}", collaborationAuth(trivia.State))
+	mux.Handle("POST /api/v1/trivia/{id}/start", collaborationAuth(trivia.Start))
+	mux.Handle("POST /api/v1/trivia/{id}/answer", collaborationAuth(trivia.Answer))
+	artistAlerts := &handler.ArtistAlertsHandler{Repo: repository.NewArtistFollowRepository(playlistRepo.DB)}
+	mux.Handle("GET /api/v1/me/artist-alerts", collaborationAuth(artistAlerts.Get))
+	mux.Handle("POST /api/v1/me/artist-alerts/read", collaborationAuth(artistAlerts.Read))
+	mux.Handle("PUT /api/v1/me/artist-alerts/preferences", collaborationAuth(artistAlerts.Preferences))
+	mux.Handle("GET /api/v1/me/listening-recap", collaborationAuth((&handler.ListeningRecapHandler{Repo: playbackRepo}).Get))
+	mux.Handle(
+		"GET /api/v1/me/listening-history",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					playbackHandler.GetListeningHistory,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PODCAST PLAYBACK TRACKING
+	// (Phase 4.1)
+	//
+	// Dedicated podcast playback endpoints. Podcast episode
+	// ids must never be submitted to the music playback
+	// session routes above.
+	// =========================
+
+	mux.Handle(
+		"POST /api/v1/podcast-playback/sessions",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastPlaybackHandler.CreateSession,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/podcast-playback/sessions/{session_id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastPlaybackHandler.GetSession,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/podcast-playback/sessions/{session_id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastPlaybackHandler.UpdateProgress,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/podcast-playback/sessions/{session_id}/complete",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastPlaybackHandler.CompleteSession,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/podcast-listening-history",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastPlaybackHandler.GetPodcastListeningHistory,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/podcast-continue-listening",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastPlaybackHandler.GetContinueListening,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PODCAST LIVE (creator)
+	// =========================
+	//
+	// Any verified user owning a podcast can host. No artist
+	// role is required (unified user architecture).
+
+	mux.Handle(
+		"POST /api/v1/me/podcast-episodes/{id}/live/schedule",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.ScheduleLiveEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/podcast-episodes/{id}/live",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.GetLiveByEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/me/podcast-episodes/{id}/live/prepare",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.PrepareLiveNowEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/me/podcast-episodes/{id}/live/go-live-now",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.GoLiveNowEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/me/podcast-episodes/{id}/live/start",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.StartLiveEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/me/podcast-episodes/{id}/live/end",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.EndLiveEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/me/podcast-episodes/{id}/live/cancel",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.CancelLiveEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/podcast-live-sessions/{id}/host-token",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.GetHostToken,
+				),
+			),
+		),
+	)
+
+	// Recording/replay handoff: publishing the finished
+	// recording turns the ENDED episode into a normal
+	// on-demand episode. Owner confirmation is required, so
+	// this lives with the creator routes.
+	mux.Handle(
+		"POST /api/v1/me/podcast-live-sessions/{id}/publish-recording",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					podcastLiveHandler.PublishLiveRecording,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// PODCAST LIVE (public)
+	// =========================
+	//
+	// Discovery and listener tokens work without an account.
+	// The listener-token route parses an optional Bearer
+	// header itself so signed-in users get stable identities
+	// while anonymous listeners stay fully anonymous.
+
+	mux.HandleFunc(
+		"POST /api/v1/podcast-live-sessions/{id}/listener-token",
+		podcastLiveHandler.GetListenerToken,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/podcast-live/upcoming",
+		podcastLiveHandler.ListUpcomingLive,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/podcast-live/current",
+		podcastLiveHandler.ListCurrentlyLive,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/podcast-live/{id}",
+		podcastLiveHandler.GetPublicLive,
+	)
+
+	// =========================
+	// ADMIN REELS
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/admin/reels/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReelHandler.GetReel,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reels/{id}/approve",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReelHandler.Approve,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reels/{id}/reject",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReelHandler.Reject,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reels/{id}/block",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReelHandler.Block,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// ADMIN (Phase 4.3)
+	// =========================
+	//
+	// Every admin route re-reads the caller's account row in
+	// RequireAdmin / RequireSuperAdmin: the platform role lives
+	// only in the database (never in the JWT), so role changes and
+	// suspensions take effect immediately. A normal user calling
+	// these endpoints receives 403; a missing or invalid token
+	// receives 401 from JWTAuth before the role check runs.
+
+	mux.Handle(
+		"GET /api/v1/admin/overview",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.GetOverview,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/users",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.ListUsers,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/users/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.GetUserDetail,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/users/{id}/suspend",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.SuspendUser,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/users/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.RestoreUser,
+				),
+			),
+		),
+	)
+
+	// Role changes are the highest-privilege operation: SUPER_ADMIN
+	// only, and never on the caller's own account.
+	mux.Handle(
+		"POST /api/v1/admin/users/{id}/role",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.SetUserRole,
+				),
+			),
+		),
+	)
+
+	// Permanent user deletion: SUPER_ADMIN only, and never on the caller's own account.
+	mux.Handle(
+		"DELETE /api/v1/admin/users/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminHandler.DeleteUser,
+				),
+			),
+		),
+	)
+
+	mux.Handle("DELETE /api/v1/admin/music/{id}",
+		middleware.JWTAuth(jwtService,
+			middleware.RequireSuperAdmin(userRepo, http.HandlerFunc(musicHandler.DeleteAdminMusic))))
+	mux.Handle("GET /api/v1/me/music",
+		middleware.JWTAuth(jwtService,
+			middleware.RequireVerifiedUser(userRepo,
+				middleware.RequireArtist(artistRepo, http.HandlerFunc(musicHandler.GetMyMusic)))))
+
+	// Content moderation (Phase 4.3C): every listing shows hidden
+	// content too; hide/restore is reversible and never deletes the
+	// row or its media.
+	mux.Handle(
+		"GET /api/v1/admin/music",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.ListAdminTracks,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/music/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminTrack,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/music/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminTrack,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/releases",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.ListAdminReleases,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/releases/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/releases/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/catalog/artists/{artistID}/media",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.UpdateArtistMedia,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/imports",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.CreateCatalogImport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/imports/{importID}/execute",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.ExecuteCatalogImport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/imports/{importID}/package",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.UploadCatalogImportPackage,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/releases",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.CreateRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PUT /api/v1/admin/catalog/releases/{releaseID}/artwork",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.UpdateReleaseArtwork,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/releases/{releaseID}/tracks",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.CreateTrack,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/catalog/releases/{releaseID}/validation",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.ValidateRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/catalog/releases/{releaseID}/publish",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminCatalogHandler.PublishRelease,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/artists",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.ListAdminArtists,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/artists/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminArtist,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/artists/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminArtist,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/podcasts",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.ListAdminPodcasts,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/podcasts/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.GetAdminPodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/podcasts/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminPodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/podcasts/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminPodcast,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/podcast-episodes/{id}/hide",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.HideAdminEpisode,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/podcast-episodes/{id}/restore",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminModerationHandler.RestoreAdminEpisode,
+				),
+			),
+		),
+	)
+
+	// Live moderation (Phase 4.3D): visibility over every
+	// scheduled, live, and recently-ended broadcast, plus a secure
+	// force-end. The provider abstraction cannot terminate the
+	// LiveKit room itself; force-end keeps the database — the
+	// source of truth — consistent and token minting stops.
+	mux.Handle(
+		"GET /api/v1/admin/live",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminLiveHandler.ListAdminLiveSessions,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/live/{id}/force-end",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminLiveHandler.ForceEndAdminLiveSession,
+				),
+			),
+		),
+	)
+
+	// Reports (Phase 4.3E): users file reports against real
+	// targets; the moderation queue walks each report through
+	// OPEN -> UNDER_REVIEW -> RESOLVED | DISMISSED.
+	mux.Handle(
+		"POST /api/v1/me/reports",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					reportHandler.CreateReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/reports",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.ListAdminReports,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/reports/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.GetAdminReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reports/{id}/review",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.ReviewAdminReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reports/{id}/resolve",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.ResolveAdminReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/admin/reports/{id}/dismiss",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminReportHandler.DismissAdminReport,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/admin/audit-log",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireAdmin(
+				userRepo,
+				http.HandlerFunc(
+					adminAuditHandler.ListAdminAuditEntries,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// CREATOR ANALYTICS
+	//
+	// Every route scopes its queries to the authenticated
+	// user's own content: ownership is enforced inside the
+	// repository SQL (artists.user_id, podcasts.owner_user_id,
+	// or host_user_id), never by the caller.
+	// =========================
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/overview",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetOverview,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/music",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetMusicAnalytics,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/tracks/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetTrackDetail,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/releases/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetReleaseDetail,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/podcasts",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetPodcastAnalytics,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/podcast-episodes/{id}",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetEpisodeDetail,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/live",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetLiveAnalytics,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"GET /api/v1/me/analytics/audience",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(
+					creatorAnalyticsHandler.GetAudienceAnalytics,
+				),
+			),
+		),
+	)
+
+	// =========================
+	// LEGACY PUBLIC MUSIC
+	// =========================
+
+	mux.HandleFunc(
+		"GET /music",
+		musicHandler.GetAllMusic,
+	)
+
+	mux.HandleFunc(
+		"GET /music/{id}",
+		musicHandler.GetMusic,
+	)
+
+	// =========================
+	// CORS
+	// =========================
+
+	corsConfig :=
+		middleware.CORSConfig{
+			AllowedOrigins: cfg.CORSAllowedOrigins,
+
+			AllowedMethods: []string{
+				http.MethodGet,
+				http.MethodPost,
+				http.MethodPut,
+				http.MethodPatch,
+				http.MethodDelete,
+				http.MethodOptions,
+			},
+
+			AllowedHeaders: []string{
+				"Authorization",
+				"Content-Type",
+				"X-Request-ID",
+			},
+		}
+
+	// =========================
+	// GLOBAL MIDDLEWARE
+	// =========================
+
+	var rootHandler http.Handler = mux
+
+	rootHandler = middleware.CORS(
+		corsConfig,
+		rootHandler,
+	)
+
+	rootHandler =
+		middleware.RequestLogger(
+			rootHandler,
+		)
+
+	// =========================
+	// HTTP SERVER
+	// =========================
+
+	server := &http.Server{
+		Addr: ":" + cfg.Port,
+
+		Handler: rootHandler,
+
+		ReadTimeout: cfg.ReadTimeout,
+
+		WriteTimeout: cfg.WriteTimeout,
+
+		IdleTimeout: cfg.IdleTimeout,
+	}
+
+	// =========================
+	// START SERVER
+	// =========================
+
+	serverErrors := make(
+		chan error,
+		1,
+	)
+
+	go func() {
+		log.Printf(
+			"music API listening on port %s",
+			cfg.Port,
+		)
+
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	// =========================
+	// SHUTDOWN
+	// =========================
+
+	shutdownSignals := make(
+		chan os.Signal,
+		1,
+	)
+
+	signal.Notify(
+		shutdownSignals,
+		syscall.SIGINT,
+		syscall.SIGTERM,
+	)
+
+	select {
+	case err := <-serverErrors:
+		if err != nil &&
+			!errors.Is(
+				err,
+				http.ErrServerClosed,
+			) {
+
+			log.Fatalf(
+				"server error: %v",
+				err,
+			)
+		}
+
+	case sig := <-shutdownSignals:
+		log.Printf(
+			"shutdown signal received: %s",
+			sig,
+		)
+
+		shutdownCtx, cancel :=
+			context.WithTimeout(
+				context.Background(),
+				cfg.ShutdownTimeout,
+			)
+		defer cancel()
+
+		if err :=
+			server.Shutdown(
+				shutdownCtx,
+			); err != nil {
+
+			log.Printf(
+				"graceful shutdown failed: %v",
+				err,
+			)
+
+			if closeErr :=
+				server.Close(); closeErr != nil {
+
+				log.Printf(
+					"forced server close failed: %v",
+					closeErr,
+				)
+			}
+		}
+	}
+
+	time.Sleep(
+		100 * time.Millisecond,
+	)
+
+	log.Println(
+		"music API stopped",
+	)
+}

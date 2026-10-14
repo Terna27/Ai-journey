@@ -48,6 +48,8 @@ export function ProfileScreen() {
 
   const [refreshing, setRefreshing] = useState(false);
 
+  const openReelsSocial = () => {if (user?.id) navigation.navigate("ReelSocialProfile", {userID: Number(user.id), name: user.name});};
+
   const [signingOut, setSigningOut] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +157,9 @@ export function ProfileScreen() {
     >
       <PlatformBrand compact />
 
+
+        <Pressable accessibilityRole="button" onPress={openReelsSocial} style={{padding:14,backgroundColor:"#243047",borderRadius:12,marginBottom:12}}><Text style={{color:"#FFFFFF",fontWeight:"700"}}>Reels followers & following →</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={()=>navigation.navigate("ReelFollowNotifications")} style={{padding:14,backgroundColor:"#243047",borderRadius:12,marginBottom:12}}><Text style={{color:"#FFFFFF",fontWeight:"700"}}>Reels follow notifications →</Text></Pressable>
       <View style={styles.hero}>
         {avatarURL ? (
           <Image

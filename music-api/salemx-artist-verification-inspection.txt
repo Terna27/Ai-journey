@@ -1,0 +1,104 @@
+internal/models/models.go:24: type Artist struct {
+internal/models/models.go:73: EmailVerified   bool       `json:"email_verified"`
+internal/models/models.go:74: EmailVerifiedAt *time.Time `json:"email_verified_at"`
+internal/models/models.go:83: type EmailVerificationToken struct {
+internal/models/podcast_live.go:116: // This is a token-authorized entry, NOT a verified provider
+internal/repository/admin.go:188: u.email_verified,
+internal/repository/admin.go:189: u.email_verified_at,
+internal/repository/admin.go:229: &summary.EmailVerified,
+internal/repository/admin.go:230: &summary.EmailVerifiedAt,
+internal/repository/admin.go:509: email_verified,
+internal/repository/admin.go:510: email_verified_at,
+internal/repository/admin.go:533: &user.EmailVerified,
+internal/repository/admin.go:534: &user.EmailVerifiedAt,
+internal/repository/admin.go:571: email_verified,
+internal/repository/admin.go:572: email_verified_at,
+internal/repository/admin.go:592: &user.EmailVerified,
+internal/repository/admin.go:593: &user.EmailVerifiedAt,
+internal/repository/admin.go:700: email_verified,
+internal/repository/admin.go:701: email_verified_at,
+internal/repository/admin.go:722: &user.EmailVerified,
+internal/repository/admin.go:723: &user.EmailVerifiedAt,
+internal/repository/artist.go:142: func (r *ArtistRepository) GetByID(
+internal/repository/artist.go:184: func (r *ArtistRepository) GetByUserID(
+internal/repository/artist_alerts_integration_test.go:34: CREATE TABLE artists(id BIGINT PRIMARY KEY,user_id BIGINT,name TEXT);INSERT INTO artists VALUES(10,20,'Artist One');
+internal/repository/auth_identity.go:41: u.email_verified,
+internal/repository/auth_identity.go:42: u.email_verified_at,
+internal/repository/auth_identity.go:68: &user.EmailVerified,
+internal/repository/auth_identity.go:69: &user.EmailVerifiedAt,
+internal/repository/creator_analytics.go:29: // verified user, so anonymous plays are not recorded anywhere.
+internal/repository/creator_analytics.go:1373: // — NOT verified provider participant joins. Unique
+internal/repository/email_verification.go:14: type EmailVerificationRepository struct {
+internal/repository/email_verification.go:18: func NewEmailVerificationRepository(
+internal/repository/email_verification.go:20: ) *EmailVerificationRepository {
+internal/repository/email_verification.go:21: return &EmailVerificationRepository{
+internal/repository/email_verification.go:26: func (r *EmailVerificationRepository) Create(
+internal/repository/email_verification.go:31: ) (models.EmailVerificationToken, error) {
+internal/repository/email_verification.go:33: INSERT INTO email_verification_tokens (
+internal/repository/email_verification.go:48: var token models.EmailVerificationToken
+internal/repository/email_verification.go:66: return models.EmailVerificationToken{}, err
+internal/repository/email_verification.go:72: func (r *EmailVerificationRepository) GetValidByHash(
+internal/repository/email_verification.go:75: ) (models.EmailVerificationToken, error) {
+internal/repository/email_verification.go:84: FROM email_verification_tokens
+internal/repository/email_verification.go:90: var token models.EmailVerificationToken
+internal/repository/email_verification.go:106: return models.EmailVerificationToken{}, err
+internal/repository/email_verification.go:112: func (r *EmailVerificationRepository) MarkUsed(
+internal/repository/email_verification.go:117: UPDATE email_verification_tokens
+internal/repository/email_verification.go:139: func (r *EmailVerificationRepository) InvalidateForUser(
+internal/repository/email_verification.go:144: UPDATE email_verification_tokens
+internal/repository/email_verification.go:159: // Verify atomically consumes a valid verification token and marks
+internal/repository/email_verification.go:160: // the associated user's email address as verified.
+internal/repository/email_verification.go:164: func (r *EmailVerificationRepository) Verify(
+internal/repository/email_verification.go:182: UPDATE email_verification_tokens
+internal/repository/email_verification.go:210: email_verified = TRUE,
+internal/repository/email_verification.go:211: email_verified_at = COALESCE(
+internal/repository/email_verification.go:212: email_verified_at,
+internal/repository/music.go:314: func (r *MusicRepository) GetByID(
+internal/repository/playlist.go:82: func (r *PlaylistRepository) GetByID(
+internal/repository/playlist.go:126: func (r *PlaylistRepository) GetByUserID(
+internal/repository/reel.go:186: func (r *ReelRepository) GetByID(
+internal/repository/release.go:105: func (r *ReleaseRepository) GetByID(
+internal/repository/user.go:46: email_verified,
+internal/repository/user.go:47: email_verified_at,
+internal/repository/user.go:67: &user.EmailVerified,
+internal/repository/user.go:68: &user.EmailVerifiedAt,
+internal/repository/user.go:102: email_verified,
+internal/repository/user.go:103: email_verified_at,
+internal/repository/user.go:125: &user.EmailVerified,
+internal/repository/user.go:126: &user.EmailVerifiedAt,
+internal/repository/user.go:147: func (r *UserRepository) GetByID(
+internal/repository/user.go:157: email_verified,
+internal/repository/user.go:158: email_verified_at,
+internal/repository/user.go:180: &user.EmailVerified,
+internal/repository/user.go:181: &user.EmailVerifiedAt,
+internal/repository/user.go:202: func (r *UserRepository) MarkEmailVerified(
+internal/repository/user.go:209: email_verified = TRUE,
+internal/repository/user.go:210: email_verified_at = NOW(),
+migrations/0004_artists.sql:1: CREATE TABLE IF NOT EXISTS artists (
+migrations/0005_users.sql:67: ALTER TABLE artists
+migrations/0005_users.sql:105: ALTER TABLE artists
+migrations/0005_users.sql:127: ALTER TABLE artists
+migrations/0006_email_verification.sql:2: ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+migrations/0006_email_verification.sql:5: ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+migrations/0006_email_verification.sql:7: CREATE TABLE IF NOT EXISTS email_verification_tokens (
+migrations/0006_email_verification.sql:15: CONSTRAINT email_verification_tokens_user_id_fkey
+migrations/0006_email_verification.sql:21: CREATE INDEX IF NOT EXISTS idx_email_verification_tokens_user_id
+migrations/0006_email_verification.sql:22: ON email_verification_tokens(user_id);
+migrations/0006_email_verification.sql:24: CREATE INDEX IF NOT EXISTS idx_email_verification_tokens_expires_at
+migrations/0006_email_verification.sql:25: ON email_verification_tokens(expires_at);
+migrations/0012_artist_media.down.sql:3: ALTER TABLE artists
+migrations/0012_artist_media.down.sql:6: ALTER TABLE artists
+migrations/0012_artist_media.down.sql:9: ALTER TABLE artists
+migrations/0012_artist_media.down.sql:12: ALTER TABLE artists
+migrations/0012_artist_media.down.sql:16: ALTER TABLE artists
+migrations/0012_artist_media.up.sql:17: ALTER TABLE artists
+migrations/0012_artist_media.up.sql:38: ALTER TABLE artists
+migrations/0012_artist_media.up.sql:53: ALTER TABLE artists
+migrations/0012_artist_media.up.sql:62: ALTER TABLE artists
+migrations/0012_artist_media.up.sql:71: ALTER TABLE artists
+migrations/0020_content_moderation.down.sql:31: ALTER TABLE artists
+migrations/0020_content_moderation.up.sql:34: ALTER TABLE artists
+migrations/0023_podcast_live_listeners.up.sql:12: -- entry, NOT a verified provider (LiveKit) participant join —
+migrations/0024_password_reset_tokens.up.sql:8: -- Mirrors the proven email_verification_tokens design:
+migrations/0054_premium_subscriptions.up.sql:8: verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+migrations/0057_reel_social_follows.up.sql:36: reason TEXT NOT NULL CHECK (reason IN ('VERIFIED_ARTIST', 'LARGE_REEL_CREATOR')),

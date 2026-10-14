@@ -1,0 +1,885 @@
+
+======================================================================
+FILE: cmd/server/main.go
+======================================================================
+
+--- Lines 570-660 ---
+570: 	musicHandler :=
+571: 		handler.NewMusicHandler(
+572: 			musicService,
+573: 			artistService,
+574: 			userService,
+575: 			jwtService,
+576: 			authSessionService,
+577: 			googleAuthService,
+578: 			cloudinaryService,
+579: 			emailVerificationService,
+580: 			passwordResetService,
+581: 			moodService,
+582: 		)
+583: 
+584: 	playlistHandler :=
+585: 		handler.NewPlaylistHandler(
+586: 			playlistService,
+587: 		)
+588: 
+589: 	releaseHandler :=
+590: 		handler.NewReleaseHandler(
+591: 			releaseService,
+592: 		)
+593: 
+594: 	searchHandler :=
+595: 		handler.NewSearchHandler(
+596: 			searchService,
+597: 		)
+598: 
+599: 	discoveryHandler :=
+600: 		handler.NewDiscoveryHandler(
+601: 			discoveryService,
+602: 		)
+603: 
+604: 	moodHandler :=
+605: 		handler.NewMoodHandler(
+606: 			moodService,
+607: 		)
+608: 
+609: 	lyricsHandler :=
+610: 		handler.NewLyricsHandler(
+611: 			lyricsService,
+612: 		)
+613: 
+614: 	artistFollowHandler :=
+615: 		handler.NewArtistFollowHandler(
+616: 			artistFollowService,
+617: 		)
+618: 
+619: 	playbackHandler :=
+620: 		handler.NewPlaybackHandler(
+621: 			playbackService,
+622: 		)
+623: 
+624: 	recommendationHandler :=
+625: 		handler.NewRecommendationHandler(
+626: 			recommendationService,
+627: 		)
+628: 
+629: 	reelHandler :=
+630: 		handler.NewReelHandler(
+631: 			reelService,
+632: 			artistService,
+633: 			musicService,
+634: 			cloudinaryService,
+635: 		)
+636: 
+637: 	reelViewHandler :=
+638: 		handler.NewReelViewHandler(
+639: 			reelViewService,
+640: 		)
+641: 
+642: 	reelEngagementHandler :=
+643: 		handler.NewReelEngagementHandler(
+644: 			reelEngagementService,
+645: 		)
+646: 
+647: 	reelCommentHandler :=
+648: 		handler.NewReelCommentHandler(
+649: 			reelCommentService,
+650: 		)
+651: 
+652: 	reelShareHandler :=
+653: 		handler.NewReelShareHandler(
+654: 			reelShareService,
+655: 		)
+656: 
+657: 	adminReelHandler :=
+658: 		handler.NewAdminReelHandler(
+659: 			adminReelService,
+660: 		)
+
+--- Lines 2240-2470 ---
+2240: 			jwtService,
+2241: 			middleware.RequireVerifiedUser(
+2242: 				userRepo,
+2243: 				http.HandlerFunc(
+2244: 					playbackHandler.GetListeningHistory,
+2245: 				),
+2246: 			),
+2247: 		),
+2248: 	)
+2249: 
+2250: 	// =========================
+2251: 	// PODCAST PLAYBACK TRACKING
+2252: 	// (Phase 4.1)
+2253: 	//
+2254: 	// Dedicated podcast playback endpoints. Podcast episode
+2255: 	// ids must never be submitted to the music playback
+2256: 	// session routes above.
+2257: 	// =========================
+2258: 
+2259: 	mux.Handle(
+2260: 		"POST /api/v1/podcast-playback/sessions",
+2261: 		middleware.JWTAuth(
+2262: 			jwtService,
+2263: 			middleware.RequireVerifiedUser(
+2264: 				userRepo,
+2265: 				http.HandlerFunc(
+2266: 					podcastPlaybackHandler.CreateSession,
+2267: 				),
+2268: 			),
+2269: 		),
+2270: 	)
+2271: 
+2272: 	mux.Handle(
+2273: 		"GET /api/v1/podcast-playback/sessions/{session_id}",
+2274: 		middleware.JWTAuth(
+2275: 			jwtService,
+2276: 			middleware.RequireVerifiedUser(
+2277: 				userRepo,
+2278: 				http.HandlerFunc(
+2279: 					podcastPlaybackHandler.GetSession,
+2280: 				),
+2281: 			),
+2282: 		),
+2283: 	)
+2284: 
+2285: 	mux.Handle(
+2286: 		"PATCH /api/v1/podcast-playback/sessions/{session_id}",
+2287: 		middleware.JWTAuth(
+2288: 			jwtService,
+2289: 			middleware.RequireVerifiedUser(
+2290: 				userRepo,
+2291: 				http.HandlerFunc(
+2292: 					podcastPlaybackHandler.UpdateProgress,
+2293: 				),
+2294: 			),
+2295: 		),
+2296: 	)
+2297: 
+2298: 	mux.Handle(
+2299: 		"POST /api/v1/podcast-playback/sessions/{session_id}/complete",
+2300: 		middleware.JWTAuth(
+2301: 			jwtService,
+2302: 			middleware.RequireVerifiedUser(
+2303: 				userRepo,
+2304: 				http.HandlerFunc(
+2305: 					podcastPlaybackHandler.CompleteSession,
+2306: 				),
+2307: 			),
+2308: 		),
+2309: 	)
+2310: 
+2311: 	mux.Handle(
+2312: 		"GET /api/v1/me/podcast-listening-history",
+2313: 		middleware.JWTAuth(
+2314: 			jwtService,
+2315: 			middleware.RequireVerifiedUser(
+2316: 				userRepo,
+2317: 				http.HandlerFunc(
+2318: 					podcastPlaybackHandler.GetPodcastListeningHistory,
+2319: 				),
+2320: 			),
+2321: 		),
+2322: 	)
+2323: 
+2324: 	mux.Handle(
+2325: 		"GET /api/v1/me/podcast-continue-listening",
+2326: 		middleware.JWTAuth(
+2327: 			jwtService,
+2328: 			middleware.RequireVerifiedUser(
+2329: 				userRepo,
+2330: 				http.HandlerFunc(
+2331: 					podcastPlaybackHandler.GetContinueListening,
+2332: 				),
+2333: 			),
+2334: 		),
+2335: 	)
+2336: 
+2337: 	// =========================
+2338: 	// PODCAST LIVE (creator)
+2339: 	// =========================
+2340: 	//
+2341: 	// Any verified user owning a podcast can host. No artist
+2342: 	// role is required (unified user architecture).
+2343: 
+2344: 	mux.Handle(
+2345: 		"POST /api/v1/me/podcast-episodes/{id}/live/schedule",
+2346: 		middleware.JWTAuth(
+2347: 			jwtService,
+2348: 			middleware.RequireVerifiedUser(
+2349: 				userRepo,
+2350: 				http.HandlerFunc(
+2351: 					podcastLiveHandler.ScheduleLiveEpisode,
+2352: 				),
+2353: 			),
+2354: 		),
+2355: 	)
+2356: 
+2357: 	mux.Handle(
+2358: 		"GET /api/v1/me/podcast-episodes/{id}/live",
+2359: 		middleware.JWTAuth(
+2360: 			jwtService,
+2361: 			middleware.RequireVerifiedUser(
+2362: 				userRepo,
+2363: 				http.HandlerFunc(
+2364: 					podcastLiveHandler.GetLiveByEpisode,
+2365: 				),
+2366: 			),
+2367: 		),
+2368: 	)
+2369: 
+2370: 	mux.Handle(
+2371: 		"POST /api/v1/me/podcast-episodes/{id}/live/prepare",
+2372: 		middleware.JWTAuth(
+2373: 			jwtService,
+2374: 			middleware.RequireVerifiedUser(
+2375: 				userRepo,
+2376: 				http.HandlerFunc(
+2377: 					podcastLiveHandler.PrepareLiveNowEpisode,
+2378: 				),
+2379: 			),
+2380: 		),
+2381: 	)
+2382: 
+2383: 	mux.Handle(
+2384: 		"POST /api/v1/me/podcast-episodes/{id}/live/go-live-now",
+2385: 		middleware.JWTAuth(
+2386: 			jwtService,
+2387: 			middleware.RequireVerifiedUser(
+2388: 				userRepo,
+2389: 				http.HandlerFunc(
+2390: 					podcastLiveHandler.GoLiveNowEpisode,
+2391: 				),
+2392: 			),
+2393: 		),
+2394: 	)
+2395: 
+2396: 	mux.Handle(
+2397: 		"POST /api/v1/me/podcast-episodes/{id}/live/start",
+2398: 		middleware.JWTAuth(
+2399: 			jwtService,
+2400: 			middleware.RequireVerifiedUser(
+2401: 				userRepo,
+2402: 				http.HandlerFunc(
+2403: 					podcastLiveHandler.StartLiveEpisode,
+2404: 				),
+2405: 			),
+2406: 		),
+2407: 	)
+2408: 
+2409: 	mux.Handle(
+2410: 		"POST /api/v1/me/podcast-episodes/{id}/live/end",
+2411: 		middleware.JWTAuth(
+2412: 			jwtService,
+2413: 			middleware.RequireVerifiedUser(
+2414: 				userRepo,
+2415: 				http.HandlerFunc(
+2416: 					podcastLiveHandler.EndLiveEpisode,
+2417: 				),
+2418: 			),
+2419: 		),
+2420: 	)
+2421: 
+2422: 	mux.Handle(
+2423: 		"POST /api/v1/me/podcast-episodes/{id}/live/cancel",
+2424: 		middleware.JWTAuth(
+2425: 			jwtService,
+2426: 			middleware.RequireVerifiedUser(
+2427: 				userRepo,
+2428: 				http.HandlerFunc(
+2429: 					podcastLiveHandler.CancelLiveEpisode,
+2430: 				),
+2431: 			),
+2432: 		),
+2433: 	)
+2434: 
+2435: 	mux.Handle(
+2436: 		"POST /api/v1/podcast-live-sessions/{id}/host-token",
+2437: 		middleware.JWTAuth(
+2438: 			jwtService,
+2439: 			middleware.RequireVerifiedUser(
+2440: 				userRepo,
+2441: 				http.HandlerFunc(
+2442: 					podcastLiveHandler.GetHostToken,
+2443: 				),
+2444: 			),
+2445: 		),
+2446: 	)
+2447: 
+2448: 	// Recording/replay handoff: publishing the finished
+2449: 	// recording turns the ENDED episode into a normal
+2450: 	// on-demand episode. Owner confirmation is required, so
+2451: 	// this lives with the creator routes.
+2452: 	mux.Handle(
+2453: 		"POST /api/v1/me/podcast-live-sessions/{id}/publish-recording",
+2454: 		middleware.JWTAuth(
+2455: 			jwtService,
+2456: 			middleware.RequireVerifiedUser(
+2457: 				userRepo,
+2458: 				http.HandlerFunc(
+2459: 					podcastLiveHandler.PublishLiveRecording,
+2460: 				),
+2461: 			),
+2462: 		),
+2463: 	)
+2464: 
+2465: 	// =========================
+2466: 	// PODCAST LIVE (public)
+2467: 	// =========================
+2468: 	//
+2469: 	// Discovery and listener tokens work without an account.
+2470: 	// The listener-token route parses an optional Bearer
+
+--- Lines 2960-3220 ---
+2960: 				),
+2961: 			),
+2962: 		),
+2963: 	)
+2964: 
+2965: 	mux.Handle(
+2966: 		"POST /api/v1/admin/podcast-episodes/{id}/restore",
+2967: 		middleware.JWTAuth(
+2968: 			jwtService,
+2969: 			middleware.RequireAdmin(
+2970: 				userRepo,
+2971: 				http.HandlerFunc(
+2972: 					adminModerationHandler.RestoreAdminEpisode,
+2973: 				),
+2974: 			),
+2975: 		),
+2976: 	)
+2977: 
+2978: 	// Live moderation (Phase 4.3D): visibility over every
+2979: 	// scheduled, live, and recently-ended broadcast, plus a secure
+2980: 	// force-end. The provider abstraction cannot terminate the
+2981: 	// LiveKit room itself; force-end keeps the database — the
+2982: 	// source of truth — consistent and token minting stops.
+2983: 	mux.Handle(
+2984: 		"GET /api/v1/admin/live",
+2985: 		middleware.JWTAuth(
+2986: 			jwtService,
+2987: 			middleware.RequireAdmin(
+2988: 				userRepo,
+2989: 				http.HandlerFunc(
+2990: 					adminLiveHandler.ListAdminLiveSessions,
+2991: 				),
+2992: 			),
+2993: 		),
+2994: 	)
+2995: 
+2996: 	mux.Handle(
+2997: 		"POST /api/v1/admin/live/{id}/force-end",
+2998: 		middleware.JWTAuth(
+2999: 			jwtService,
+3000: 			middleware.RequireAdmin(
+3001: 				userRepo,
+3002: 				http.HandlerFunc(
+3003: 					adminLiveHandler.ForceEndAdminLiveSession,
+3004: 				),
+3005: 			),
+3006: 		),
+3007: 	)
+3008: 
+3009: 	// Reports (Phase 4.3E): users file reports against real
+3010: 	// targets; the moderation queue walks each report through
+3011: 	// OPEN -> UNDER_REVIEW -> RESOLVED | DISMISSED.
+3012: 	mux.Handle(
+3013: 		"POST /api/v1/me/reports",
+3014: 		middleware.JWTAuth(
+3015: 			jwtService,
+3016: 			middleware.RequireVerifiedUser(
+3017: 				userRepo,
+3018: 				http.HandlerFunc(
+3019: 					reportHandler.CreateReport,
+3020: 				),
+3021: 			),
+3022: 		),
+3023: 	)
+3024: 
+3025: 	mux.Handle(
+3026: 		"GET /api/v1/admin/reports",
+3027: 		middleware.JWTAuth(
+3028: 			jwtService,
+3029: 			middleware.RequireAdmin(
+3030: 				userRepo,
+3031: 				http.HandlerFunc(
+3032: 					adminReportHandler.ListAdminReports,
+3033: 				),
+3034: 			),
+3035: 		),
+3036: 	)
+3037: 
+3038: 	mux.Handle(
+3039: 		"GET /api/v1/admin/reports/{id}",
+3040: 		middleware.JWTAuth(
+3041: 			jwtService,
+3042: 			middleware.RequireAdmin(
+3043: 				userRepo,
+3044: 				http.HandlerFunc(
+3045: 					adminReportHandler.GetAdminReport,
+3046: 				),
+3047: 			),
+3048: 		),
+3049: 	)
+3050: 
+3051: 	mux.Handle(
+3052: 		"POST /api/v1/admin/reports/{id}/review",
+3053: 		middleware.JWTAuth(
+3054: 			jwtService,
+3055: 			middleware.RequireAdmin(
+3056: 				userRepo,
+3057: 				http.HandlerFunc(
+3058: 					adminReportHandler.ReviewAdminReport,
+3059: 				),
+3060: 			),
+3061: 		),
+3062: 	)
+3063: 
+3064: 	mux.Handle(
+3065: 		"POST /api/v1/admin/reports/{id}/resolve",
+3066: 		middleware.JWTAuth(
+3067: 			jwtService,
+3068: 			middleware.RequireAdmin(
+3069: 				userRepo,
+3070: 				http.HandlerFunc(
+3071: 					adminReportHandler.ResolveAdminReport,
+3072: 				),
+3073: 			),
+3074: 		),
+3075: 	)
+3076: 
+3077: 	mux.Handle(
+3078: 		"POST /api/v1/admin/reports/{id}/dismiss",
+3079: 		middleware.JWTAuth(
+3080: 			jwtService,
+3081: 			middleware.RequireAdmin(
+3082: 				userRepo,
+3083: 				http.HandlerFunc(
+3084: 					adminReportHandler.DismissAdminReport,
+3085: 				),
+3086: 			),
+3087: 		),
+3088: 	)
+3089: 
+3090: 	mux.Handle(
+3091: 		"GET /api/v1/admin/audit-log",
+3092: 		middleware.JWTAuth(
+3093: 			jwtService,
+3094: 			middleware.RequireAdmin(
+3095: 				userRepo,
+3096: 				http.HandlerFunc(
+3097: 					adminAuditHandler.ListAdminAuditEntries,
+3098: 				),
+3099: 			),
+3100: 		),
+3101: 	)
+3102: 
+3103: 	// =========================
+3104: 	// CREATOR ANALYTICS
+3105: 	//
+3106: 	// Every route scopes its queries to the authenticated
+3107: 	// user's own content: ownership is enforced inside the
+3108: 	// repository SQL (artists.user_id, podcasts.owner_user_id,
+3109: 	// or host_user_id), never by the caller.
+3110: 	// =========================
+3111: 
+3112: 	mux.Handle(
+3113: 		"GET /api/v1/me/analytics/overview",
+3114: 		middleware.JWTAuth(
+3115: 			jwtService,
+3116: 			middleware.RequireVerifiedUser(
+3117: 				userRepo,
+3118: 				http.HandlerFunc(
+3119: 					creatorAnalyticsHandler.GetOverview,
+3120: 				),
+3121: 			),
+3122: 		),
+3123: 	)
+3124: 
+3125: 	mux.Handle(
+3126: 		"GET /api/v1/me/analytics/music",
+3127: 		middleware.JWTAuth(
+3128: 			jwtService,
+3129: 			middleware.RequireVerifiedUser(
+3130: 				userRepo,
+3131: 				http.HandlerFunc(
+3132: 					creatorAnalyticsHandler.GetMusicAnalytics,
+3133: 				),
+3134: 			),
+3135: 		),
+3136: 	)
+3137: 
+3138: 	mux.Handle(
+3139: 		"GET /api/v1/me/analytics/tracks/{id}",
+3140: 		middleware.JWTAuth(
+3141: 			jwtService,
+3142: 			middleware.RequireVerifiedUser(
+3143: 				userRepo,
+3144: 				http.HandlerFunc(
+3145: 					creatorAnalyticsHandler.GetTrackDetail,
+3146: 				),
+3147: 			),
+3148: 		),
+3149: 	)
+3150: 
+3151: 	mux.Handle(
+3152: 		"GET /api/v1/me/analytics/releases/{id}",
+3153: 		middleware.JWTAuth(
+3154: 			jwtService,
+3155: 			middleware.RequireVerifiedUser(
+3156: 				userRepo,
+3157: 				http.HandlerFunc(
+3158: 					creatorAnalyticsHandler.GetReleaseDetail,
+3159: 				),
+3160: 			),
+3161: 		),
+3162: 	)
+3163: 
+3164: 	mux.Handle(
+3165: 		"GET /api/v1/me/analytics/podcasts",
+3166: 		middleware.JWTAuth(
+3167: 			jwtService,
+3168: 			middleware.RequireVerifiedUser(
+3169: 				userRepo,
+3170: 				http.HandlerFunc(
+3171: 					creatorAnalyticsHandler.GetPodcastAnalytics,
+3172: 				),
+3173: 			),
+3174: 		),
+3175: 	)
+3176: 
+3177: 	mux.Handle(
+3178: 		"GET /api/v1/me/analytics/podcast-episodes/{id}",
+3179: 		middleware.JWTAuth(
+3180: 			jwtService,
+3181: 			middleware.RequireVerifiedUser(
+3182: 				userRepo,
+3183: 				http.HandlerFunc(
+3184: 					creatorAnalyticsHandler.GetEpisodeDetail,
+3185: 				),
+3186: 			),
+3187: 		),
+3188: 	)
+3189: 
+3190: 	mux.Handle(
+3191: 		"GET /api/v1/me/analytics/live",
+3192: 		middleware.JWTAuth(
+3193: 			jwtService,
+3194: 			middleware.RequireVerifiedUser(
+3195: 				userRepo,
+3196: 				http.HandlerFunc(
+3197: 					creatorAnalyticsHandler.GetLiveAnalytics,
+3198: 				),
+3199: 			),
+3200: 		),
+3201: 	)
+3202: 
+3203: 	mux.Handle(
+3204: 		"GET /api/v1/me/analytics/audience",
+3205: 		middleware.JWTAuth(
+3206: 			jwtService,
+3207: 			middleware.RequireVerifiedUser(
+3208: 				userRepo,
+3209: 				http.HandlerFunc(
+3210: 					creatorAnalyticsHandler.GetAudienceAnalytics,
+3211: 				),
+3212: 			),
+3213: 		),
+3214: 	)
+3215: 
+3216: 	// =========================
+3217: 	// LEGACY PUBLIC MUSIC
+3218: 	// =========================
+3219: 
+3220: 	mux.HandleFunc(
+
+======================================================================
+FILE: internal/handler/reel.go
+======================================================================
+
+--- Lines 1-100 ---
+1: package handler
+2: 
+3: import (
+4: 	"errors"
+5: 	"log"
+6: 	"net/http"
+7: 	"strconv"
+8: 	"strings"
+9: 
+10: 	"music-api/internal/middleware"
+11: 	"music-api/internal/services"
+12: )
+13: 
+14: type ReelHandler struct {
+15: 	Service *services.ReelService
+16: 
+17: 	ArtistService *services.ArtistService
+18: 
+19: 	MusicService *services.MusicService
+20: 
+21: 	CloudinaryService *services.CloudinaryService
+22: }
+23: 
+24: func NewReelHandler(
+25: 	service *services.ReelService,
+26: 	artistService *services.ArtistService,
+27: 	musicService *services.MusicService,
+28: 	cloudinaryService *services.CloudinaryService,
+29: ) *ReelHandler {
+30: 	return &ReelHandler{
+31: 		Service: service,
+32: 
+33: 		ArtistService: artistService,
+34: 
+35: 		MusicService: musicService,
+36: 
+37: 		CloudinaryService: cloudinaryService,
+38: 	}
+39: }
+40: 
+41: func optionalReelViewerUserID(
+42: 	r *http.Request,
+43: ) *int {
+44: 	userID, ok :=
+45: 		middleware.UserIDFromContext(
+46: 			r.Context(),
+47: 		)
+48: 
+49: 	if !ok {
+50: 		return nil
+51: 	}
+52: 
+53: 	return &userID
+54: }
+55: 
+56: // DeleteMyReel handles DELETE /api/v1/me/reels/{id}.
+57: // Only the Reel creator can delete it, regardless of processing or moderation status.
+58: func (h *ReelHandler) DeleteMyReel(w http.ResponseWriter, r *http.Request) {
+59: 	userID, ok := middleware.UserIDFromContext(r.Context())
+60: 	if !ok {
+61: 		WriteError(w, http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "user authentication is required")
+62: 		return
+63: 	}
+64: 	id, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("id")), 10, 64)
+65: 	if err != nil || id <= 0 {
+66: 		WriteError(w, http.StatusBadRequest, "INVALID_REEL_ID", "reel id must be a positive integer")
+67: 		return
+68: 	}
+69: 	err = h.Service.Delete(r.Context(), int64(userID), id)
+70: 	switch {
+71: 	case errors.Is(err, services.ErrReelForbidden):
+72: 		WriteError(w, http.StatusForbidden, "REEL_FORBIDDEN", "you can only delete your own Reel")
+73: 	case errors.Is(err, services.ErrReelNotFound):
+74: 		WriteError(w, http.StatusNotFound, "REEL_NOT_FOUND", "reel not found")
+75: 	case errors.Is(err, services.ErrReelInvalidInput):
+76: 		WriteError(w, http.StatusBadRequest, "INVALID_REEL_ID", "invalid Reel id")
+77: 	case err != nil:
+78: 		log.Printf("DeleteMyReel: %v", err)
+79: 		WriteError(w, http.StatusInternalServerError, "REEL_DELETE_FAILED", "could not delete Reel")
+80: 	default:
+81: 		w.WriteHeader(http.StatusNoContent)
+82: 	}
+83: }
+84: 
+85: // GetMyReels handles:
+86: //
+87: //	GET /api/v1/me/reels?cursor=<cursor>&limit=20
+88: //
+89: // This endpoint is owner-only and deliberately includes Reel states
+90: // that are not eligible for the public feed.
+91: func (h *ReelHandler) GetMyReels(
+92: 	w http.ResponseWriter,
+93: 	r *http.Request,
+94: ) {
+95: 	userID, ok :=
+96: 		middleware.UserIDFromContext(
+97: 			r.Context(),
+98: 		)
+99: 
+100: 	if !ok || userID <= 0 {
+
+======================================================================
+FILE: internal/handler/artist_follow.go
+======================================================================
+
+--- Lines 1-180 ---
+1: package handler
+2: 
+3: import (
+4: 	"errors"
+5: 	"log"
+6: 	"net/http"
+7: 	"strconv"
+8: 
+9: 	"music-api/internal/middleware"
+10: 	"music-api/internal/services"
+11: )
+12: 
+13: type ArtistFollowHandler struct {
+14: 	Service *services.ArtistFollowService
+15: }
+16: 
+17: func NewArtistFollowHandler(
+18: 	service *services.ArtistFollowService,
+19: ) *ArtistFollowHandler {
+20: 	return &ArtistFollowHandler{
+21: 		Service: service,
+22: 	}
+23: }
+24: 
+25: func (h *ArtistFollowHandler) Follow(
+26: 	w http.ResponseWriter,
+27: 	r *http.Request,
+28: ) {
+29: 	userID, ok :=
+30: 		middleware.UserIDFromContext(
+31: 			r.Context(),
+32: 		)
+33: 
+34: 	if !ok {
+35: 		WriteError(
+36: 			w,
+37: 			http.StatusUnauthorized,
+38: 			"AUTHENTICATION_REQUIRED",
+39: 			"user authentication is required",
+40: 		)
+41: 		return
+42: 	}
+43: 
+44: 	artistID, err := parseFollowArtistID(r)
+45: 	if err != nil {
+46: 		WriteError(
+47: 			w,
+48: 			http.StatusBadRequest,
+49: 			"INVALID_ARTIST_ID",
+50: 			"invalid artist ID",
+51: 		)
+52: 		return
+53: 	}
+54: 
+55: 	status, err := h.Service.Follow(
+56: 		r.Context(),
+57: 		userID,
+58: 		artistID,
+59: 	)
+60: 	if err != nil {
+61: 		handleArtistFollowError(
+62: 			w,
+63: 			"follow artist",
+64: 			err,
+65: 		)
+66: 		return
+67: 	}
+68: 
+69: 	WriteJSON(
+70: 		w,
+71: 		http.StatusOK,
+72: 		status,
+73: 	)
+74: }
+75: 
+76: func (h *ArtistFollowHandler) Unfollow(
+77: 	w http.ResponseWriter,
+78: 	r *http.Request,
+79: ) {
+80: 	userID, ok :=
+81: 		middleware.UserIDFromContext(
+82: 			r.Context(),
+83: 		)
+84: 
+85: 	if !ok {
+86: 		WriteError(
+87: 			w,
+88: 			http.StatusUnauthorized,
+89: 			"AUTHENTICATION_REQUIRED",
+90: 			"user authentication is required",
+91: 		)
+92: 		return
+93: 	}
+94: 
+95: 	artistID, err := parseFollowArtistID(r)
+96: 	if err != nil {
+97: 		WriteError(
+98: 			w,
+99: 			http.StatusBadRequest,
+100: 			"INVALID_ARTIST_ID",
+101: 			"invalid artist ID",
+102: 		)
+103: 		return
+104: 	}
+105: 
+106: 	status, err := h.Service.Unfollow(
+107: 		r.Context(),
+108: 		userID,
+109: 		artistID,
+110: 	)
+111: 	if err != nil {
+112: 		handleArtistFollowError(
+113: 			w,
+114: 			"unfollow artist",
+115: 			err,
+116: 		)
+117: 		return
+118: 	}
+119: 
+120: 	WriteJSON(
+121: 		w,
+122: 		http.StatusOK,
+123: 		status,
+124: 	)
+125: }
+126: 
+127: func (h *ArtistFollowHandler) GetFollowerCount(
+128: 	w http.ResponseWriter,
+129: 	r *http.Request,
+130: ) {
+131: 	artistID, err := parseFollowArtistID(r)
+132: 	if err != nil {
+133: 		WriteError(
+134: 			w,
+135: 			http.StatusBadRequest,
+136: 			"INVALID_ARTIST_ID",
+137: 			"invalid artist ID",
+138: 		)
+139: 		return
+140: 	}
+141: 
+142: 	count, err := h.Service.GetFollowerCount(
+143: 		r.Context(),
+144: 		artistID,
+145: 	)
+146: 	if err != nil {
+147: 		handleArtistFollowError(
+148: 			w,
+149: 			"get artist follower count",
+150: 			err,
+151: 		)
+152: 		return
+153: 	}
+154: 
+155: 	WriteJSON(
+156: 		w,
+157: 		http.StatusOK,
+158: 		map[string]int64{
+159: 			"follower_count": count,
+160: 		},
+161: 	)
+162: }
+163: 
+164: func (h *ArtistFollowHandler) GetStatus(
+165: 	w http.ResponseWriter,
+166: 	r *http.Request,
+167: ) {
+168: 	userID, ok :=
+169: 		middleware.UserIDFromContext(
+170: 			r.Context(),
+171: 		)
+172: 
+173: 	if !ok {
+174: 		WriteError(
+175: 			w,
+176: 			http.StatusUnauthorized,
+177: 			"AUTHENTICATION_REQUIRED",
+178: 			"user authentication is required",
+179: 		)
+180: 		return
