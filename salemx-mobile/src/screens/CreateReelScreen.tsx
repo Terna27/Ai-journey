@@ -183,6 +183,46 @@ export function CreateReelScreen() {
     setVideo(asset);
   };
 
+  // Camera capture uses Expo ImagePicker's native video camera, so no
+  // new native package or backend endpoint is required for this first step.
+  const recordVideo = async () => {
+    if (uploading) return;
+    setError("");
+
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        setError("Camera permission is required to record a Reel.");
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ["videos"],
+        allowsEditing: false,
+        videoMaxDuration: 180,
+        quality: 1,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (!asset) return;
+
+      const durationMS = Math.round(asset.duration ?? 0);
+      if (!Number.isFinite(durationMS) || durationMS <= 0) {
+        setError("Could not determine recorded video duration. Please try again.");
+        return;
+      }
+      if (durationMS > MAX_REEL_DURATION_MS) {
+        setError("Reels must be 3 minutes or shorter. Record a shorter video.");
+        return;
+      }
+
+      audioPreview.stop();
+      setVideo(asset);
+    } catch (captureError) {
+      setError(errorMessage(captureError));
+    }
+  };
+
   const selectTrack = (track: MusicTrack) => {
     audioPreview.stop();
 
@@ -300,6 +340,27 @@ export function CreateReelScreen() {
         <Text style={{ color: "#FFFFFF", marginBottom: 10, fontSize: 12 }}>
           Maximum Reel length: 3 minutes (180 seconds)
         </Text>
+
+        <View style={{ flexDirection: "row", gap: 12, marginBottom: 16 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Record a Reel with the camera"
+            disabled={uploading}
+            onPress={() => void recordVideo()}
+            style={{ flex: 1, borderRadius: 12, padding: 14, backgroundColor: "#6D5BD0", alignItems: "center", opacity: uploading ? 0.5 : 1 }}
+          >
+            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Record video</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Choose a Reel from your gallery"
+            disabled={uploading}
+            onPress={() => void chooseVideo()}
+            style={{ flex: 1, borderRadius: 12, padding: 14, backgroundColor: "#282735", alignItems: "center", opacity: uploading ? 0.5 : 1 }}
+          >
+            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Upload video</Text>
+          </Pressable>
+        </View>
 
         <ReelVideoPreview
           video={video}

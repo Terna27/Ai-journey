@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { recordReelViewProgress } from "../api/reels";
 
-const REPORT_INTERVAL_MS = 5_000;
+const REPORT_INTERVAL_MS = 1_000;
 
 function createSessionID() {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(

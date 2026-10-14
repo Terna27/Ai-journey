@@ -36,7 +36,7 @@ func CORS(cfg CORSConfig, next http.Handler) http.Handler {
 		if _, allowed := allowedOrigins[origin]; !allowed {
 			next.ServeHTTP(w, r)
 			return
-		}
+		}  
 
 		w.Header().Set(
 			"Access-Control-Allow-Origin",

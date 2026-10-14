@@ -1,3 +1,6 @@
+// SALEMX_REPLY_NO_DIVIDER_LAVENDER_AUTHORS_V1
+// SALEMX_REEL_COMMENT_LAVENDER_DIVIDERS_V1
+// SALEMX_COMMENTS_POPUP_COMPOSER_FIXED_V2
 // SALEMx_COMMENTS_KEYBOARD_FIX_V1
 import {
   ActivityIndicator,
@@ -47,7 +50,7 @@ type Props = {
 
 const SCREEN_HEIGHT = Dimensions.get("window").height;
 
-const COMMENT_SHEET_HEIGHT = SCREEN_HEIGHT * 0.88;
+const COMMENT_SHEET_HEIGHT = SCREEN_HEIGHT * 0.78;
 
 const COMMENT_SHEET_EXPANDED = 0;
 const COMMENT_SHEET_NORMAL = SCREEN_HEIGHT * 0.2;
@@ -300,7 +303,7 @@ export function ReelCommentsSheet({
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const sheetTranslateY = useRef(
-    new Animated.Value(COMMENT_SHEET_NORMAL),
+    new Animated.Value(0),
   ).current;
 
   const sheetDragStartRef = useRef(COMMENT_SHEET_NORMAL);
@@ -570,8 +573,8 @@ export function ReelCommentsSheet({
       return;
     }
 
-    sheetTranslateY.setValue(COMMENT_SHEET_NORMAL);
-    sheetDragStartRef.current = COMMENT_SHEET_NORMAL;
+    sheetTranslateY.setValue(0);
+    sheetDragStartRef.current = 0;
     commentListScrollYRef.current = 0;
 
     setComments([]);
@@ -1023,11 +1026,10 @@ export function ReelCommentsSheet({
       visible={visible}
       transparent
       animationType="slide"
-      statusBarTranslucent
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior="padding"
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={0}
         style={styles.overlay}
       >
@@ -1038,7 +1040,6 @@ export function ReelCommentsSheet({
         />
 
         <Animated.View
-          {...commentSheetPanResponder.panHandlers}
           style={[
             styles.sheet,
             {
@@ -1075,6 +1076,7 @@ export function ReelCommentsSheet({
             </View>
           ) : (
             <FlatList
+              style={styles.commentsList}
               data={comments}
               keyExtractor={(item) => String(item.id)}
               scrollEventThrottle={16}
@@ -1297,15 +1299,19 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.50)",
   },
 
+  commentsList: { flex: 1, minHeight: 0 },
+
   sheet: {
     height: COMMENT_SHEET_HEIGHT,
     borderTopLeftRadius: 10,
     borderTopRightRadius: 10,
     backgroundColor: "#000000",
     overflow: "hidden",
+    flexShrink: 1,
   },
 
   dragHeader: {
+    flexShrink: 0,
     backgroundColor: "#000000",
   },
 
@@ -1363,12 +1369,38 @@ const styles = StyleSheet.create({
   commentRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    paddingVertical: 9,
+    marginBottom: 10,
+    marginHorizontal: 2,
+    paddingHorizontal: 10,
+    paddingTop: 12,
+    paddingBottom: 13,
+    borderRadius: 5,
+    borderBottomWidth: 1,
+    borderBottomColor: "#B9A6F5",
+    backgroundColor: "#17171B",
+    shadowColor: "#888888",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    elevation: 3,
   },
 
   replyRow: {
+    marginHorizontal: 0,
+    marginBottom: 5,
     paddingTop: 9,
-    paddingBottom: 3,
+    paddingBottom: 9,
+
+    backgroundColor: "transparent",
+
+    borderBottomColor: "transparent",
+
+    shadowOpacity: 0,
+
+    elevation: 0,
+    borderBottomWidth: 0,
+    borderWidth: 0,
+    shadowRadius: 0,
   },
 
   avatar: {
@@ -1414,7 +1446,7 @@ const styles = StyleSheet.create({
 
   author: {
     maxWidth: "62%",
-    color: "#D98A3A",
+    color: "#B9A6F5",
     fontSize: 12,
     fontWeight: "800",
   },
@@ -1751,6 +1783,7 @@ const styles = StyleSheet.create({
   },
 
   composerMode: {
+    flexShrink: 0,
     minHeight: 34,
     paddingHorizontal: 14,
     flexDirection: "row",
@@ -1781,6 +1814,7 @@ const styles = StyleSheet.create({
   },
 
   composer: {
+    flexShrink: 0,
     paddingHorizontal: 12,
     paddingTop: 9,
     paddingBottom: Platform.OS === "ios" ? 20 : 20,

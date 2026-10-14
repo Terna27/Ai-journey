@@ -28,7 +28,7 @@ var (
 const (
 	reelWatchToleranceMS int64 = 1_000
 
-	reelQualifiedViewMS int64 = 2_000
+	reelQualifiedViewMS int64 = 3_000
 
 	reelCompletionWatchedPercent  int64 = 90
 	reelCompletionPositionPercent int64 = 95
@@ -226,10 +226,10 @@ func (r *ReelViewRepository) RecordProgress(
 	 * accumulated genuine watch time.
 	 *
 	 * Known duration:
-	 *     min(2 seconds, full duration)
+	 *     min(3 seconds, full duration)
 	 *
 	 * Unknown duration:
-	 *     2 seconds
+	 *     3 seconds
 	 */
 	if !countedView &&
 		isQualifiedReelView(
