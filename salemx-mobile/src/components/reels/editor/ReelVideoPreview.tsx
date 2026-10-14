@@ -22,6 +22,8 @@ type Props = {
   musicArtist?: string | null;
 
   onChooseVideo: () => void;
+  trimStartMS?: number;
+  trimEndMS?: number;
 };
 
 function clamp(value: number, minimum: number, maximum: number) {
@@ -56,6 +58,8 @@ export function ReelVideoPreview({
   musicArtist,
 
   onChooseVideo,
+  trimStartMS,
+  trimEndMS,
 }: Props) {
   const videoURI = video?.uri ?? null;
 
@@ -101,6 +105,16 @@ export function ReelVideoPreview({
 
     setPaused(false);
   }, [player, restartToken, videoURI]);
+
+  useEffect(() => {
+    if (!videoURI || trimStartMS == null || trimEndMS == null) return;
+    player.currentTime = trimStartMS / 1000;
+    player.play();
+    const interval = setInterval(() => {
+      if (player.currentTime >= trimEndMS / 1000) player.currentTime = trimStartMS / 1000;
+    }, 150);
+    return () => clearInterval(interval);
+  }, [player, videoURI, trimStartMS, trimEndMS]);
 
   const togglePlayback = () => {
     if (!videoURI) {

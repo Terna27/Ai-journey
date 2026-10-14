@@ -16,6 +16,7 @@ import * as ImagePicker from "expo-image-picker";
 import { APIError } from "../api/errors";
 import { getMusic } from "../api/music";
 import { createReelUpload } from "../api/reelUpload";
+import { trimReelVideo } from "../api/reelTrim";
 
 import { ReelAudioMixer } from "../components/reels/editor/ReelAudioMixer";
 import { ReelEditorPreviewControls } from "../components/reels/editor/ReelEditorPreviewControls";
@@ -70,6 +71,9 @@ export function CreateReelScreen() {
   const [musicLoadError, setMusicLoadError] = useState("");
 
   const [videoRestartToken, setVideoRestartToken] = useState(0);
+  const [trimStartMS, setTrimStartMS] = useState(0);
+  const [trimEndMS, setTrimEndMS] = useState(0);
+  const [trimPreview, setTrimPreview] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -181,6 +185,9 @@ export function CreateReelScreen() {
 
     audioPreview.stop();
     setVideo(asset);
+    setTrimStartMS(0);
+    setTrimEndMS(durationMS);
+    setTrimPreview(false);
   };
 
   // Camera capture uses Expo ImagePicker's native video camera, so no
@@ -218,6 +225,12 @@ export function CreateReelScreen() {
 
       audioPreview.stop();
       setVideo(asset);
+      setTrimStartMS(0);
+      setTrimEndMS(durationMS);
+      setTrimPreview(false);
+    setTrimStartMS(0);
+    setTrimEndMS(durationMS);
+    setTrimPreview(false);
     } catch (captureError) {
       setError(errorMessage(captureError));
     }
@@ -253,7 +266,7 @@ export function CreateReelScreen() {
       return;
     }
 
-    if (videoDurationMS > MAX_REEL_DURATION_MS) {
+    if (trimEndMS - trimStartMS > MAX_REEL_DURATION_MS) {
       setError("Reels must be 3 minutes or shorter.");
       return;
     }
@@ -275,22 +288,32 @@ export function CreateReelScreen() {
       return;
     }
 
+    if (trimEndMS <= trimStartMS || trimEndMS > videoDurationMS) {
+      setError("Select a valid video trim range.");
+      return;
+    }
+
     setUploading(true);
     setError("");
 
     audioPreview.stop();
 
     try {
+      // Fail closed: never upload the original file when a requested trim fails.
+      const requiresTrim = trimStartMS > 0 || trimEndMS < videoDurationMS;
+      const uploadURI = requiresTrim
+        ? await trimReelVideo(video.uri, trimStartMS, trimEndMS)
+        : video.uri;
       await createReelUpload({
         video: {
-          uri: video.uri,
-          name: video.fileName ?? `salemx-reel-${Date.now()}.mp4`,
-          type: video.mimeType ?? "video/mp4",
+          uri: uploadURI,
+          name: requiresTrim ? `salemx-trim-${Date.now()}.mp4` : (video.fileName ?? `salemx-reel-${Date.now()}.mp4`),
+          type: requiresTrim ? "video/mp4" : (video.mimeType ?? "video/mp4"),
         },
 
         caption,
         musicID: selectedTrackID,
-        durationMS: videoDurationMS,
+        durationMS: trimEndMS - trimStartMS,
 
         musicStartMS: selectedTrackID != null ? editor.musicStartMS : null,
 
@@ -364,6 +387,8 @@ export function CreateReelScreen() {
 
         <ReelVideoPreview
           video={video}
+          trimStartMS={trimPreview ? trimStartMS : undefined}
+          trimEndMS={trimPreview ? trimEndMS : undefined}
           originalAudioVolume={editor.originalAudioVolume}
           originalAudioMuted={editor.originalAudioMuted}
           restartToken={videoRestartToken}
@@ -375,6 +400,23 @@ export function CreateReelScreen() {
           musicArtist={selectedTrack?.artist_name}
           onChooseVideo={() => void chooseVideo()}
         />
+
+        {video ? (
+          <View style={styles.section}>
+            <Text style={styles.label}>Trim video</Text>
+            <Text style={styles.sectionHint}>Choose a start and end time. Each tap changes the range by one second.</Text>
+            <Text style={{ color: "#FFFFFF", marginVertical: 10 }}>
+              {(trimStartMS / 1000).toFixed(1)}s – {(trimEndMS / 1000).toFixed(1)}s · {((trimEndMS - trimStartMS) / 1000).toFixed(1)}s selected
+            </Text>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+              <Pressable accessibilityRole="button" onPress={() => setTrimStartMS(v => Math.max(0, v - 1000))} style={styles.trimControl}><Text style={styles.trimText}>Start −</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setTrimStartMS(v => Math.min(trimEndMS - 1000, v + 1000))} disabled={trimEndMS - trimStartMS <= 1000} style={styles.trimControl}><Text style={styles.trimText}>Start +</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setTrimEndMS(v => Math.max(trimStartMS + 1000, v - 1000))} disabled={trimEndMS - trimStartMS <= 1000} style={styles.trimControl}><Text style={styles.trimText}>End −</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setTrimEndMS(v => Math.min(videoDurationMS, v + 1000))} style={styles.trimControl}><Text style={styles.trimText}>End +</Text></Pressable>
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => setTrimPreview(v => !v)} style={[styles.trimControl, { marginTop: 10 }]}><Text style={styles.trimText}>{trimPreview ? "Stop trim preview" : "Preview selected range"}</Text></Pressable>
+          </View>
+        ) : null}
 
         <View style={styles.section}>
           <Text style={styles.label}>Caption</Text>
@@ -833,6 +875,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
 
+  trimControl: { flex: 1, minHeight: 42, padding: 9, backgroundColor: "#282735", borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  trimText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   pressed: {
     opacity: 0.72,
   },
