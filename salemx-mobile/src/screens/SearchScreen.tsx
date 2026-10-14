@@ -495,6 +495,54 @@ export function SearchScreen() {
 
       {searchState === "ready" && result ? (
         <>
+          {/* SALEMX_TOP_MATCHES_V1: compact suggestions from existing API results */}
+          {(result.tracks.length > 0 ||
+            result.artists.length > 0 ||
+            result.releases.length > 0) &&
+          result.query.trim().toLocaleLowerCase() === query.trim().toLocaleLowerCase() ? (
+            <View style={styles.topMatchesSection}>
+              <Text style={styles.topMatchesHeading}>Top matches</Text>
+              <Text style={styles.topMatchesCaption}>
+                Quick picks from tracks, artists and releases
+              </Text>
+              {result.tracks.slice(0, 2).map((track) => (
+                <TrackResult
+                  key={`top-track-${track.id}`}
+                  track={track}
+                  onPress={() => {
+                    playTrackQueue({
+                      track,
+                      queue: result.tracks,
+                      source: {
+                        type: "search",
+                        id: result.query.trim(),
+                        title: `Search: ${result.query.trim()}`,
+                      },
+                    });
+                  }}
+                />
+              ))}
+              {result.artists.slice(0, 2).map((artist) => (
+                <ArtistResult
+                  key={`top-artist-${artist.id}`}
+                  artist={artist}
+                  onPress={() => {
+                    navigation.navigate("ArtistDetails", { artistID: artist.id });
+                  }}
+                />
+              ))}
+              {result.releases.slice(0, 2).map((release) => (
+                <ReleaseResult
+                  key={`top-release-${release.id}`}
+                  release={release}
+                  onPress={() => {
+                    navigation.navigate("ReleaseDetails", { releaseID: release.id });
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
+
           <View style={styles.resultsSummary}>
             <View>
               <Text style={styles.resultsLabel}>RESULTS</Text>
@@ -895,6 +943,27 @@ const styles = StyleSheet.create({
 
   stateSpacing: {
     marginTop: spacing.xxxl,
+  },
+
+  topMatchesSection: {
+    marginTop: spacing.xl,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+
+  topMatchesHeading: {
+    color: colors.textPrimary,
+    fontSize: 17,
+    fontWeight: "800",
+  },
+
+  topMatchesCaption: {
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+    color: colors.textSecondary,
+    fontSize: 11,
   },
 
   resultsSummary: {
