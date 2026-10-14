@@ -109,12 +109,12 @@ export function ReelVideoPreview({
   useEffect(() => {
     if (!videoURI || trimStartMS == null || trimEndMS == null) return;
     player.currentTime = trimStartMS / 1000;
-    player.play();
+    if (!paused) player.play();
     const interval = setInterval(() => {
       if (player.currentTime >= trimEndMS / 1000) player.currentTime = trimStartMS / 1000;
     }, 150);
     return () => clearInterval(interval);
-  }, [player, videoURI, trimStartMS, trimEndMS]);
+  }, [player, videoURI, trimStartMS, trimEndMS, paused]);
 
   const togglePlayback = () => {
     if (!videoURI) {
@@ -167,7 +167,7 @@ export function ReelVideoPreview({
         <VideoView
           player={player}
           nativeControls={false}
-          contentFit="cover"
+          contentFit="contain"
           style={StyleSheet.absoluteFill}
         />
 
@@ -235,6 +235,18 @@ export function ReelVideoPreview({
           </Text>
         </View>
       ) : null}
+
+      {/* salemx-visible-playback-control */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={paused ? "Play draft video" : "Pause draft video"}
+        onPress={togglePlayback}
+        style={({ pressed }) => [styles.playbackButton, pressed && styles.pressed]}
+      >
+        <Text style={styles.playbackButtonText}>
+          {paused ? "▶  Play" : "Ⅱ  Pause"}
+        </Text>
+      </Pressable>
 
       <View pointerEvents="none" style={styles.info}>
         <Text numberOfLines={1} style={styles.fileName}>
@@ -445,6 +457,23 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
 
+  playbackButton: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    zIndex: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: "rgba(0,0,0,0.75)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.25)",
+  },
+  playbackButtonText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "800",
+  },
   changeButton: {
     position: "absolute",
     top: 10,

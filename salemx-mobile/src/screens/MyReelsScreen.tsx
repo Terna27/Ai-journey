@@ -1,3 +1,4 @@
+import { REEL_TOP_SPACING } from "../styles/reelLayout";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -19,12 +20,14 @@ import { VideoView, useVideoPlayer } from "expo-video";
 
 import { APIError } from "../api/errors";
 import { getMyReels } from "../api/myReels";
+import { loadReelDrafts } from "../api/reelDrafts";
 import { useAuth } from "../context/AuthContext";
 import { deleteMyReel } from "../api/reels";
 import { usePlayback } from "../context/PlaybackContext";
 import type { RootStackParamList } from "../navigation/types";
 import { colors } from "../theme";
 import type {
+
   ReelFeedItem,
   ReelModerationStatus,
   ReelProcessingStatus,
@@ -188,16 +191,12 @@ function MyReelPlayer({
   item,
   visible,
   onClose,
-  onDelete,
-  onInsights,
-  deleting,
+  onEdit,
 }: {
   item: ReelFeedItem | null;
   visible: boolean;
   onClose: () => void;
-  onDelete: () => void;
-  onInsights: () => void;
-  deleting: boolean;
+  onEdit: () => void;
 }) {
   const videoURL = item?.reel.video_url?.trim() ?? null;
 
@@ -284,7 +283,7 @@ function MyReelPlayer({
           <VideoView
             player={player}
             nativeControls={false}
-            contentFit="cover"
+            contentFit="contain"
             style={[
               StyleSheet.absoluteFill,
               {
@@ -326,32 +325,16 @@ function MyReelPlayer({
           <Text style={styles.closeText}>×</Text>
         </Pressable>
 
+        {/* salemx-published-edit-placeholder: displayed below video; backend editing pending */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Delete Reel"
-          disabled={deleting}
-          onPress={onDelete}
-          style={{ position: "absolute", top: 75, right: 18, zIndex: 20,
-            paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10,
-            backgroundColor: "rgba(170,25,35,0.94)" }}
+          accessibilityLabel="Edit published Reel"
+          onPress={onEdit}
+          style={{ position: "absolute", bottom: 18, alignSelf: "center", zIndex: 20,
+            backgroundColor: "#6D5BD0", paddingHorizontal: 32, paddingVertical: 12,
+            borderRadius: 12, borderWidth: 1, borderColor: "#FFFFFF44" }}
         >
-          <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>
-            {deleting ? "Deleting..." : "Delete Reel"}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="View Reel Insights"
-          onPress={onInsights}
-          style={{
-            position: "absolute", top: 126, right: 18, zIndex: 20,
-            paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10,
-            backgroundColor: "rgba(49,46,129,0.96)",
-            borderWidth: 1, borderColor: "rgba(255,255,255,0.3)",
-          }}
-        >
-          <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>View Insights</Text>
+          <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>Edit</Text>
         </Pressable>
 
         <View pointerEvents="none" style={styles.playerDetails}>
@@ -450,6 +433,7 @@ export function MyReelsScreen() {
   const [insightsItem, setInsightsItem] = useState<ReelFeedItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [profileInsightsOpen, setProfileInsightsOpen] = useState(false);
+  const [reelDraftCount, setReelDraftCount] = useState(0);
   const [manageItem, setManageItem] = useState<ReelFeedItem | null>(null);
 
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -540,6 +524,11 @@ export function MyReelsScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadInitial();
+      let active = true;
+      void loadReelDrafts()
+        .then((saved) => { if (active) setReelDraftCount(saved.length); })
+        .catch(() => { if (active) setReelDraftCount(0); });
+      return () => { active = false; };
     }, [loadInitial]),
   );
 
@@ -632,6 +621,10 @@ export function MyReelsScreen() {
           onPress={() => navigation.navigate("CreateReel")} style={styles.profileAction}>
           <Text style={styles.profileActionText}>＋  Create Reel</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Reel Drafts"
+          onPress={() => navigation.navigate("ReelDrafts")} style={styles.profileAction}>
+          <Text style={styles.profileActionText}>▣  Drafts ({reelDraftCount})</Text>
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Account Profile"
           onPress={() => navigation.navigate("Profile")} style={styles.profileAction}>
           <Text style={styles.profileActionText}>✎  Account Profile</Text>
@@ -666,19 +659,6 @@ export function MyReelsScreen() {
         </Pressable>
 
         <Text style={styles.headerTitle}>My Profile</Text>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Create Reel"
-          hitSlop={10}
-          onPress={() => navigation.navigate("CreateReel")}
-          style={({ pressed }) => [
-            styles.headerButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.addIcon}>＋</Text>
-        </Pressable>
       </View>
 
       {loading ? (
@@ -783,14 +763,6 @@ export function MyReelsScreen() {
             <Text numberOfLines={2} style={styles.manageCaption}>
               {manageItem?.reel.caption?.trim() || "Untitled Reel"}
             </Text>
-            <Pressable accessibilityRole="button" style={styles.manageDelete}
-              disabled={deleting} onPress={() => {
-                const target = manageItem;
-                setManageItem(null);
-                if (target) confirmDelete(target);
-              }}>
-              <Text style={styles.manageDeleteText}>Delete Reel</Text>
-            </Pressable>
             <Pressable accessibilityRole="button" style={styles.manageCancel}
               onPress={() => setManageItem(null)}>
               <Text style={styles.manageCancelText}>Cancel</Text>
@@ -823,7 +795,7 @@ export function MyReelsScreen() {
             </View>
           ))}
           <Text style={styles.profileInsightsNote}>
-            For individual Reel insights, open a Reel and tap View Insights.
+            Your overall Reel analytics are shown above.
           </Text>
         </View>
       </Modal>
@@ -831,14 +803,12 @@ export function MyReelsScreen() {
         item={selectedItem}
         visible={selectedItem !== null}
         onClose={closeReel}
-        onDelete={confirmDelete}
-        onInsights={() => {
-          if (selectedItem) {
-            setInsightsItem(selectedItem);
-            closeReel();
-          }
+        onEdit={() => {
+          Alert.alert(
+            "Published Reel editing",
+            "Full editing needs a backend update that replaces this Reel without losing its views, likes or comments. Your Reel has not been changed.",
+          );
         }}
-        deleting={deleting}
       />
       {insightsItem ? (
         <SalemxReelInsightsPanel
@@ -891,6 +861,7 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: "#000000",
+    paddingTop: REEL_TOP_SPACING,
   },
 
   header: {
@@ -1114,7 +1085,7 @@ const styles = StyleSheet.create({
   playerDetails: {
     position: "absolute",
     right: 18,
-    bottom: 38,
+    bottom: 78,
     left: 18,
   },
 

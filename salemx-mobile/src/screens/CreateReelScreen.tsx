@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -9,9 +9,14 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RouteProp } from "@react-navigation/native";
 import * as ImagePicker from "expo-image-picker";
+import {
+  deleteReelDraft, loadReelDrafts, reelDraftVideoExists, saveReelDraft,
+  type ReelDraft,
+} from "../api/reelDrafts";
 
 import { APIError } from "../api/errors";
 import { getMusic } from "../api/music";
@@ -22,6 +27,7 @@ import { ReelAudioMixer } from "../components/reels/editor/ReelAudioMixer";
 import { ReelEditorPreviewControls } from "../components/reels/editor/ReelEditorPreviewControls";
 import { ReelMusicTimeline } from "../components/reels/editor/ReelMusicTimeline";
 import { ReelVideoPreview } from "../components/reels/editor/ReelVideoPreview";
+import ReelVideoTrimTimeline from "../components/reels/editor/ReelVideoTrimTimeline";
 
 import { useAuth } from "../context/AuthContext";
 import { useReelAudioPreview } from "../hooks/useReelAudioPreview";
@@ -31,6 +37,7 @@ import type { RootStackParamList } from "../navigation/types";
 import { colors } from "../theme";
 import type { MusicTrack } from "../types/music";
 import type { ReelVisibility } from "../types/reel";
+import { REEL_TOP_SPACING } from "../styles/reelLayout";
 
 function errorMessage(error: unknown) {
   if (error instanceof APIError) {
@@ -49,16 +56,34 @@ const MAX_REEL_DURATION_MS = 180_000;
 export function CreateReelScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const route = useRoute<RouteProp<RootStackParamList, "CreateReel">>();
+  const requestedDraftID = route.params?.draftId;
+  const requestedDraftHandled = useRef<string | null>(null);
 
   const { status, artist } = useAuth();
 
   const [video, setVideo] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [drafts, setDrafts] = useState<ReelDraft[]>([]);
+  const [activeDraftID, setActiveDraftID] = useState<string | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const draftToRestore = useRef<ReelDraft | null>(null);
+  const restoredMusicID = useRef<string | null>(null);
+
+  const refreshDrafts = async () => {
+    try {
+      setDrafts(await loadReelDrafts());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load drafts.");
+    }
+  };
+  useEffect(() => { void refreshDrafts(); }, []);
 
   const [caption, setCaption] = useState("");
 
   const [visibility, setVisibility] = useState<ReelVisibility>("PUBLIC");
 
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
+  const [soundSearchQuery, setSoundSearchQuery] = useState("");
 
   const [selectedTrackID, setSelectedTrackID] = useState<number | null>(null);
 
@@ -108,6 +133,16 @@ export function CreateReelScreen() {
     };
   }, []);
 
+  const filteredSoundTracks = useMemo(() => {
+    const query = soundSearchQuery.trim().toLocaleLowerCase();
+    if (!query) return tracks;
+    return tracks.filter((track) =>
+      `${track.song_title ?? ""} ${track.artist_name ?? ""}`
+        .toLocaleLowerCase()
+        .includes(query),
+    );
+  }, [tracks, soundSearchQuery]);
+
   const selectedTrack = useMemo(
     () => tracks.find((track) => track.id === selectedTrackID) ?? null,
     [selectedTrackID, tracks],
@@ -144,6 +179,101 @@ export function CreateReelScreen() {
   useEffect(() => {
     setEditorMusicVolume(editor.musicVolume);
   }, [editor.musicVolume]);
+
+  // The editor initializes a song's range asynchronously when its duration loads.
+  // Restore the saved range afterwards, once per opened draft.
+  useEffect(() => {
+    const draft = draftToRestore.current;
+    if (!draft || draft.selectedTrackID == null) return;
+    if (draft.selectedTrackID !== selectedTrackID || audioPreview.durationMS <= 0) return;
+    if (restoredMusicID.current === draft.id) return;
+    restoredMusicID.current = draft.id;
+    editor.setMusicRange(draft.musicStartMS, draft.musicEndMS);
+    draftToRestore.current = null;
+  }, [selectedTrackID, audioPreview.durationMS, editor.setMusicRange]);
+
+  const saveCurrentDraft = async () => {
+    if (!video || draftBusy || uploading) return;
+    setDraftBusy(true);
+    setError("");
+    try {
+      const id = activeDraftID ?? `reel-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await saveReelDraft({
+        id, video, caption, visibility, trimStartMS, trimEndMS,
+        selectedTrackID, musicStartMS: editor.musicStartMS,
+        musicEndMS: editor.musicEndMS, musicVolume: editor.musicVolume,
+        originalAudioVolume: editor.originalAudioVolume,
+        originalAudioMuted: editor.originalAudioMuted,
+      });
+      setActiveDraftID(id);
+      await refreshDrafts();
+      setError("Draft saved on this device. You can edit it later.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save draft.");
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const openDraft = async (draft: ReelDraft) => {
+    if (draftBusy || uploading) return;
+    setDraftBusy(true);
+    setError("");
+    try {
+      if (!(await reelDraftVideoExists(draft))) {
+        throw new Error("The saved video is missing from this device.");
+      }
+      audioPreview.stop();
+      draftToRestore.current = draft.selectedTrackID == null ? null : draft;
+      restoredMusicID.current = null;
+      setVideo(draft.video);
+      setCaption(draft.caption);
+      setVisibility(draft.visibility);
+      setTrimStartMS(draft.trimStartMS);
+      setTrimEndMS(draft.trimEndMS);
+      setTrimPreview(false);
+      setSelectedTrackID(draft.selectedTrackID);
+      editor.setMusicVolume(draft.musicVolume);
+      editor.setOriginalAudioVolume(draft.originalAudioVolume);
+      editor.setOriginalAudioMuted(draft.originalAudioMuted);
+      setActiveDraftID(draft.id);
+      setVideoRestartToken((value) => value + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not open draft.");
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const removeDraft = async (draft: ReelDraft) => {
+    if (draftBusy || uploading) return;
+    setDraftBusy(true);
+    try {
+      await deleteReelDraft(draft.id);
+      if (activeDraftID === draft.id) setActiveDraftID(null);
+      await refreshDrafts();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete draft.");
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  // Editing controls are shown only after the user selects a draft in the grid.
+  useEffect(() => {
+    if (!requestedDraftID || requestedDraftHandled.current === requestedDraftID) return;
+    requestedDraftHandled.current = requestedDraftID;
+    let cancelled = false;
+    void loadReelDrafts().then(async (saved) => {
+      if (cancelled) return;
+      const draft = saved.find((item) => item.id === requestedDraftID);
+      if (draft) await openDraft(draft);
+      else setError("This saved Reel draft could not be found.");
+    }).catch((cause) => {
+      if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load draft.");
+    });
+    return () => { cancelled = true; };
+  }, [requestedDraftID]);
 
   const chooseVideo = async () => {
     setError("");
@@ -185,6 +315,8 @@ export function CreateReelScreen() {
 
     audioPreview.stop();
     setVideo(asset);
+    setActiveDraftID(null);
+    draftToRestore.current = null;
     setTrimStartMS(0);
     setTrimEndMS(durationMS);
     setTrimPreview(false);
@@ -225,12 +357,11 @@ export function CreateReelScreen() {
 
       audioPreview.stop();
       setVideo(asset);
+      setActiveDraftID(null);
+      draftToRestore.current = null;
       setTrimStartMS(0);
       setTrimEndMS(durationMS);
       setTrimPreview(false);
-    setTrimStartMS(0);
-    setTrimEndMS(durationMS);
-    setTrimPreview(false);
     } catch (captureError) {
       setError(errorMessage(captureError));
     }
@@ -328,6 +459,11 @@ export function CreateReelScreen() {
         visibility,
       });
 
+      if (activeDraftID) {
+        try { await deleteReelDraft(activeDraftID); } catch {
+          // Upload succeeded; an old local draft may remain.
+        }
+      }
       navigation.replace("MyReels");
     } catch (uploadError) {
       setError(errorMessage(uploadError));
@@ -404,40 +540,38 @@ export function CreateReelScreen() {
         {video ? (
           <View style={styles.section}>
             <Text style={styles.label}>Trim video</Text>
-            <Text style={styles.sectionHint}>Choose a start and end time. Each tap changes the range by one second.</Text>
-            <Text style={{ color: "#FFFFFF", marginVertical: 10 }}>
-              {(trimStartMS / 1000).toFixed(1)}s – {(trimEndMS / 1000).toFixed(1)}s · {((trimEndMS - trimStartMS) / 1000).toFixed(1)}s selected
-            </Text>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Pressable accessibilityRole="button" onPress={() => setTrimStartMS(v => Math.max(0, v - 1000))} style={styles.trimControl}><Text style={styles.trimText}>Start −</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={() => setTrimStartMS(v => Math.min(trimEndMS - 1000, v + 1000))} disabled={trimEndMS - trimStartMS <= 1000} style={styles.trimControl}><Text style={styles.trimText}>Start +</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={() => setTrimEndMS(v => Math.max(trimStartMS + 1000, v - 1000))} disabled={trimEndMS - trimStartMS <= 1000} style={styles.trimControl}><Text style={styles.trimText}>End −</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={() => setTrimEndMS(v => Math.min(videoDurationMS, v + 1000))} style={styles.trimControl}><Text style={styles.trimText}>End +</Text></Pressable>
-            </View>
-            <Pressable accessibilityRole="button" onPress={() => setTrimPreview(v => !v)} style={[styles.trimControl, { marginTop: 10 }]}><Text style={styles.trimText}>{trimPreview ? "Stop trim preview" : "Preview selected range"}</Text></Pressable>
+            <Text style={styles.sectionHint}>Drag the pink handles to choose the start and end of your video.</Text>
+            <ReelVideoTrimTimeline
+              durationMS={videoDurationMS}
+              startMS={trimStartMS}
+              endMS={trimEndMS}
+              maxDurationMS={180000}
+              onChange={(start, end) => {
+                setTrimStartMS(start);
+                setTrimEndMS(end);
+              }}
+            />
+                        <Pressable accessibilityRole="button" onPress={() => setTrimPreview(v => !v)} style={[styles.trimControl, { marginTop: 10 }]}><Text style={styles.trimText}>{trimPreview ? "Stop trim preview" : "Preview selected range"}</Text></Pressable>
           </View>
         ) : null}
 
-        <View style={styles.section}>
-          <Text style={styles.label}>Caption</Text>
-
-          <TextInput
-            multiline
-            maxLength={2200}
-            value={caption}
-            onChangeText={setCaption}
-            placeholder="Write something about this Reel..."
-            placeholderTextColor="rgba(255,255,255,0.35)"
-            style={styles.caption}
-          />
-
-          <Text style={styles.counter}>{caption.length}/2200</Text>
-        </View>
+        {video ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={draftBusy || uploading}
+            onPress={() => void saveCurrentDraft()}
+            style={{ backgroundColor: "#6D5BD0", padding: 14, borderRadius: 12, marginBottom: 14, alignItems: "center", opacity: draftBusy ? 0.6 : 1 }}
+          >
+            <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>
+              {draftBusy ? "Saving..." : activeDraftID ? "Update saved draft" : "Save to drafts"}
+            </Text>
+          </Pressable>
+        ) : null}
 
         <View style={styles.section}>
           <View style={styles.sectionHeading}>
             <View style={styles.headingCopy}>
-              <Text style={styles.label}>Add music</Text>
+              <Text style={styles.label}>Add sound</Text>
 
               <Text style={styles.sectionHint}>
                 Choose a Salem-X song and edit the exact section used.
@@ -450,6 +584,32 @@ export function CreateReelScreen() {
               </Pressable>
             ) : null}
           </View>
+
+          <TextInput
+            accessibilityLabel="Search Salemx songs or artists"
+            placeholder="Search songs or artists..."
+            placeholderTextColor="rgba(255,255,255,0.45)"
+            value={soundSearchQuery}
+            onChangeText={setSoundSearchQuery}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            style={{
+              color: "#FFFFFF",
+              backgroundColor: "#282735",
+              borderWidth: 1,
+              borderColor: "rgba(255,255,255,0.18)",
+              borderRadius: 10,
+              minHeight: 44,
+              paddingHorizontal: 14,
+              marginTop: 12,
+              marginBottom: 12,
+              fontSize: 14,
+            }}
+          />
+          {!musicLoading && !musicLoadError && filteredSoundTracks.length === 0 ? (
+            <Text style={styles.sectionHint}>No matching songs found.</Text>
+          ) : null}
 
           {musicLoading ? (
             <View style={styles.musicState}>
@@ -464,7 +624,7 @@ export function CreateReelScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.musicList}
             >
-              {tracks.map((track) => {
+              {filteredSoundTracks.map((track) => {
                 const selected = track.id === selectedTrackID;
 
                 return (
@@ -557,6 +717,22 @@ export function CreateReelScreen() {
         </View>
 
         <View style={styles.section}>
+          <Text style={styles.label}>Caption</Text>
+
+          <TextInput
+            multiline
+            maxLength={2200}
+            value={caption}
+            onChangeText={setCaption}
+            placeholder="Write something about this Reel..."
+            placeholderTextColor="rgba(255,255,255,0.35)"
+            style={styles.caption}
+          />
+
+          <Text style={styles.counter}>{caption.length}/2200</Text>
+        </View>
+
+        <View style={styles.section}>
           <Text style={styles.label}>Who can see this?</Text>
 
           <View style={styles.visibilityRow}>
@@ -630,6 +806,7 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: colors.background,
+    paddingTop: REEL_TOP_SPACING,
   },
 
   header: {
@@ -728,12 +905,12 @@ const styles = StyleSheet.create({
   musicList: {
     paddingTop: 10,
     paddingBottom: 4,
-    gap: 10,
+    gap: 5,
   },
 
   trackCard: {
     position: "relative",
-    width: 105,
+    width: 52.5,
   },
 
   trackCardSelected: {
@@ -741,9 +918,9 @@ const styles = StyleSheet.create({
   },
 
   trackArtwork: {
-    width: 105,
-    height: 105,
-    borderRadius: 10,
+    width: 52.5,
+    height: 52.5,
+    borderRadius: 5,
     backgroundColor: "#202024",
   },
 
@@ -754,29 +931,29 @@ const styles = StyleSheet.create({
 
   musicNote: {
     color: "rgba(255,255,255,0.55)",
-    fontSize: 25,
+    fontSize: 14,
   },
 
   trackTitle: {
-    marginTop: 6,
+    marginTop: 3,
     color: "#FFFFFF",
-    fontSize: 10,
+    fontSize: 8,
     fontWeight: "700",
   },
 
   trackArtist: {
-    marginTop: 2,
+    marginTop: 1,
     color: "rgba(255,255,255,0.48)",
-    fontSize: 9,
+    fontSize: 8,
   },
 
   selectedBadge: {
     position: "absolute",
-    top: 6,
-    right: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 10,
+    top: 3,
+    right: 3,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.primaryOrange,

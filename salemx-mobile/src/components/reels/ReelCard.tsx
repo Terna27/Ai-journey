@@ -492,6 +492,20 @@ export function ReelCard({
               {countLabel(item.reel.share_count)}
             </Text>
           </Pressable>
+
+          {/* salemx-reel-view-count-v1 */}
+          <View
+            accessible
+            accessibilityLabel={`${item.reel.view_count ?? 0} Reel views`}
+            style={styles.action}
+          >
+            <View style={styles.actionButton}>
+              <Ionicons name="eye-outline" size={21} color="#FFFFFF" />
+            </View>
+            <Text style={styles.actionCount}>
+              {countLabel(Math.max(0, item.reel.view_count ?? 0))}
+            </Text>
+          </View>
         </View>
       </View>
     </View>

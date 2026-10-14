@@ -72,7 +72,8 @@ export type RootStackParamList = {
   PodcastHistory: undefined;
   Podcasts: undefined;
   Reels: undefined;
-  CreateReel: undefined;
+  CreateReel: { draftId?: string } | undefined;
+  ReelDrafts: undefined;
   MyReels: undefined;
   Profile: undefined;
   LiveRoom: {

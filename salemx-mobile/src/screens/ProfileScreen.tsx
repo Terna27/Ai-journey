@@ -52,6 +52,7 @@ export function ProfileScreen() {
 
   const [error, setError] = useState<string | null>(null);
 
+
   async function handleRefresh() {
     if (refreshing) {
       return;
@@ -294,6 +295,7 @@ export function ProfileScreen() {
           </View>
         </>
       )}
+
 
       <Text style={styles.sectionTitle}>Session</Text>
 
