@@ -1180,6 +1180,18 @@ func main() {
 		),
 	)
 
+	// SALEMX_REEL_SOCIAL_ROUTES_V1
+	reelSocial := &handler.ReelSocialHandler{DB: db.Pool}
+	reelSocialAuth := func(fn http.HandlerFunc) http.Handler {
+		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
+	}
+	mux.Handle("POST /api/v1/reels/users/{id}/follow", reelSocialAuth(reelSocial.Follow))
+	mux.Handle("DELETE /api/v1/reels/users/{id}/follow", reelSocialAuth(reelSocial.Unfollow))
+	mux.Handle("GET /api/v1/reels/users/{id}/social", middleware.OptionalJWTAuth(jwtService, http.HandlerFunc(reelSocial.Status)))
+	mux.Handle("GET /api/v1/reels/users/{id}/{kind}", middleware.OptionalJWTAuth(jwtService, http.HandlerFunc(reelSocial.List)))
+	mux.Handle("GET /api/v1/me/reels/follow-notifications", reelSocialAuth(reelSocial.Notifications))
+	mux.Handle("POST /api/v1/me/reels/celebrations/claim", reelSocialAuth(reelSocial.ClaimCelebration))
+
 	// =========================
 	// PUBLIC REELS
 	// =========================

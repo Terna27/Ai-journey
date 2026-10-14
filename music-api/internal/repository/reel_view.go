@@ -28,7 +28,7 @@ var (
 const (
 	reelWatchToleranceMS int64 = 1_000
 
-	reelQualifiedViewMS int64 = 3_000
+	reelQualifiedViewMS int64 = 2_000
 
 	reelCompletionWatchedPercent  int64 = 90
 	reelCompletionPositionPercent int64 = 95

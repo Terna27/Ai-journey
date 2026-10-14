@@ -258,12 +258,11 @@ func (r *ReelRepository) GetPublicFeed(
 
 	if feed == "following" {
 		feedFilter = `
-		  AND r.artist_id IS NOT NULL
 		  AND EXISTS (
 			SELECT 1
-			FROM artist_follows feed_follow
-			WHERE feed_follow.user_id = $4
-			  AND feed_follow.artist_id = r.artist_id
+			FROM reel_user_follows feed_follow
+			WHERE feed_follow.follower_user_id = $4
+			  AND feed_follow.followed_user_id = r.creator_user_id
 		  )
 		`
 	}
