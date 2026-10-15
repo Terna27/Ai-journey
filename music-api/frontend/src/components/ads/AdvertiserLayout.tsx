@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useAdvertiser } from '../../context/AdvertiserContext';
@@ -10,6 +10,14 @@ export function AdvertiserLayout() {
   const { advertiser, isLoadingAdvertiser, hasAdvertiserAccount, theme, toggleTheme } = useAdvertiser();
   const location = useLocation();
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+
+  useEffect(() => {
+    const prevBg = document.body.style.backgroundColor;
+    document.body.style.backgroundColor = theme === 'light' ? '#FFFFFF' : '#0B0B0D';
+    return () => {
+      document.body.style.backgroundColor = prevBg;
+    };
+  }, [theme]);
 
   if (isLoadingIdentity || isLoadingAdvertiser) {
     return (

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useAdvertiser } from '../../context/AdvertiserContext';
@@ -10,6 +10,14 @@ export default function AdvertiseLandingPage() {
   const { hasAdvertiserAccount, theme, toggleTheme } = useAdvertiser();
   const navigate = useNavigate();
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+
+  useEffect(() => {
+    const prevBg = document.body.style.backgroundColor;
+    document.body.style.backgroundColor = theme === 'light' ? '#FFFFFF' : '#0B0B0D';
+    return () => {
+      document.body.style.backgroundColor = prevBg;
+    };
+  }, [theme]);
 
   const handleCtaClick = () => {
     if (!isAuthenticated) {
@@ -99,18 +107,18 @@ export default function AdvertiseLandingPage() {
       </header>
 
       {/* Hero Section */}
-      <section style={{ padding: '70px 24px 50px', textAlign: 'center', background: 'radial-gradient(circle at 50% 10%, rgba(255, 94, 58, 0.12) 0%, transparent 60%)' }}>
+      <section className="ad-landing-hero">
         <div style={{ maxWidth: 840, margin: '0 auto' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 14px', borderRadius: 9999, background: 'rgba(255, 94, 58, 0.12)', border: '1px solid rgba(255, 94, 58, 0.25)', color: 'var(--ad-primary)', fontSize: '0.85rem', fontWeight: 600, marginBottom: 20 }}>
+          <div className="ad-hero-badge">
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--ad-primary)' }} />
             Next-Gen Streaming & Video Advertising
           </div>
 
-          <h1 style={{ fontSize: 'clamp(2.2rem, 5vw, 3.5rem)', fontWeight: 900, lineHeight: 1.15, letterSpacing: '-0.03em', color: 'var(--ad-text-main)', margin: '0 0 20px' }}>
+          <h1 className="ad-hero-title">
             Amplify Your Brand to Millions of <span style={{ background: 'linear-gradient(135deg, #FF5E3A, #D62828)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Active Listeners</span>
           </h1>
 
-          <p style={{ fontSize: '1.15rem', color: 'var(--ad-text-muted)', lineHeight: 1.6, maxWidth: 680, margin: '0 auto 36px' }}>
+          <p className="ad-hero-desc">
             Salemx connects artists, businesses, record labels, and agencies with highly engaged audiences streaming their favorite Afrobeats, Amapiano, Hip-Hop, podcasts, and trending video reels.
           </p>
 
@@ -135,63 +143,63 @@ export default function AdvertiseLandingPage() {
 
       {/* Value Pillars */}
       <section className="advertiser-container" style={{ paddingTop: 30, paddingBottom: 50 }}>
-        <div style={{ textAlign: 'center', marginBottom: 40 }}>
-          <h2 style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--ad-text-main)', letterSpacing: '-0.02em', margin: '0 0 10px' }}>
+        <div className="ad-section-header">
+          <h2 className="ad-section-heading">
             Why Advertise on Salemx?
           </h2>
-          <p style={{ color: 'var(--ad-text-muted)', fontSize: '1rem', maxWidth: 560, margin: '0 auto' }}>
+          <p className="ad-section-subheading">
             High-converting native placements engineered specifically for audio and short-form video streaming.
           </p>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 24 }}>
-          <div className="ad-form-card" style={{ margin: 0 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(255, 94, 58, 0.1)', color: 'var(--ad-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+        <div className="ad-benefits-grid">
+          <div className="ad-form-card ad-benefit-card">
+            <div className="ad-benefit-icon-wrap" style={{ background: 'rgba(255, 94, 58, 0.12)', color: 'var(--ad-primary)' }}>
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M12 20V10M18 20V4M6 20v-4" />
               </svg>
             </div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--ad-text-main)', margin: '0 0 8px' }}>Deep Listener Engagement</h3>
-            <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.9rem', lineHeight: 1.5, margin: 0 }}>
+            <h3 className="ad-benefit-title">Deep Listener Engagement</h3>
+            <p className="ad-benefit-desc">
               Connect with users during peak immersion moments—while discovering new music, playlists, and watching viral video reels.
             </p>
           </div>
 
-          <div className="ad-form-card" style={{ margin: 0 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(16, 185, 129, 0.1)', color: '#10B981', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+          <div className="ad-form-card ad-benefit-card">
+            <div className="ad-benefit-icon-wrap" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#059669' }}>
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
               </svg>
             </div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--ad-text-main)', margin: '0 0 8px' }}>High-Impact Native Formats</h3>
-            <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.9rem', lineHeight: 1.5, margin: 0 }}>
+            <h3 className="ad-benefit-title">High-Impact Native Formats</h3>
+            <p className="ad-benefit-desc">
               Blend seamlessly into the player UI and reels feed with crisp visual banners and full-screen vertical video creatives.
             </p>
           </div>
 
-          <div className="ad-form-card" style={{ margin: 0 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(59, 130, 246, 0.1)', color: '#3B82F6', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+          <div className="ad-form-card ad-benefit-card">
+            <div className="ad-benefit-icon-wrap" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#2563EB' }}>
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="12" cy="12" r="10" />
                 <path d="m4.93 4.93 4.24 4.24M14.83 9.17l4.24-4.24M14.83 14.83l4.24 4.24M9.17 14.83l-4.24 4.24" />
               </svg>
             </div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--ad-text-main)', margin: '0 0 8px' }}>Direct Traffic & Conversion</h3>
-            <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.9rem', lineHeight: 1.5, margin: 0 }}>
+            <h3 className="ad-benefit-title">Direct Traffic & Conversion</h3>
+            <p className="ad-benefit-desc">
               Direct listeners to your website, tickets page, merch store, or streaming profiles with custom call-to-action buttons.
             </p>
           </div>
 
-          <div className="ad-form-card" style={{ margin: 0 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(168, 85, 247, 0.1)', color: '#A855F7', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+          <div className="ad-form-card ad-benefit-card">
+            <div className="ad-benefit-icon-wrap" style={{ background: 'rgba(168, 85, 247, 0.12)', color: '#9333EA' }}>
               <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2">
                 <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
                 <line x1="8" y1="21" x2="16" y2="21" />
                 <line x1="12" y1="17" x2="12" y2="21" />
               </svg>
             </div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--ad-text-main)', margin: '0 0 8px' }}>Transparent Self-Service</h3>
-            <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.9rem', lineHeight: 1.5, margin: 0 }}>
+            <h3 className="ad-benefit-title">Transparent Self-Service</h3>
+            <p className="ad-benefit-desc">
               Manage your campaigns, upload creative assets to Cloudflare R2, and monitor moderation status in real-time.
             </p>
           </div>
@@ -199,32 +207,32 @@ export default function AdvertiseLandingPage() {
       </section>
 
       {/* Advertising Placements Breakdown */}
-      <section style={{ background: 'var(--ad-bg-subtle)', borderTop: '1px solid var(--ad-border)', borderBottom: '1px solid var(--ad-border)', padding: '60px 24px' }}>
+      <section className="ad-landing-inventory-section">
         <div className="advertiser-container" style={{ padding: 0 }}>
-          <div style={{ textAlign: 'center', marginBottom: 44 }}>
-            <h2 style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--ad-text-main)', letterSpacing: '-0.02em', margin: '0 0 10px' }}>
+          <div className="ad-section-header" style={{ marginBottom: 44 }}>
+            <h2 className="ad-section-heading">
               Advertising Formats & Inventory
             </h2>
-            <p style={{ color: 'var(--ad-text-muted)', fontSize: '1rem', maxWidth: 600, margin: '0 auto' }}>
+            <p className="ad-section-subheading">
               Designed to deliver maximum visibility while preserving a world-class listening and viewing experience.
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24 }}>
+          <div className="ad-inventory-grid">
             {/* Music Feed Banner */}
-            <div className="ad-form-card" style={{ margin: 0, display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+            <div className="ad-form-card ad-inventory-card">
+              <div className="ad-inventory-header">
                 <span className="ad-badge ad-badge-active">Available Now</span>
-                <span style={{ fontSize: '0.8rem', color: 'var(--ad-text-dim)' }}>Music Section</span>
+                <span className="ad-inventory-tag">Music Section</span>
               </div>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--ad-text-main)', margin: '0 0 8px' }}>Music Feed Banner</h3>
-              <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.9rem', lineHeight: 1.5, margin: '0 0 16px', flex: 1 }}>
+              <h3 className="ad-inventory-title">Music Feed Banner</h3>
+              <p className="ad-inventory-desc">
                 Prominently displayed banner graphics in the music feed, artist profile pages, and category views. Ideal for release launches, concerts, and brand awareness.
               </p>
-              <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 20px', borderTop: '1px solid var(--ad-border)', paddingTop: 12 }}>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ Formats: JPG, PNG, WebP (Images)</li>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ Direct Click URL integration</li>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ Native responsive placement</li>
+              <ul className="ad-inventory-features">
+                <li>✓ Formats: JPG, PNG, WebP (Images)</li>
+                <li>✓ Direct Click URL integration</li>
+                <li>✓ Native responsive placement</li>
               </ul>
               <button
                 type="button"
@@ -236,19 +244,19 @@ export default function AdvertiseLandingPage() {
             </div>
 
             {/* Reels Feed Sponsored */}
-            <div className="ad-form-card" style={{ margin: 0, display: 'flex', flexDirection: 'column', border: '1px solid var(--ad-primary)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+            <div className="ad-form-card ad-inventory-card ad-inventory-featured">
+              <div className="ad-inventory-header">
                 <span className="ad-badge ad-badge-active">Featured Inventory</span>
-                <span style={{ fontSize: '0.8rem', color: 'var(--ad-text-dim)' }}>Reels Section</span>
+                <span className="ad-inventory-tag">Reels Section</span>
               </div>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--ad-text-main)', margin: '0 0 8px' }}>Reels Feed Sponsored</h3>
-              <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.9rem', lineHeight: 1.5, margin: '0 0 16px', flex: 1 }}>
+              <h3 className="ad-inventory-title">Reels Feed Sponsored</h3>
+              <p className="ad-inventory-desc">
                 Full-screen vertical videos seamlessly integrated between user reels. Drives maximum attention with high completion rates and immediate action buttons.
               </p>
-              <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 20px', borderTop: '1px solid var(--ad-border)', paddingTop: 12 }}>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ Formats: MP4, MOV, WebM (9:16 Video)</li>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ Up to 30s high-definition video</li>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ Interactive CTA overlay</li>
+              <ul className="ad-inventory-features">
+                <li>✓ Formats: MP4, MOV, WebM (9:16 Video)</li>
+                <li>✓ Up to 30s high-definition video</li>
+                <li>✓ Interactive CTA overlay</li>
               </ul>
               <button
                 type="button"
@@ -260,19 +268,19 @@ export default function AdvertiseLandingPage() {
             </div>
 
             {/* Music Audio Interstitial */}
-            <div className="ad-form-card" style={{ margin: 0, display: 'flex', flexDirection: 'column', opacity: 0.85 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+            <div className="ad-form-card ad-inventory-card ad-inventory-upcoming">
+              <div className="ad-inventory-header">
                 <span className="ad-badge ad-badge-draft">Coming Soon</span>
-                <span style={{ fontSize: '0.8rem', color: 'var(--ad-text-dim)' }}>Audio Streams</span>
+                <span className="ad-inventory-tag">Audio Streams</span>
               </div>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--ad-text-main)', margin: '0 0 8px' }}>Audio Interstitials</h3>
-              <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.9rem', lineHeight: 1.5, margin: '0 0 16px', flex: 1 }}>
+              <h3 className="ad-inventory-title">Audio Interstitials</h3>
+              <p className="ad-inventory-desc">
                 High-recall studio audio advertisements played during listening sessions for free-tier users, accompanied by synchronized companion cover art.
               </p>
-              <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 20px', borderTop: '1px solid var(--ad-border)', paddingTop: 12 }}>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ Formats: MP3, AAC, M4A (Audio)</li>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ In review with platform operations</li>
-                <li style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)', padding: '4px 0' }}>✓ Guaranteed auditory delivery</li>
+              <ul className="ad-inventory-features">
+                <li>✓ Formats: MP3, AAC, M4A (Audio)</li>
+                <li>✓ In review with platform operations</li>
+                <li>✓ Guaranteed auditory delivery</li>
               </ul>
               <NavLink to="/advertise/pricing" className="ad-btn ad-btn-secondary ad-btn-sm">
                 View Launch Roadmap
@@ -284,7 +292,7 @@ export default function AdvertiseLandingPage() {
 
       {/* Bottom CTA Callout */}
       <section className="advertiser-container" style={{ padding: '70px 24px', textAlign: 'center' }}>
-        <div className="ad-form-card" style={{ maxWidth: 840, margin: '0 auto', padding: '48px 32px', background: 'linear-gradient(135deg, rgba(255, 94, 58, 0.08) 0%, rgba(214, 40, 40, 0.04) 100%)', border: '1px solid var(--ad-border-strong)' }}>
+        <div className="ad-landing-cta-card">
           <h2 style={{ fontSize: '2.2rem', fontWeight: 800, color: 'var(--ad-text-main)', letterSpacing: '-0.025em', margin: '0 0 14px' }}>
             Ready to Accelerate Your Growth?
           </h2>

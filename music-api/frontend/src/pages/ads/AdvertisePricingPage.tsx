@@ -26,6 +26,14 @@ export default function AdvertisePricingPage() {
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
 
   useEffect(() => {
+    const prevBg = document.body.style.backgroundColor;
+    document.body.style.backgroundColor = theme === 'light' ? '#FFFFFF' : '#0B0B0D';
+    return () => {
+      document.body.style.backgroundColor = prevBg;
+    };
+  }, [theme]);
+
+  useEffect(() => {
     let mounted = true;
     setIsLoading(true);
     getAdvertisingPlans()
