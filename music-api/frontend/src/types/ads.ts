@@ -192,3 +192,36 @@ export type AddCreativeInput = {
   duration_seconds?: number;
   destination_url: string;
 };
+
+export type InitializeCheckoutResult = {
+  authorization_url: string;
+  reference: string;
+  amount: number;
+  currency: string;
+  campaign_id: number;
+};
+
+export type DeliverabilityCheckResult = {
+  is_deliverable: boolean;
+  reasons?: string[];
+};
+
+export type CampaignFundingSummary = {
+  campaign_id: number;
+  budget_amount: number;
+  total_paid_amount: number;
+  remaining_amount: number;
+  currency: string;
+  is_fully_funded: boolean;
+  plan_is_active: boolean;
+  plan_name?: string;
+  deliverability: DeliverabilityCheckResult;
+  campaign_status: CampaignStatus;
+};
+
+export type VerifyPaymentResult = {
+  payment: AdPayment;
+  campaign: AdCampaign;
+  funding: CampaignFundingSummary;
+};
+

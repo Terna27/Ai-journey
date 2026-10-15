@@ -3260,7 +3260,19 @@ func main() {
 		mediaStorage,
 	)
 
+	paystackAdsService := services.NewPaystackAdsService(
+		db.Pool,
+		advertiserRepo,
+		adCampaignRepo,
+		adPlanRepo,
+		adPaymentRepo,
+		adCreativeRepo,
+		adPlacementRepo,
+	)
+	paystackPremium.AdsService = paystackAdsService
+
 	adsHandler := handler.NewAdsHandler(adsService)
+	adsPaymentHandler := handler.NewAdsPaymentHandler(paystackAdsService)
 
 	adsAuth := func(fn http.HandlerFunc) http.Handler {
 		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
@@ -3287,7 +3299,11 @@ func main() {
 	mux.Handle("GET /api/v1/ads/campaigns/{id}/creatives", adsAuth(adsHandler.ListCreatives))
 	mux.Handle("DELETE /api/v1/ads/campaigns/{id}/creatives/{creative_id}", adsAuth(adsHandler.DeleteCreative))
 
-	// Payments
+	// Payments & Billing
+	mux.Handle("POST /api/v1/ads/campaigns/{id}/checkout", adsAuth(adsPaymentHandler.InitializeCheckout))
+	mux.Handle("POST /api/v1/ads/payments/verify", adsAuth(adsPaymentHandler.VerifyPayment))
+	mux.Handle("GET /api/v1/ads/campaigns/{id}/funding", adsAuth(adsPaymentHandler.GetCampaignFunding))
+	mux.HandleFunc("POST /api/v1/ads/payments/paystack/webhook", adsPaymentHandler.PaystackWebhook)
 	mux.Handle("GET /api/v1/ads/campaigns/{id}/payments", adsAuth(adsHandler.ListCampaignPayments))
 	mux.Handle("GET /api/v1/ads/payments", adsAuth(adsHandler.ListMyPayments))
 

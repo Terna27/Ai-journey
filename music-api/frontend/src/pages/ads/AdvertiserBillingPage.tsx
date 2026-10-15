@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { getAdvertiserPayments } from '../../lib/adsApi';
+import { getAdvertiserPayments, verifyCampaignPayment } from '../../lib/adsApi';
 import type { AdPayment } from '../../types/ads';
 import './AdvertiserPortal.css';
 
@@ -19,34 +19,75 @@ export default function AdvertiserBillingPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [verifyingRef, setVerifyingRef] = useState<string | null>(null);
+  const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
+
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const loadPayments = useCallback(async () => {
+    if (!token) return;
+    setIsLoading(true);
+    try {
+      const data = await getAdvertiserPayments(token);
+      setPayments(data || []);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load billing history');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    loadPayments();
+  }, [loadPayments]);
+
+  // Auto-verify if redirected from Paystack
   useEffect(() => {
     if (!token) return;
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('reference') || params.get('trxref');
+    if (ref) {
+      setVerifyingRef(ref);
+      setVerificationMessage(`Verifying Paystack transaction ${ref}...`);
+      setVerificationError(null);
+      verifyCampaignPayment(ref, token)
+        .then((res) => {
+          setVerificationMessage(
+            `Payment of ${formatMoney(res.payment.amount, res.payment.currency)} verified successfully! Billing records updated.`,
+          );
+          const url = new URL(window.location.href);
+          url.searchParams.delete('reference');
+          url.searchParams.delete('trxref');
+          window.history.replaceState({}, document.title, url.pathname + url.search);
+          loadPayments();
+        })
+        .catch((err) => {
+          setVerificationError(err instanceof Error ? err.message : 'Payment verification failed');
+        })
+        .finally(() => {
+          setVerifyingRef(null);
+        });
+    }
+  }, [token, loadPayments]);
 
-    let mounted = true;
-    setIsLoading(true);
-    getAdvertiserPayments(token)
-      .then((data) => {
-        if (mounted) {
-          setPayments(data || []);
-          setError(null);
-        }
-      })
-      .catch((err) => {
-        if (mounted) {
-          setError(err instanceof Error ? err.message : 'Failed to load billing history');
-        }
-      })
-      .finally(() => {
-        if (mounted) setIsLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [token]);
+  const handleManualVerify = async (ref: string) => {
+    if (!token) return;
+    setVerifyingRef(ref);
+    setVerificationMessage(`Verifying transaction ${ref}...`);
+    setVerificationError(null);
+    try {
+      const res = await verifyCampaignPayment(ref, token);
+      setVerificationMessage(`Payment of ${formatMoney(res.payment.amount, res.payment.currency)} verified successfully!`);
+      await loadPayments();
+    } catch (err) {
+      setVerificationError(err instanceof Error ? err.message : 'Verification failed');
+    } finally {
+      setVerifyingRef(null);
+    }
+  };
 
   const filteredPayments = useMemo(() => {
     return payments.filter((p) => {
@@ -91,6 +132,24 @@ export default function AdvertiserBillingPage() {
           </NavLink>
         </div>
       </div>
+
+      {/* Verification Notifications */}
+      {verificationMessage && (
+        <div className="ad-notice ad-notice-success" style={{ marginBottom: 20 }}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0 }}>
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+          <div>{verificationMessage}</div>
+        </div>
+      )}
+
+      {verificationError && (
+        <div className="ad-notice ad-notice-warn" style={{ marginBottom: 20 }}>
+          <div>
+            <strong>Verification Notice:</strong> {verificationError}
+          </div>
+        </div>
+      )}
 
       {/* Financial notice regarding real payments */}
       <div className="ad-notice ad-notice-info">
@@ -241,6 +300,7 @@ export default function AdvertiserBillingPage() {
                   <th>Status</th>
                   <th>Paid Date</th>
                   <th>Created</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -268,6 +328,21 @@ export default function AdvertiserBillingPage() {
                     </td>
                     <td style={{ fontSize: '0.82rem', color: 'var(--ad-text-dim)' }}>
                       {new Date(p.created_at).toLocaleDateString()}
+                    </td>
+                    <td>
+                      {p.status === 'pending' ? (
+                        <button
+                          type="button"
+                          className="ad-btn ad-btn-outline ad-btn-sm"
+                          style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                          onClick={() => handleManualVerify(p.reference)}
+                          disabled={verifyingRef === p.reference}
+                        >
+                          {verifyingRef === p.reference ? 'Verifying...' : 'Verify'}
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: '0.8rem', color: '#10B981' }}>✓ Settled</span>
+                      )}
                     </td>
                   </tr>
                 ))}

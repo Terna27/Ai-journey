@@ -14,8 +14,9 @@ import (
 )
 
 type PaystackPremiumHandler struct {
-	Service *services.PaystackPremiumService
-	Premium *services.PremiumService
+	Service    *services.PaystackPremiumService
+	AdsService services.PaystackAdsService
+	Premium    *services.PremiumService
 }
 
 func paystackError(w http.ResponseWriter, err error) {
@@ -102,6 +103,9 @@ func (h *PaystackPremiumHandler) Webhook(w http.ResponseWriter, r *http.Request)
 		}
 		w.WriteHeader(503)
 		return
+	}
+	if h.AdsService != nil {
+		_ = h.AdsService.HandleWebhook(ctx, body)
 	}
 	w.WriteHeader(200)
 }

@@ -7,9 +7,12 @@ import type {
   AdPlacement,
   Advertiser,
   AdvertisingPlan,
+  CampaignFundingSummary,
   CreateCampaignInput,
+  InitializeCheckoutResult,
   RegisterAdvertiserInput,
   UpdateCampaignInput,
+  VerifyPaymentResult,
 } from '../types/ads';
 
 export function normalizeAdvertiser(data: any): Advertiser {
@@ -236,3 +239,45 @@ export async function getAdvertiserPayments(token: string): Promise<AdPayment[]>
     },
   });
 }
+
+export async function initializeCampaignCheckout(
+  campaignId: number | string,
+  token: string,
+  callbackUrl?: string,
+): Promise<InitializeCheckoutResult> {
+  return request<InitializeCheckoutResult>(`/ads/campaigns/${campaignId}/checkout`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ callback_url: callbackUrl }),
+  });
+}
+
+export async function verifyCampaignPayment(
+  reference: string,
+  token: string,
+): Promise<VerifyPaymentResult> {
+  return request<VerifyPaymentResult>('/ads/payments/verify', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ reference }),
+  });
+}
+
+export async function getCampaignFunding(
+  campaignId: number | string,
+  token: string,
+): Promise<CampaignFundingSummary> {
+  return request<CampaignFundingSummary>(`/ads/campaigns/${campaignId}/funding`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
+

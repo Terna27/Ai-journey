@@ -5,13 +5,17 @@ import {
   deleteAdvertiserCampaign,
   deleteCampaignCreative,
   getAdvertiserCampaign,
+  getCampaignFunding,
   getCampaignPayments,
+  initializeCampaignCheckout,
   updateAdvertiserCampaign,
   uploadCreativeMedia,
+  verifyCampaignPayment,
 } from '../../lib/adsApi';
 import type {
   AdCampaignWithDetails,
   AdPayment,
+  CampaignFundingSummary,
   CampaignStatus,
 } from '../../types/ads';
 import './AdvertiserPortal.css';
@@ -75,8 +79,16 @@ export default function AdvertiserCampaignDetailsPage() {
 
   const [campaignDetails, setCampaignDetails] = useState<AdCampaignWithDetails | null>(null);
   const [payments, setPayments] = useState<AdPayment[]>([]);
+  const [funding, setFunding] = useState<CampaignFundingSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Paystack Payment Checkout & Verification State
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [verifyingRef, setVerifyingRef] = useState<string | null>(null);
+  const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
 
   // Edit Campaign Modal / State
   const [isEditing, setIsEditing] = useState(false);
@@ -104,12 +116,14 @@ export default function AdvertiserCampaignDetailsPage() {
     try {
       setIsLoading(true);
       setError(null);
-      const [details, paymentsData] = await Promise.all([
+      const [details, paymentsData, fundingData] = await Promise.all([
         getAdvertiserCampaign(id, token),
         getCampaignPayments(id, token).catch(() => []),
+        getCampaignFunding(id, token).catch(() => null),
       ]);
       setCampaignDetails(details);
       setPayments(paymentsData || []);
+      setFunding(fundingData);
 
       // Populate edit states
       setEditName(details.campaign.name);
@@ -126,6 +140,71 @@ export default function AdvertiserCampaignDetailsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Auto-verify transaction if redirected from Paystack checkout (reference in query string)
+  useEffect(() => {
+    if (!token || !id) return;
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('reference') || params.get('trxref');
+    if (ref) {
+      setVerifyingRef(ref);
+      setVerificationMessage(`Verifying Paystack transaction ${ref}...`);
+      setVerificationError(null);
+      verifyCampaignPayment(ref, token)
+        .then((res) => {
+          setVerificationMessage(
+            `Payment of ${formatMoney(res.payment.amount, res.payment.currency)} verified successfully! Campaign has been credited.`,
+          );
+          setFunding(res.funding);
+          const url = new URL(window.location.href);
+          url.searchParams.delete('reference');
+          url.searchParams.delete('trxref');
+          window.history.replaceState({}, document.title, url.pathname + url.search);
+          loadData();
+        })
+        .catch((err) => {
+          setVerificationError(err instanceof Error ? err.message : 'Payment verification failed');
+        })
+        .finally(() => {
+          setVerifyingRef(null);
+        });
+    }
+  }, [token, id, loadData]);
+
+  const handlePayCampaign = async () => {
+    if (!id || !token) return;
+    setIsCheckingOut(true);
+    setCheckoutError(null);
+    try {
+      const callback = `${window.location.origin}/advertiser/campaigns/${id}`;
+      const res = await initializeCampaignCheckout(id, token, callback);
+      if (res.authorization_url) {
+        window.location.assign(res.authorization_url);
+      } else {
+        throw new Error('No checkout authorization URL received from server');
+      }
+    } catch (err) {
+      setCheckoutError(err instanceof Error ? err.message : 'Failed to initialize Paystack checkout');
+      setIsCheckingOut(false);
+    }
+  };
+
+  const handleVerifyPayment = async (reference: string) => {
+    if (!token) return;
+    setVerifyingRef(reference);
+    setVerificationMessage(`Verifying transaction ${reference}...`);
+    setVerificationError(null);
+    try {
+      const res = await verifyCampaignPayment(reference, token);
+      setVerificationMessage(`Payment of ${formatMoney(res.payment.amount, res.payment.currency)} verified successfully!`);
+      setFunding(res.funding);
+      await loadData();
+    } catch (err) {
+      setVerificationError(err instanceof Error ? err.message : 'Payment verification failed');
+    } finally {
+      setVerifyingRef(null);
+    }
+  };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -266,7 +345,17 @@ export default function AdvertiserCampaignDetailsPage() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          {funding && !funding.is_fully_funded && funding.plan_is_active && (
+            <button
+              type="button"
+              className="ad-btn ad-btn-primary"
+              onClick={handlePayCampaign}
+              disabled={isCheckingOut}
+            >
+              {isCheckingOut ? 'Opening Paystack Checkout...' : `Pay ${formatMoney(funding.remaining_amount, funding.currency)}`}
+            </button>
+          )}
           <button
             type="button"
             className="ad-btn ad-btn-secondary"
@@ -285,6 +374,32 @@ export default function AdvertiserCampaignDetailsPage() {
         </div>
       </div>
 
+      {/* Paystack Verification Notification */}
+      {verificationMessage && (
+        <div className="ad-notice ad-notice-success" style={{ marginBottom: 20 }}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0 }}>
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+          <div>{verificationMessage}</div>
+        </div>
+      )}
+
+      {verificationError && (
+        <div className="ad-notice ad-notice-warn" style={{ marginBottom: 20 }}>
+          <div>
+            <strong>Verification Error:</strong> {verificationError}
+          </div>
+        </div>
+      )}
+
+      {checkoutError && (
+        <div className="ad-notice ad-notice-warn" style={{ marginBottom: 20 }}>
+          <div>
+            <strong>Checkout Error:</strong> {checkoutError}
+          </div>
+        </div>
+      )}
+
       {/* Campaign Delivery & Funding Notice */}
       <div className="ad-notice ad-notice-info">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0, marginTop: 2 }}>
@@ -293,8 +408,97 @@ export default function AdvertiserCampaignDetailsPage() {
           <line x1="12" y1="8" x2="12.01" y2="8" />
         </svg>
         <div>
-          <strong>Delivery Governance:</strong> To ensure high brand safety, a campaign only begins live delivery when it has verified funding and all associated creative assets have passed moderation approval.
+          <strong>Delivery Governance:</strong> To ensure high brand safety, a campaign only begins live delivery when it has verified funding and all associated creative assets have passed moderation approval. Payment success does not automatically bypass moderation.
         </div>
+      </div>
+
+      {/* Funding & Deliverability Card */}
+      <div className="ad-form-card" style={{ marginBottom: 28 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+          <div>
+            <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 4px', color: 'var(--ad-text-main)' }}>
+              Campaign Funding & Eligibility
+            </h2>
+            <div style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)' }}>
+              Track verified payments, remaining balance, and delivery prerequisites.
+            </div>
+          </div>
+          {funding && (
+            <span className={`ad-badge ${funding.is_fully_funded ? 'ad-badge-active' : 'ad-badge-draft'}`}>
+              {funding.is_fully_funded ? 'Fully Funded' : 'Unfunded / Pending'}
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 20 }}>
+          <div style={{ padding: '12px 16px', background: 'var(--ad-bg-subtle)', borderRadius: 'var(--ad-radius-md)', border: '1px solid var(--ad-border)' }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Budget Required</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--ad-text-main)', marginTop: 4 }}>
+              {formatMoney(funding ? funding.budget_amount : campaign.budget_amount, campaign.currency)}
+            </div>
+          </div>
+          <div style={{ padding: '12px 16px', background: 'var(--ad-bg-subtle)', borderRadius: 'var(--ad-radius-md)', border: '1px solid var(--ad-border)' }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Verified Paid</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#10B981', marginTop: 4 }}>
+              {formatMoney(funding ? funding.total_paid_amount : 0, campaign.currency)}
+            </div>
+          </div>
+          <div style={{ padding: '12px 16px', background: 'var(--ad-bg-subtle)', borderRadius: 'var(--ad-radius-md)', border: '1px solid var(--ad-border)' }}>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Remaining Balance</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: funding && funding.remaining_amount > 0 ? 'var(--ad-primary)' : 'var(--ad-text-muted)', marginTop: 4 }}>
+              {formatMoney(funding ? funding.remaining_amount : campaign.budget_amount, campaign.currency)}
+            </div>
+          </div>
+        </div>
+
+        {/* Inactive Plan Notice */}
+        {funding && !funding.plan_is_active && (
+          <div className="ad-notice ad-notice-info" style={{ marginBottom: 16 }}>
+            <div>
+              <strong>Pricing In Review:</strong> This campaign is attached to an advertising package whose pricing is currently awaiting formal confirmation. Campaign bookings and payments will unlock once approved.
+            </div>
+          </div>
+        )}
+
+        {/* Pay Action inside Card */}
+        {funding && !funding.is_fully_funded && funding.plan_is_active && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', background: 'rgba(255, 94, 58, 0.08)', borderRadius: 'var(--ad-radius-md)', border: '1px solid rgba(255, 94, 58, 0.25)', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <strong style={{ color: 'var(--ad-text-main)', display: 'block' }}>Fund Campaign with Paystack</strong>
+              <span style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)' }}>
+                Amount to pay: {formatMoney(funding.remaining_amount, funding.currency)}. All major Nigerian debit/credit cards and bank channels supported.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="ad-btn ad-btn-primary"
+              onClick={handlePayCampaign}
+              disabled={isCheckingOut}
+            >
+              {isCheckingOut ? 'Redirecting to Paystack...' : `Pay ${formatMoney(funding.remaining_amount, funding.currency)}`}
+            </button>
+          </div>
+        )}
+
+        {/* Deliverability checklist */}
+        {funding && funding.deliverability && (
+          <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--ad-border)' }}>
+            <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--ad-text-main)', marginBottom: 8 }}>
+              Live Delivery Checklist:
+            </div>
+            {funding.deliverability.is_deliverable ? (
+              <div style={{ fontSize: '0.85rem', color: '#10B981', display: 'flex', alignItems: 'center', gap: 6 }}>
+                ✓ All live delivery criteria met: fully funded, creatives approved, placements active, and valid schedule.
+              </div>
+            ) : (
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: '0.85rem', color: 'var(--ad-text-muted)' }}>
+                {funding.deliverability.reasons?.map((reason, idx) => (
+                  <li key={idx} style={{ padding: '2px 0' }}>{reason}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Overview Cards Grid */}
@@ -517,6 +721,7 @@ export default function AdvertiserCampaignDetailsPage() {
                   <th>Provider</th>
                   <th>Status</th>
                   <th>Paid At</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -536,6 +741,21 @@ export default function AdvertiserCampaignDetailsPage() {
                     </td>
                     <td style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>
                       {p.paid_at ? new Date(p.paid_at).toLocaleString() : 'Pending'}
+                    </td>
+                    <td>
+                      {p.status === 'pending' ? (
+                        <button
+                          type="button"
+                          className="ad-btn ad-btn-outline ad-btn-sm"
+                          style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                          onClick={() => handleVerifyPayment(p.reference)}
+                          disabled={verifyingRef === p.reference}
+                        >
+                          {verifyingRef === p.reference ? 'Verifying...' : 'Verify'}
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: '0.8rem', color: '#10B981' }}>✓ Settled</span>
+                      )}
                     </td>
                   </tr>
                 ))}
