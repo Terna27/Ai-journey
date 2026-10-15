@@ -142,9 +142,16 @@ func (h *AdsHandler) GetMyAdvertiser(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, adv)
 }
 
-// GET /api/v1/ads/plans - List active plans
+// GET /api/v1/ads/plans - List plans (all plans by default; active only if active_only=true)
 func (h *AdsHandler) ListPlans(w http.ResponseWriter, r *http.Request) {
-	plans, err := h.Service.ListActivePlans(r.Context())
+	activeOnly := r.URL.Query().Get("active_only") == "true"
+	var plans []models.AdvertisingPlan
+	var err error
+	if activeOnly {
+		plans, err = h.Service.ListActivePlans(r.Context())
+	} else {
+		plans, err = h.Service.ListPlans(r.Context(), true)
+	}
 	if err != nil {
 		writeAdsError(w, err)
 		return
@@ -153,9 +160,16 @@ func (h *AdsHandler) ListPlans(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, plans)
 }
 
-// GET /api/v1/ads/placements - List available placements
+// GET /api/v1/ads/placements - List placements (all placements by default; active only if active_only=true)
 func (h *AdsHandler) ListPlacements(w http.ResponseWriter, r *http.Request) {
-	placements, err := h.Service.ListActivePlacements(r.Context())
+	activeOnly := r.URL.Query().Get("active_only") == "true"
+	var placements []models.AdPlacement
+	var err error
+	if activeOnly {
+		placements, err = h.Service.ListActivePlacements(r.Context())
+	} else {
+		placements, err = h.Service.ListPlacements(r.Context(), true)
+	}
 	if err != nil {
 		writeAdsError(w, err)
 		return

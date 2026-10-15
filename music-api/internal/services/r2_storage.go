@@ -63,6 +63,7 @@ type MediaStorage interface {
 	DeleteAsset(ctx context.Context, publicID string, resourceType string) error
 	PublicURL(objectKey string) string
 	ObjectExists(ctx context.Context, objectKey string) (bool, error)
+	BucketName() string
 }
 
 // R2StorageConfig contains the configuration required to initialize the Cloudflare R2 S3 client.
@@ -395,6 +396,14 @@ func (s *R2StorageService) ObjectExists(ctx context.Context, objectKey string) (
 	}
 
 	return true, nil
+}
+
+// BucketName returns the configured R2 bucket name.
+func (s *R2StorageService) BucketName() string {
+	if s == nil {
+		return "salemx-r2"
+	}
+	return s.bucket
 }
 
 // GenerateObjectKey produces a unique, collision-resistant, and sanitized object key.

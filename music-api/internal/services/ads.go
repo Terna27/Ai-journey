@@ -68,7 +68,9 @@ type AdsService interface {
 	RegisterAdvertiser(ctx context.Context, userID int, input RegisterAdvertiserInput) (*models.Advertiser, error)
 	GetAdvertiserForUser(ctx context.Context, userID int) (*models.Advertiser, error)
 
+	ListPlans(ctx context.Context, includeInactive bool) ([]models.AdvertisingPlan, error)
 	ListActivePlans(ctx context.Context) ([]models.AdvertisingPlan, error)
+	ListPlacements(ctx context.Context, includeInactive bool) ([]models.AdPlacement, error)
 	ListActivePlacements(ctx context.Context) ([]models.AdPlacement, error)
 
 	CreateCampaign(ctx context.Context, userID int, input CreateCampaignInput) (*models.AdCampaignWithDetails, error)
@@ -301,8 +303,22 @@ func (s *adsService) GetAdvertiserForUser(ctx context.Context, userID int) (*mod
 	return s.advertiserRepo.GetByUserID(ctx, userID)
 }
 
+func (s *adsService) ListPlans(ctx context.Context, includeInactive bool) ([]models.AdvertisingPlan, error) {
+	if includeInactive {
+		return s.planRepo.ListAll(ctx)
+	}
+	return s.planRepo.ListActive(ctx)
+}
+
 func (s *adsService) ListActivePlans(ctx context.Context) ([]models.AdvertisingPlan, error) {
 	return s.planRepo.ListActive(ctx)
+}
+
+func (s *adsService) ListPlacements(ctx context.Context, includeInactive bool) ([]models.AdPlacement, error) {
+	if includeInactive {
+		return s.placementRepo.ListAll(ctx)
+	}
+	return s.placementRepo.ListActive(ctx)
 }
 
 func (s *adsService) ListActivePlacements(ctx context.Context) ([]models.AdPlacement, error) {
@@ -444,6 +460,10 @@ func (s *adsService) UpdateCampaign(ctx context.Context, userID int, campaignID 
 	// Reject privileged status transitions (self-approval or direct rejection by advertiser)
 	if input.Status != nil && (*input.Status == models.CampaignStatusApproved || *input.Status == models.CampaignStatusRejected) {
 		return nil, repository.ErrPrivilegedTransition
+	}
+
+	if input.BudgetAmount != nil && *input.BudgetAmount <= 0 {
+		return nil, fmt.Errorf("%w: budget amount must be greater than zero", ErrInvalidInput)
 	}
 
 	// Validate date range updates
@@ -600,6 +620,12 @@ func (s *adsService) DeleteCreative(ctx context.Context, userID int, campaignID 
 		return err
 	}
 
+	// Clean up asset in R2 if storage is available
+	creative, err := s.creativeRepo.GetByID(ctx, creativeID)
+	if err == nil && s.mediaStorage != nil && creative.R2Key != "" {
+		_ = s.mediaStorage.DeleteAsset(ctx, creative.R2Key, creative.MediaType)
+	}
+
 	return s.creativeRepo.Delete(ctx, creativeID, campaignID)
 }
 
@@ -660,7 +686,7 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 		}
 	}
 
-	folder := fmt.Sprintf("ads/campaigns/%d", campaignID)
+	folder := fmt.Sprintf("ads/%d/%d", campaign.AdvertiserID, campaignID)
 	var publicURL, r2Key, r2Bucket string
 	var sizeBytes int64
 
@@ -680,7 +706,13 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 			r2Key = uploadRes.PublicID
 		}
 		r2Bucket = "salemx-r2"
+		if s.mediaStorage.BucketName() != "" {
+			r2Bucket = s.mediaStorage.BucketName()
+		}
 		sizeBytes = uploadRes.SizeBytes
+		if sizeBytes < 0 {
+			sizeBytes = 0
+		}
 	} else {
 		tokenBytes := make([]byte, 8)
 		_, _ = rand.Read(tokenBytes)
@@ -691,6 +723,13 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 		r2Bucket = "salemx-r2"
 		publicURL = fmt.Sprintf("https://pub-salemx.r2.dev/%s", r2Key)
 		sizeBytes = 1024
+	}
+
+	if err := ValidateR2StorageKey(r2Key, campaign.AdvertiserID, campaignID); err != nil {
+		return nil, err
+	}
+	if err := ValidateCreativeMediaURL(publicURL); err != nil {
+		return nil, err
 	}
 
 	creative := &models.AdCreative{

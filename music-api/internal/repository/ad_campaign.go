@@ -340,15 +340,21 @@ func (r *AdCampaignRepository) UpdatePermitted(
 		return nil, ErrInvalidDateRange
 	}
 
+	newBudget := current.BudgetAmount
+	if input.BudgetAmount != nil && *input.BudgetAmount > 0 {
+		newBudget = *input.BudgetAmount
+	}
+
 	updateQuery := `
 		UPDATE ad_campaigns
 		SET name = $1,
 		    objective = $2,
-		    start_date = $3,
-		    end_date = $4,
-		    status = $5,
+		    budget_amount = $3,
+		    start_date = $4,
+		    end_date = $5,
+		    status = $6,
 		    updated_at = NOW()
-		WHERE id = $6
+		WHERE id = $7
 		RETURNING ` + adCampaignColumns
 
 	updateRow := tx.QueryRow(
@@ -356,6 +362,7 @@ func (r *AdCampaignRepository) UpdatePermitted(
 		updateQuery,
 		newName,
 		newObjective,
+		newBudget,
 		newStartDate,
 		newEndDate,
 		newStatus,

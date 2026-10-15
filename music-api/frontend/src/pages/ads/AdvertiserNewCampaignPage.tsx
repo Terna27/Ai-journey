@@ -35,14 +35,14 @@ const OBJECTIVES: { value: CampaignObjective; label: string; description: string
     description: 'Drive high-intent actions, sign-ups, ticket bookings, or purchases.',
   },
   {
-    value: 'music_streams',
-    label: 'Music Streams & Release',
-    description: 'Promote a new song, album, or artist catalog directly on Salemx music feeds.',
+    value: 'engagement',
+    label: 'Music & Reels Engagement',
+    description: 'Promote audio tracks, releases, or reels content to engage Salemx listeners and viewers.',
   },
   {
-    value: 'reels_engagement',
-    label: 'Reels Engagement',
-    description: 'Engage viral audiences watching short-form reels with interactive video ads.',
+    value: 'app_promotion',
+    label: 'App & Release Promotion',
+    description: 'Drive downloads, app installations, and broad discovery across Salemx platforms.',
   },
 ];
 
@@ -105,10 +105,13 @@ export default function AdvertiserNewCampaignPage() {
           const matchedPlan = (plansData || []).find(
             (p) => p.id === parseInt(preselectedPlanId, 10),
           );
-          if (matchedPlan) {
+          if (matchedPlan && matchedPlan.is_active) {
             setSelectedPlanId(matchedPlan.id);
             setBudgetMajor((matchedPlan.price_amount / 100).toString());
             setCurrency(matchedPlan.currency);
+          } else if (matchedPlan && !matchedPlan.is_active) {
+            setSelectedPlanId(undefined);
+            setFormError(`The requested package '${matchedPlan.name}' is currently in review and unavailable for purchase.`);
           }
         }
       })
@@ -235,7 +238,7 @@ export default function AdvertiserNewCampaignPage() {
         token,
       );
 
-      const createdCampaignId = campaignResult.campaign.id;
+      const createdCampaignId = campaignResult.campaign?.id || campaignResult.id;
 
       // If user provided a creative file, upload it immediately
       if (creativeFile) {

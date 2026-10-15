@@ -111,3 +111,26 @@ func TestValidateR2StorageKey(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateR2StorageKey_CampaignFolder(t *testing.T) {
+	advID := int64(10)
+	campaignID := int64(25)
+
+	// Valid namespace: ads/{advertiser_id}/{campaign_id}/*
+	validKey := "ads/10/25/banner.png"
+	if err := ValidateR2StorageKey(validKey, advID, campaignID); err != nil {
+		t.Fatalf("expected valid key %q, got error: %v", validKey, err)
+	}
+
+	// Mismatched advertiser ID
+	wrongAdvKey := "ads/99/25/banner.png"
+	if err := ValidateR2StorageKey(wrongAdvKey, advID, campaignID); err == nil {
+		t.Fatalf("expected error for mismatched advertiser key %q, got nil", wrongAdvKey)
+	}
+
+	// Old legacy format without advertiser ID prefix: ads/campaigns/{id}/*
+	oldKey := "ads/campaigns/25/banner.png"
+	if err := ValidateR2StorageKey(oldKey, advID, campaignID); err == nil {
+		t.Fatalf("expected error for key without advertiser prefix %q, got nil", oldKey)
+	}
+}

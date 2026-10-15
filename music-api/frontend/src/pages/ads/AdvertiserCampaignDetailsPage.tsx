@@ -24,6 +24,50 @@ function formatMoney(amountMinor: number, currency = 'NGN'): string {
   return `${currency.toUpperCase()} ${amountMajor.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function getAllowedStatusTransitions(current: CampaignStatus): { value: CampaignStatus; label: string }[] {
+  switch (current) {
+    case 'draft':
+      return [
+        { value: 'draft', label: 'Draft (Editing)' },
+        { value: 'pending_review', label: 'Submit for Review' },
+        { value: 'archived', label: 'Archive' },
+      ];
+    case 'pending_review':
+      return [
+        { value: 'pending_review', label: 'Pending Review' },
+        { value: 'draft', label: 'Withdraw to Draft' },
+        { value: 'archived', label: 'Archive' },
+      ];
+    case 'approved':
+      return [
+        { value: 'approved', label: 'Approved (Ready to Launch)' },
+        { value: 'active', label: 'Launch / Activate' },
+        { value: 'paused', label: 'Pause' },
+        { value: 'archived', label: 'Archive' },
+      ];
+    case 'active':
+      return [
+        { value: 'active', label: 'Active (Delivering)' },
+        { value: 'paused', label: 'Pause Campaign' },
+        { value: 'archived', label: 'Archive' },
+      ];
+    case 'paused':
+      return [
+        { value: 'paused', label: 'Paused' },
+        { value: 'active', label: 'Resume / Activate' },
+        { value: 'archived', label: 'Archive' },
+      ];
+    case 'rejected':
+      return [
+        { value: 'rejected', label: 'Rejected' },
+        { value: 'draft', label: 'Return to Draft for Revisions' },
+        { value: 'archived', label: 'Archive' },
+      ];
+    default:
+      return [{ value: current, label: current.replace(/_/g, ' ') }];
+  }
+}
+
 export default function AdvertiserCampaignDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const { token } = useAuth();
@@ -544,8 +588,8 @@ export default function AdvertiserCampaignDetailsPage() {
                   <option value="brand_awareness">Brand Awareness</option>
                   <option value="traffic">Website & App Traffic</option>
                   <option value="conversions">Sales & Conversions</option>
-                  <option value="music_streams">Music Streams & Release</option>
-                  <option value="reels_engagement">Reels Engagement</option>
+                  <option value="engagement">Music & Reels Engagement</option>
+                  <option value="app_promotion">App & Release Promotion</option>
                 </select>
               </div>
 
@@ -569,9 +613,11 @@ export default function AdvertiserCampaignDetailsPage() {
                   value={editStatus}
                   onChange={(e) => setEditStatus(e.target.value as CampaignStatus)}
                 >
-                  <option value="draft">Draft</option>
-                  <option value="pending_review">Pending Review</option>
-                  <option value="paused">Paused</option>
+                  {getAllowedStatusTransitions(campaign.status).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 

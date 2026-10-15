@@ -84,6 +84,37 @@ func (r *AdPlacementRepository) ListActive(ctx context.Context) ([]models.AdPlac
 	return placements, nil
 }
 
+// ListAll retrieves all advertising placements (both active and inactive).
+func (r *AdPlacementRepository) ListAll(ctx context.Context) ([]models.AdPlacement, error) {
+	query := `
+		SELECT ` + adPlacementColumns + `
+		FROM ad_placements
+		ORDER BY location ASC, name ASC
+	`
+	rows, err := r.pool.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var placements []models.AdPlacement
+	for rows.Next() {
+		p, err := scanAdPlacement(rows)
+		if err != nil {
+			return nil, err
+		}
+		placements = append(placements, p)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if placements == nil {
+		placements = []models.AdPlacement{}
+	}
+	return placements, nil
+}
+
 // GetByID retrieves a placement by its primary key ID.
 func (r *AdPlacementRepository) GetByID(ctx context.Context, id int64) (*models.AdPlacement, error) {
 	query := `SELECT ` + adPlacementColumns + ` FROM ad_placements WHERE id = $1`

@@ -232,6 +232,7 @@ type AdPayment struct {
 type UpdateCampaignInput struct {
 	Name         *string    `json:"name,omitempty"`
 	Objective    *string    `json:"objective,omitempty"`
+	BudgetAmount *int64     `json:"budget_amount,omitempty"`
 	StartDate    *time.Time `json:"start_date,omitempty"`
 	EndDate      *time.Time `json:"end_date,omitempty"`
 	Status       *string    `json:"status,omitempty"`

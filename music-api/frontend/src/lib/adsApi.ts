@@ -12,20 +12,88 @@ import type {
   UpdateCampaignInput,
 } from '../types/ads';
 
+export function normalizeAdvertiser(data: any): Advertiser {
+  if (!data) return data;
+  return {
+    ...data,
+    status: data.status || data.account_status || 'active',
+    account_status: data.status || data.account_status || 'active',
+  };
+}
+
+export function normalizeCampaign(data: any): AdCampaign {
+  if (!data) return data;
+  const planSnapshot = data.plan_snapshot;
+  return {
+    ...data,
+    id: data.id,
+    advertiser_id: data.advertiser_id,
+    name: data.name,
+    objective: data.objective,
+    plan_id: data.plan_id ?? null,
+    plan_name: planSnapshot?.name || data.plan_name || '',
+    plan_price_amount: planSnapshot?.price_amount ?? data.plan_price_amount ?? 0,
+    plan_currency: planSnapshot?.currency || data.plan_currency || 'NGN',
+    plan_duration_days: planSnapshot?.duration_days ?? data.plan_duration_days ?? 0,
+    budget_amount: data.budget_amount,
+    currency: data.currency,
+    start_date: data.start_date ?? null,
+    end_date: data.end_date ?? null,
+    status: data.status,
+    rejection_reason: data.rejection_reason ?? null,
+    plan_snapshot: planSnapshot ?? null,
+    created_at: data.created_at,
+    updated_at: data.updated_at,
+  };
+}
+
+export function normalizeCampaignWithDetails(data: any): AdCampaignWithDetails {
+  if (!data) return data;
+  const campaignData = data.campaign || data;
+  const normalizedCampaign = normalizeCampaign(campaignData);
+  const planSnapshot = normalizedCampaign.plan_snapshot;
+
+  const plan: AdvertisingPlan | null = planSnapshot
+    ? {
+        id: planSnapshot.id,
+        name: planSnapshot.name,
+        slug: planSnapshot.slug,
+        description: '',
+        price_amount: planSnapshot.price_amount,
+        currency: planSnapshot.currency,
+        duration_days: planSnapshot.duration_days,
+        features: planSnapshot.features || [],
+        is_active: true,
+        created_at: planSnapshot.snapshotted_at || normalizedCampaign.created_at,
+        updated_at: planSnapshot.snapshotted_at || normalizedCampaign.updated_at,
+      }
+    : (data.plan || null);
+
+  return {
+    ...normalizedCampaign,
+    campaign: normalizedCampaign,
+    plan,
+    placements: Array.isArray(data.placements) ? data.placements : [],
+    creatives: Array.isArray(data.creatives) ? data.creatives : [],
+    total_spent: typeof data.total_spent === 'number' ? data.total_spent : 0,
+  };
+}
+
 export async function getAdvertiserMe(token: string): Promise<Advertiser> {
-  return request<Advertiser>('/ads/advertisers/me', {
+  const data = await request<any>('/ads/advertisers/me', {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
     },
   });
+  return normalizeAdvertiser(data);
 }
 
 export async function registerAdvertiser(
   input: RegisterAdvertiserInput,
   token: string,
 ): Promise<Advertiser> {
-  return request<Advertiser>('/ads/advertisers', {
+  const data = await request<any>('/ads/advertisers', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -33,6 +101,7 @@ export async function registerAdvertiser(
     },
     body: JSON.stringify(input),
   });
+  return normalizeAdvertiser(data);
 }
 
 export async function getAdvertisingPlans(): Promise<AdvertisingPlan[]> {
@@ -48,31 +117,33 @@ export async function getAdvertisingPlacements(): Promise<AdPlacement[]> {
 }
 
 export async function getAdvertiserCampaigns(token: string): Promise<AdCampaign[]> {
-  return request<AdCampaign[]>('/ads/campaigns', {
+  const data = await request<any[]>('/ads/campaigns', {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
     },
   });
+  return (data || []).map(normalizeCampaign);
 }
 
 export async function getAdvertiserCampaign(
   id: number | string,
   token: string,
 ): Promise<AdCampaignWithDetails> {
-  return request<AdCampaignWithDetails>(`/ads/campaigns/${id}`, {
+  const data = await request<any>(`/ads/campaigns/${id}`, {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
     },
   });
+  return normalizeCampaignWithDetails(data);
 }
 
 export async function createAdvertiserCampaign(
   input: CreateCampaignInput,
   token: string,
 ): Promise<AdCampaignWithDetails> {
-  return request<AdCampaignWithDetails>('/ads/campaigns', {
+  const data = await request<any>('/ads/campaigns', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -80,6 +151,7 @@ export async function createAdvertiserCampaign(
     },
     body: JSON.stringify(input),
   });
+  return normalizeCampaignWithDetails(data);
 }
 
 export async function updateAdvertiserCampaign(
@@ -87,7 +159,7 @@ export async function updateAdvertiserCampaign(
   input: UpdateCampaignInput,
   token: string,
 ): Promise<AdCampaign> {
-  return request<AdCampaign>(`/ads/campaigns/${id}`, {
+  const data = await request<any>(`/ads/campaigns/${id}`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -95,6 +167,7 @@ export async function updateAdvertiserCampaign(
     },
     body: JSON.stringify(input),
   });
+  return normalizeCampaign(data);
 }
 
 export async function deleteAdvertiserCampaign(

@@ -15,7 +15,8 @@ export type Advertiser = {
   tax_id: string;
   business_address: string;
   verification_status: AdvertiserVerificationStatus;
-  account_status: AdvertiserAccountStatus;
+  status: AdvertiserAccountStatus;
+  account_status?: AdvertiserAccountStatus;
   created_at: string;
   updated_at: string;
 };
@@ -52,6 +53,7 @@ export type AdPlacement = {
 export type CampaignStatus =
   | 'draft'
   | 'pending_review'
+  | 'approved'
   | 'active'
   | 'paused'
   | 'completed'
@@ -62,24 +64,37 @@ export type CampaignObjective =
   | 'brand_awareness'
   | 'traffic'
   | 'conversions'
-  | 'music_streams'
-  | 'reels_engagement';
+  | 'engagement'
+  | 'app_promotion';
+
+export type PlanSnapshot = {
+  id: number;
+  name: string;
+  slug: string;
+  price_amount: number;
+  currency: string;
+  duration_days: number;
+  features: string[];
+  snapshotted_at: string;
+};
 
 export type AdCampaign = {
   id: number;
   advertiser_id: number;
   name: string;
   objective: string;
-  plan_id: number | null;
-  plan_name: string;
-  plan_price_amount: number;
-  plan_currency: string;
-  plan_duration_days: number;
+  plan_id?: number | null;
+  plan_name?: string;
+  plan_price_amount?: number;
+  plan_currency?: string;
+  plan_duration_days?: number;
+  plan_snapshot?: PlanSnapshot | null;
   budget_amount: number;
   currency: string;
-  start_date: string | null;
-  end_date: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
   status: CampaignStatus;
+  rejection_reason?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -124,12 +139,12 @@ export type AdPayment = {
   updated_at: string;
 };
 
-export type AdCampaignWithDetails = {
+export type AdCampaignWithDetails = AdCampaign & {
   campaign: AdCampaign;
   plan: AdvertisingPlan | null;
   placements: AdPlacement[];
   creatives: AdCreative[];
-  total_spent: number;
+  total_spent?: number;
 };
 
 // Request DTOs

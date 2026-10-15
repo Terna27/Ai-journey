@@ -87,6 +87,37 @@ func (r *AdvertisingPlanRepository) ListActive(ctx context.Context) ([]models.Ad
 	return plans, nil
 }
 
+// ListAll retrieves all advertising plans (both active and inactive) ordered by price ascending.
+func (r *AdvertisingPlanRepository) ListAll(ctx context.Context) ([]models.AdvertisingPlan, error) {
+	query := `
+		SELECT ` + advertisingPlanColumns + `
+		FROM advertising_plans
+		ORDER BY price_amount ASC, id ASC
+	`
+	rows, err := r.pool.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var plans []models.AdvertisingPlan
+	for rows.Next() {
+		p, err := scanAdvertisingPlan(rows)
+		if err != nil {
+			return nil, err
+		}
+		plans = append(plans, p)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if plans == nil {
+		plans = []models.AdvertisingPlan{}
+	}
+	return plans, nil
+}
+
 // GetByID retrieves a single plan by its ID.
 func (r *AdvertisingPlanRepository) GetByID(ctx context.Context, id int64) (*models.AdvertisingPlan, error) {
 	query := `SELECT ` + advertisingPlanColumns + ` FROM advertising_plans WHERE id = $1`

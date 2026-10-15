@@ -46,13 +46,32 @@ func (f *fakeAdsService) GetAdvertiserForUser(ctx context.Context, userID int) (
 	return &models.Advertiser{ID: 1, UserID: int64(userID), DisplayName: "Salemx Music Labs"}, nil
 }
 
-func (f *fakeAdsService) ListActivePlans(ctx context.Context) ([]models.AdvertisingPlan, error) {
+func (f *fakeAdsService) ListPlans(ctx context.Context, includeInactive bool) ([]models.AdvertisingPlan, error) {
 	if f.listPlansFn != nil {
 		return f.listPlansFn(ctx)
 	}
-	return []models.AdvertisingPlan{
-		{ID: 1, Name: "Starter Spotlight", Slug: "starter-spotlight", PriceAmount: 2500000, Currency: "NGN", DurationDays: 7, IsActive: true},
-	}, nil
+	plans := []models.AdvertisingPlan{
+		{ID: 1, Name: "Starter Spotlight", Slug: "starter-spotlight", PriceAmount: 2500000, Currency: "NGN", DurationDays: 7, IsActive: false},
+		{ID: 2, Name: "Growth Amplifier", Slug: "growth-amplifier", PriceAmount: 7500000, Currency: "NGN", DurationDays: 14, IsActive: true},
+	}
+	if !includeInactive {
+		var active []models.AdvertisingPlan
+		for _, p := range plans {
+			if p.IsActive {
+				active = append(active, p)
+			}
+		}
+		return active, nil
+	}
+	return plans, nil
+}
+
+func (f *fakeAdsService) ListActivePlans(ctx context.Context) ([]models.AdvertisingPlan, error) {
+	return f.ListPlans(ctx, false)
+}
+
+func (f *fakeAdsService) ListPlacements(ctx context.Context, includeInactive bool) ([]models.AdPlacement, error) {
+	return f.ListActivePlacements(ctx)
 }
 
 func (f *fakeAdsService) ListActivePlacements(ctx context.Context) ([]models.AdPlacement, error) {
@@ -251,7 +270,7 @@ func TestListPlansAndPlacements(t *testing.T) {
 	}
 
 	var plans []models.AdvertisingPlan
-	if err := json.Unmarshal(rec.Body.Bytes(), &plans); err != nil || len(plans) != 1 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &plans); err != nil || len(plans) == 0 {
 		t.Fatalf("unexpected plans response: %v", err)
 	}
 
@@ -264,7 +283,7 @@ func TestListPlansAndPlacements(t *testing.T) {
 	}
 
 	var placements []models.AdPlacement
-	if err := json.Unmarshal(rec.Body.Bytes(), &placements); err != nil || len(placements) != 1 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &placements); err != nil || len(placements) == 0 {
 		t.Fatalf("unexpected placements response: %v", err)
 	}
 }
@@ -527,6 +546,82 @@ func TestListMyPaymentsHandler(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 ok, got %d", rec.Code)
+	}
+}
+
+func TestListPlans_ActiveAndAll(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	// 1. Default request returns all plans (including inactive ones)
+	reqAll := httptest.NewRequest("GET", "/api/v1/ads/plans", nil)
+	recAll := httptest.NewRecorder()
+	h.ListPlans(recAll, reqAll)
+
+	if recAll.Code != http.StatusOK {
+		t.Fatalf("expected 200 ok, got %d", recAll.Code)
+	}
+	var allPlans []models.AdvertisingPlan
+	if err := json.Unmarshal(recAll.Body.Bytes(), &allPlans); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(allPlans) != 2 {
+		t.Fatalf("expected 2 total plans (active and inactive), got %d", len(allPlans))
+	}
+
+	// 2. Filtered request with ?active_only=true returns only active plans
+	reqActive := httptest.NewRequest("GET", "/api/v1/ads/plans?active_only=true", nil)
+	recActive := httptest.NewRecorder()
+	h.ListPlans(recActive, reqActive)
+
+	if recActive.Code != http.StatusOK {
+		t.Fatalf("expected 200 ok, got %d", recActive.Code)
+	}
+	var activePlans []models.AdvertisingPlan
+	if err := json.Unmarshal(recActive.Body.Bytes(), &activePlans); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(activePlans) != 1 {
+		t.Fatalf("expected 1 active plan, got %d", len(activePlans))
+	}
+	if !activePlans[0].IsActive {
+		t.Fatalf("expected plan to be active, got is_active=false")
+	}
+}
+
+func TestUpdateCampaign_BudgetAmount(t *testing.T) {
+	service := &fakeAdsService{}
+	var receivedBudget *int64
+	service.updateCampaignFn = func(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error) {
+		receivedBudget = input.BudgetAmount
+		b := int64(0)
+		if input.BudgetAmount != nil {
+			b = *input.BudgetAmount
+		}
+		return &models.AdCampaign{
+			ID:           campaignID,
+			AdvertiserID: int64(userID),
+			Name:         "Campaign",
+			BudgetAmount: b,
+			Status:       models.CampaignStatusDraft,
+		}, nil
+	}
+
+	h := NewAdsHandler(service)
+
+	body := `{"budget_amount": 5000000, "name": "Updated Campaign"}`
+	req := httptest.NewRequest("PATCH", "/api/v1/ads/campaigns/42", strings.NewReader(body))
+	req.SetPathValue("id", "42")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+
+	rec := httptest.NewRecorder()
+	h.UpdateCampaign(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 ok, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if receivedBudget == nil || *receivedBudget != 5000000 {
+		t.Fatalf("expected budget_amount 5000000 to be passed to service, got %v", receivedBudget)
 	}
 }
 
