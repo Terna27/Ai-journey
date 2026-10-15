@@ -763,6 +763,16 @@ export function MyReelsScreen() {
             <Text numberOfLines={2} style={styles.manageCaption}>
               {manageItem?.reel.caption?.trim() || "Untitled Reel"}
             </Text>
+            <Pressable accessibilityRole="button"
+              accessibilityLabel="Delete Reel"
+              accessibilityHint="Asks for confirmation before deleting this Reel"
+              disabled={deleting}
+              style={[styles.manageDelete, deleting && { opacity: 0.5 }]}
+              onPress={() => confirmDelete(manageItem)}>
+              <Text style={styles.manageDeleteText}>
+                {deleting ? "Deleting…" : "Delete Reel"}
+              </Text>
+            </Pressable>
             <Pressable accessibilityRole="button" style={styles.manageCancel}
               onPress={() => setManageItem(null)}>
               <Text style={styles.manageCancelText}>Cancel</Text>

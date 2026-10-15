@@ -1,0 +1,3466 @@
+
+
+============================================================
+music-api/internal/handler/home_promotion.go
+============================================================
+Total lines: 666
+0001: package handler
+0002: 
+0003: import (
+0004: 	"encoding/json"
+0005: 	"errors"
+0006: 	"fmt"
+0007: 	"log"
+0008: 	"mime/multipart"
+0009: 	"net/http"
+0010: 	"strconv"
+0011: 	"strings"
+0012: 	"time"
+0013: 
+0014: 	"music-api/internal/middleware"
+0015: 	"music-api/internal/models"
+0016: 	"music-api/internal/services"
+0017: )
+0018: 
+0019: const (
+0020: 	maxHomePromotionRequestSize = int64(80 << 20)
+0021: 
+0022: 	maxHomePromotionVideoSize = int64(50 << 20)
+0023: 
+0024: 	maxHomePromotionPosterSize = int64(10 << 20)
+0025: )
+0026: 
+0027: type HomePromotionHandler struct {
+0028: 	service           *services.HomePromotionService
+0029: 	CloudinaryService *services.CloudinaryService
+0030: }
+0031: 
+0032: func NewHomePromotionHandler(
+0033: 	service *services.HomePromotionService,
+0034: 	cloudinaryService *services.CloudinaryService,
+0035: ) *HomePromotionHandler {
+0036: 	return &HomePromotionHandler{
+0037: 		service:           service,
+0038: 		CloudinaryService: cloudinaryService,
+0039: 	}
+0040: }
+0041: 
+0042: func writePromotionJSON(
+0043: 	w http.ResponseWriter,
+0044: 	status int,
+0045: 	value any,
+0046: ) {
+0047: 	w.Header().Set(
+0048: 		"Content-Type",
+0049: 		"application/json",
+0050: 	)
+0051: 	w.WriteHeader(status)
+0052: 
+0053: 	_ = json.NewEncoder(w).
+0054: 		Encode(value)
+0055: }
+0056: 
+0057: func writePromotionError(
+0058: 	w http.ResponseWriter,
+0059: 	status int,
+0060: 	message string,
+0061: ) {
+0062: 	WriteError(
+0063: 		w,
+0064: 		status,
+0065: 		"HOME_PROMOTION_ERROR",
+0066: 		message,
+0067: 	)
+0068: }
+0069: 
+0070: func (h *HomePromotionHandler) GetPublic(
+0071: 	w http.ResponseWriter,
+0072: 	r *http.Request,
+0073: ) {
+0074: 	result, err :=
+0075: 		h.service.PublicHome(
+0076: 			r.Context(),
+0077: 		)
+0078: 	if err != nil {
+0079: 		writePromotionError(
+0080: 			w,
+0081: 			http.StatusInternalServerError,
+0082: 			"unable to load home promotions",
+0083: 		)
+0084: 		return
+0085: 	}
+0086: 
+0087: 	writePromotionJSON(
+0088: 		w,
+0089: 		http.StatusOK,
+0090: 		result,
+0091: 	)
+0092: }
+0093: 
+0094: func (h *HomePromotionHandler) ListAdmin(
+0095: 	w http.ResponseWriter,
+0096: 	r *http.Request,
+0097: ) {
+0098: 	result, err :=
+0099: 		h.service.ListAdmin(
+0100: 			r.Context(),
+0101: 		)
+0102: 	if err != nil {
+0103: 		writePromotionError(
+0104: 			w,
+0105: 			http.StatusInternalServerError,
+0106: 			"unable to load promotions",
+0107: 		)
+0108: 		return
+0109: 	}
+0110: 
+0111: 	writePromotionJSON(
+0112: 		w,
+0113: 		http.StatusOK,
+0114: 		map[string]any{
+0115: 			"promotions": result,
+0116: 		},
+0117: 	)
+0118: }
+0119: 
+0120: func (h *HomePromotionHandler) CreateAdmin(
+0121: 	w http.ResponseWriter,
+0122: 	r *http.Request,
+0123: ) {
+0124: 	userID, ok :=
+0125: 		middleware.UserIDFromContext(
+0126: 			r.Context(),
+0127: 		)
+0128: 	if !ok {
+0129: 		WriteError(
+0130: 			w,
+0131: 			http.StatusUnauthorized,
+0132: 			"AUTHENTICATION_REQUIRED",
+0133: 			"user authentication is required",
+0134: 		)
+0135: 		return
+0136: 	}
+0137: 
+0138: 	var input models.CreateHomePromotionInput
+0139: 
+0140: 	decoder := json.NewDecoder(r.Body)
+0141: 	decoder.DisallowUnknownFields()
+0142: 
+0143: 	if err :=
+0144: 		decoder.Decode(&input); err != nil {
+0145: 		writePromotionError(
+0146: 			w,
+0147: 			http.StatusBadRequest,
+0148: 			"invalid request body",
+0149: 		)
+0150: 		return
+0151: 	}
+0152: 
+0153: 	adminID := int64(userID)
+0154: 
+0155: 	result, err :=
+0156: 		h.service.CreateAdmin(
+0157: 			r.Context(),
+0158: 			input,
+0159: 			&adminID,
+0160: 		)
+0161: 	if err != nil {
+0162: 		writePromotionError(
+0163: 			w,
+0164: 			http.StatusBadRequest,
+0165: 			err.Error(),
+0166: 		)
+0167: 		return
+0168: 	}
+0169: 
+0170: 	writePromotionJSON(
+0171: 		w,
+0172: 		http.StatusCreated,
+0173: 		result,
+0174: 	)
+0175: }
+0176: 
+0177: func (h *HomePromotionHandler) CreateAdminWithMedia(
+0178: 	w http.ResponseWriter,
+0179: 	r *http.Request,
+0180: ) {
+0181: 	userID, ok :=
+0182: 		middleware.UserIDFromContext(
+0183: 			r.Context(),
+0184: 		)
+0185: 	if !ok {
+0186: 		WriteError(
+0187: 			w,
+0188: 			http.StatusUnauthorized,
+0189: 			"AUTHENTICATION_REQUIRED",
+0190: 			"user authentication is required",
+0191: 		)
+0192: 		return
+0193: 	}
+0194: 
+0195: 	if h.CloudinaryService == nil {
+0196: 		WriteError(
+0197: 			w,
+0198: 			http.StatusServiceUnavailable,
+0199: 			"MEDIA_SERVICE_UNAVAILABLE",
+0200: 			"promotion media service is unavailable",
+0201: 		)
+0202: 		return
+0203: 	}
+0204: 
+0205: 	r.Body =
+0206: 		http.MaxBytesReader(
+0207: 			w,
+0208: 			r.Body,
+0209: 			maxHomePromotionRequestSize,
+0210: 		)
+0211: 
+0212: 	if err :=
+0213: 		r.ParseMultipartForm(
+0214: 			2 << 20,
+0215: 		); err != nil {
+0216: 		var maxBytesErr *http.MaxBytesError
+0217: 
+0218: 		if errors.As(
+0219: 			err,
+0220: 			&maxBytesErr,
+0221: 		) {
+0222: 			WriteError(
+0223: 				w,
+0224: 				http.StatusRequestEntityTooLarge,
+0225: 				"PROMOTION_MEDIA_TOO_LARGE",
+0226: 				"promotion upload is too large",
+0227: 			)
+0228: 			return
+0229: 		}
+0230: 
+0231: 		WriteError(
+0232: 			w,
+0233: 			http.StatusBadRequest,
+0234: 			"INVALID_MULTIPART_REQUEST",
+0235: 			"invalid promotion upload",
+0236: 		)
+0237: 		return
+0238: 	}
+0239: 
+0240: 	if r.MultipartForm != nil {
+0241: 		defer r.MultipartForm.RemoveAll()
+0242: 	}
+0243: 
+0244: 	input, err :=
+0245: 		parsePromotionMultipartValues(
+0246: 			r.MultipartForm,
+0247: 		)
+0248: 	if err != nil {
+0249: 		WriteError(
+0250: 			w,
+0251: 			http.StatusBadRequest,
+0252: 			"INVALID_PROMOTION",
+0253: 			err.Error(),
+0254: 		)
+0255: 		return
+0256: 	}
+0257: 
+0258: 	video, err :=
+0259: 		openOptionalArtistFile(
+0260: 			r.MultipartForm,
+0261: 			"video",
+0262: 			maxHomePromotionVideoSize,
+0263: 			allowedArtistVideoTypes(),
+0264: 		)
+0265: 	if err != nil {
+0266: 		WriteError(
+0267: 			w,
+0268: 			http.StatusBadRequest,
+0269: 			"INVALID_PROMOTION_VIDEO",
+0270: 			err.Error(),
+0271: 		)
+0272: 		return
+0273: 	}
+0274: 
+0275: 	poster, err :=
+0276: 		openOptionalArtistFile(
+0277: 			r.MultipartForm,
+0278: 			"poster",
+0279: 			maxHomePromotionPosterSize,
+0280: 			allowedArtistImageTypes(),
+0281: 		)
+0282: 	if err != nil {
+0283: 		if video != nil {
+0284: 			_ = video.File.Close()
+0285: 		}
+0286: 
+0287: 		WriteError(
+0288: 			w,
+0289: 			http.StatusBadRequest,
+0290: 			"INVALID_PROMOTION_POSTER",
+0291: 			err.Error(),
+0292: 		)
+0293: 		return
+0294: 	}
+0295: 
+0296: 	type uploadedAsset struct {
+0297: 		publicID     string
+0298: 		resourceType string
+0299: 	}
+0300: 
+0301: 	uploadedAssets :=
+0302: 		make([]uploadedAsset, 0, 2)
+0303: 
+0304: 	cleanupUploads := func() {
+0305: 		for index :=
+0306: 			len(uploadedAssets) - 1; index >= 0; index-- {
+0307: 			asset :=
+0308: 				uploadedAssets[index]
+0309: 
+0310: 			if cleanupErr :=
+0311: 				h.CloudinaryService.DeleteAsset(
+0312: 					r.Context(),
+0313: 					asset.publicID,
+0314: 					asset.resourceType,
+0315: 				); cleanupErr != nil {
+0316: 				log.Printf(
+0317: 					"promotion cleanup failed for %q: %v",
+0318: 					asset.publicID,
+0319: 					cleanupErr,
+0320: 				)
+0321: 			}
+0322: 		}
+0323: 	}
+0324: 
+0325: 	if video != nil {
+0326: 		defer video.File.Close()
+0327: 
+0328: 		result, uploadErr :=
+0329: 			h.CloudinaryService.UploadVideo(
+0330: 				r.Context(),
+0331: 				video.File,
+0332: 				video.Header.Filename,
+0333: 				"platform/home-promotions/videos",
+0334: 			)
+0335: 		if uploadErr != nil {
+0336: 			WriteError(
+0337: 				w,
+0338: 				http.StatusInternalServerError,
+0339: 				"PROMOTION_VIDEO_UPLOAD_FAILED",
+0340: 				"failed to upload promotion video",
+0341: 			)
+0342: 			return
+0343: 		}
+0344: 
+0345: 		input.VideoURL =
+0346: 			stringPointer(result.URL)
+0347: 
+0348: 		input.VideoPublicID =
+0349: 			stringPointer(
+0350: 				result.PublicID,
+
+[Remaining lines omitted]
+
+
+============================================================
+music-api/internal/services/home_promotion.go
+============================================================
+Total lines: 158
+0001: package services
+0002: 
+0003: import (
+0004: 	"context"
+0005: 	"errors"
+0006: 	"strings"
+0007: 
+0008: 	"music-api/internal/models"
+0009: 	"music-api/internal/repository"
+0010: )
+0011: 
+0012: type HomePromotionService struct {
+0013: 	repo *repository.HomePromotionRepository
+0014: }
+0015: 
+0016: func NewHomePromotionService(
+0017: 	repo *repository.HomePromotionRepository,
+0018: ) *HomePromotionService {
+0019: 	return &HomePromotionService{
+0020: 		repo: repo,
+0021: 	}
+0022: }
+0023: 
+0024: func (s *HomePromotionService) PublicHome(
+0025: 	ctx context.Context,
+0026: ) (models.PublicHomePromotions, error) {
+0027: 	items, err :=
+0028: 		s.repo.ListActive(ctx)
+0029: 	if err != nil {
+0030: 		return models.PublicHomePromotions{}, err
+0031: 	}
+0032: 
+0033: 	result :=
+0034: 		models.PublicHomePromotions{
+0035: 			AfterNewMusic:    make([]models.HomePromotion, 0),
+0036: 			AfterNewReleases: make([]models.HomePromotion, 0),
+0037: 		}
+0038: 
+0039: 	for _, item := range items {
+0040: 		switch item.Placement {
+0041: 		case models.HomePlacementAfterNewMusic:
+0042: 			result.AfterNewMusic =
+0043: 				append(
+0044: 					result.AfterNewMusic,
+0045: 					item,
+0046: 				)
+0047: 
+0048: 		case models.HomePlacementAfterNewReleases:
+0049: 			result.AfterNewReleases =
+0050: 				append(
+0051: 					result.AfterNewReleases,
+0052: 					item,
+0053: 				)
+0054: 		}
+0055: 	}
+0056: 
+0057: 	return result, nil
+0058: }
+0059: 
+0060: func (s *HomePromotionService) ListAdmin(
+0061: 	ctx context.Context,
+0062: ) ([]models.HomePromotion, error) {
+0063: 	return s.repo.ListAll(ctx)
+0064: }
+0065: 
+0066: func validatePromotion(
+0067: 	input models.CreateHomePromotionInput,
+0068: ) error {
+0069: 	input.Title =
+0070: 		strings.TrimSpace(input.Title)
+0071: 
+0072: 	if input.Title == "" {
+0073: 		return errors.New(
+0074: 			"title is required",
+0075: 		)
+0076: 	}
+0077: 
+0078: 	switch input.Placement {
+0079: 	case models.HomePlacementAfterNewMusic,
+0080: 		models.HomePlacementAfterNewReleases:
+0081: 	default:
+0082: 		return errors.New(
+0083: 			"invalid placement",
+0084: 		)
+0085: 	}
+0086: 
+0087: 	switch input.ContentType {
+0088: 	case "MUSIC_AD",
+0089: 		"PLATFORM_AD",
+0090: 		"PODCAST_AD",
+0091: 		"UPCOMING_PODCAST",
+0092: 		"PODCAST",
+0093: 		"LIVE_PODCAST":
+0094: 	default:
+0095: 		return errors.New(
+0096: 			"invalid content_type",
+0097: 		)
+0098: 	}
+0099: 
+0100: 	isPodcastPromotion :=
+0101: 		input.ContentType == "PODCAST" ||
+0102: 			input.ContentType == "UPCOMING_PODCAST" ||
+0103: 			input.ContentType == "LIVE_PODCAST"
+0104: 
+0105: 	if isPodcastPromotion &&
+0106: 		input.TargetID == nil {
+0107: 		return errors.New(
+0108: 			"podcast promotions require target_id",
+0109: 		)
+0110: 	}
+0111: 
+0112: 	if input.StartsAt != nil &&
+0113: 		input.EndsAt != nil &&
+0114: 		!input.EndsAt.After(
+0115: 			*input.StartsAt,
+0116: 		) {
+0117: 		return errors.New(
+0118: 			"ends_at must be after starts_at",
+0119: 		)
+0120: 	}
+0121: 
+0122: 	return nil
+0123: }
+0124: 
+0125: func (s *HomePromotionService) CreateAdmin(
+0126: 	ctx context.Context,
+0127: 	input models.CreateHomePromotionInput,
+0128: 	adminUserID *int64,
+0129: ) (models.HomePromotion, error) {
+0130: 	if err := validatePromotion(input); err != nil {
+0131: 		return models.HomePromotion{}, err
+0132: 	}
+0133: 
+0134: 	return s.repo.Create(
+0135: 		ctx,
+0136: 		input,
+0137: 		adminUserID,
+0138: 	)
+0139: }
+0140: 
+0141: func (s *HomePromotionService) DeleteAdmin(
+0142: 	ctx context.Context,
+0143: 	id int64,
+0144: ) error {
+0145: 	return s.repo.Delete(ctx, id)
+0146: }
+0147: 
+0148: func (s *HomePromotionService) SetActiveAdmin(
+0149: 	ctx context.Context,
+0150: 	id int64,
+0151: 	active bool,
+0152: ) (models.HomePromotion, error) {
+0153: 	return s.repo.SetActive(
+0154: 		ctx,
+0155: 		id,
+0156: 		active,
+0157: 	)
+0158: }
+
+
+============================================================
+music-api/internal/repository/home_promotion.go
+============================================================
+Total lines: 254
+0001: package repository
+0002: 
+0003: import (
+0004: 	"context"
+0005: 
+0006: 	"github.com/jackc/pgx/v5/pgxpool"
+0007: 
+0008: 	"music-api/internal/models"
+0009: )
+0010: 
+0011: type HomePromotionRepository struct {
+0012: 	pool *pgxpool.Pool
+0013: }
+0014: 
+0015: func NewHomePromotionRepository(
+0016: 	pool *pgxpool.Pool,
+0017: ) *HomePromotionRepository {
+0018: 	return &HomePromotionRepository{
+0019: 		pool: pool,
+0020: 	}
+0021: }
+0022: 
+0023: const homePromotionColumns = `
+0024: 	id,
+0025: 	placement,
+0026: 	content_type,
+0027: 	title,
+0028: 	subtitle,
+0029: 	video_url,
+0030: 	video_public_id,
+0031: 	poster_url,
+0032: 	poster_public_id,
+0033: 	target_type,
+0034: 	target_id,
+0035: 	target_url,
+0036: 	cta_label,
+0037: 	starts_at,
+0038: 	ends_at,
+0039: 	priority,
+0040: 	is_active,
+0041: 	created_by,
+0042: 	created_at,
+0043: 	updated_at
+0044: `
+0045: 
+0046: func scanHomePromotion(
+0047: 	scanner interface {
+0048: 		Scan(dest ...any) error
+0049: 	},
+0050: ) (models.HomePromotion, error) {
+0051: 	var item models.HomePromotion
+0052: 
+0053: 	err := scanner.Scan(
+0054: 		&item.ID,
+0055: 		&item.Placement,
+0056: 		&item.ContentType,
+0057: 		&item.Title,
+0058: 		&item.Subtitle,
+0059: 		&item.VideoURL,
+0060: 		&item.VideoPublicID,
+0061: 		&item.PosterURL,
+0062: 		&item.PosterPublicID,
+0063: 		&item.TargetType,
+0064: 		&item.TargetID,
+0065: 		&item.TargetURL,
+0066: 		&item.CTALabel,
+0067: 		&item.StartsAt,
+0068: 		&item.EndsAt,
+0069: 		&item.Priority,
+0070: 		&item.IsActive,
+0071: 		&item.CreatedBy,
+0072: 		&item.CreatedAt,
+0073: 		&item.UpdatedAt,
+0074: 	)
+0075: 
+0076: 	return item, err
+0077: }
+0078: 
+0079: func (r *HomePromotionRepository) ListActive(
+0080: 	ctx context.Context,
+0081: ) ([]models.HomePromotion, error) {
+0082: 	rows, err := r.pool.Query(
+0083: 		ctx,
+0084: 		`
+0085: 		SELECT `+homePromotionColumns+`
+0086: 		FROM home_promotions
+0087: 		WHERE is_active = TRUE
+0088: 		  AND (
+0089: 		    starts_at IS NULL OR
+0090: 		    starts_at <= NOW()
+0091: 		  )
+0092: 		  AND (
+0093: 		    ends_at IS NULL OR
+0094: 		    ends_at > NOW()
+0095: 		  )
+0096: 		ORDER BY
+0097: 		  placement ASC,
+0098: 		  priority DESC,
+0099: 		  created_at DESC
+0100: 		`,
+0101: 	)
+0102: 	if err != nil {
+0103: 		return nil, err
+0104: 	}
+0105: 	defer rows.Close()
+0106: 
+0107: 	items := make([]models.HomePromotion, 0)
+0108: 
+0109: 	for rows.Next() {
+0110: 		item, scanErr :=
+0111: 			scanHomePromotion(rows)
+0112: 		if scanErr != nil {
+0113: 			return nil, scanErr
+0114: 		}
+0115: 
+0116: 		items = append(items, item)
+0117: 	}
+0118: 
+0119: 	if err := rows.Err(); err != nil {
+0120: 		return nil, err
+0121: 	}
+0122: 
+0123: 	return items, nil
+0124: }
+0125: 
+0126: func (r *HomePromotionRepository) ListAll(
+0127: 	ctx context.Context,
+0128: ) ([]models.HomePromotion, error) {
+0129: 	rows, err := r.pool.Query(
+0130: 		ctx,
+0131: 		`
+0132: 		SELECT `+homePromotionColumns+`
+0133: 		FROM home_promotions
+0134: 		ORDER BY
+0135: 		  priority DESC,
+0136: 		  created_at DESC
+0137: 		`,
+0138: 	)
+0139: 	if err != nil {
+0140: 		return nil, err
+0141: 	}
+0142: 	defer rows.Close()
+0143: 
+0144: 	items := make([]models.HomePromotion, 0)
+0145: 
+0146: 	for rows.Next() {
+0147: 		item, scanErr :=
+0148: 			scanHomePromotion(rows)
+0149: 		if scanErr != nil {
+0150: 			return nil, scanErr
+0151: 		}
+0152: 
+0153: 		items = append(items, item)
+0154: 	}
+0155: 
+0156: 	if err := rows.Err(); err != nil {
+0157: 		return nil, err
+0158: 	}
+0159: 
+0160: 	return items, nil
+0161: }
+0162: 
+0163: func (r *HomePromotionRepository) Create(
+0164: 	ctx context.Context,
+0165: 	input models.CreateHomePromotionInput,
+0166: 	createdBy *int64,
+0167: ) (models.HomePromotion, error) {
+0168: 	row := r.pool.QueryRow(
+0169: 		ctx,
+0170: 		`
+0171: 		INSERT INTO home_promotions (
+0172: 			placement,
+0173: 			content_type,
+0174: 			title,
+0175: 			subtitle,
+0176: 			video_url,
+0177: 			video_public_id,
+0178: 			poster_url,
+0179: 			poster_public_id,
+0180: 			target_type,
+0181: 			target_id,
+0182: 			target_url,
+0183: 			cta_label,
+0184: 			starts_at,
+0185: 			ends_at,
+0186: 			priority,
+0187: 			is_active,
+0188: 			created_by
+0189: 		)
+0190: 		VALUES (
+0191: 			$1,$2,$3,$4,$5,
+0192: 			$6,$7,$8,$9,$10,
+0193: 			$11,$12,$13,$14,$15,
+0194: 			$16,$17
+0195: 		)
+0196: 		RETURNING `+homePromotionColumns,
+0197: 		input.Placement,
+0198: 		input.ContentType,
+0199: 		input.Title,
+0200: 		input.Subtitle,
+0201: 		input.VideoURL,
+0202: 		input.VideoPublicID,
+0203: 		input.PosterURL,
+0204: 		input.PosterPublicID,
+0205: 		input.TargetType,
+0206: 		input.TargetID,
+0207: 		input.TargetURL,
+0208: 		input.CTALabel,
+0209: 		input.StartsAt,
+0210: 		input.EndsAt,
+0211: 		input.Priority,
+0212: 		input.IsActive,
+0213: 		createdBy,
+0214: 	)
+0215: 
+0216: 	return scanHomePromotion(row)
+0217: }
+0218: 
+0219: func (r *HomePromotionRepository) Delete(
+0220: 	ctx context.Context,
+0221: 	id int64,
+0222: ) error {
+0223: 	_, err := r.pool.Exec(
+0224: 		ctx,
+0225: 		`
+0226: 		DELETE FROM home_promotions
+0227: 		WHERE id = $1
+0228: 		`,
+0229: 		id,
+0230: 	)
+0231: 
+0232: 	return err
+0233: }
+0234: 
+0235: func (r *HomePromotionRepository) SetActive(
+0236: 	ctx context.Context,
+0237: 	id int64,
+0238: 	active bool,
+0239: ) (models.HomePromotion, error) {
+0240: 	row := r.pool.QueryRow(
+0241: 		ctx,
+0242: 		`
+0243: 		UPDATE home_promotions
+0244: 		SET
+0245: 			is_active = $2,
+0246: 			updated_at = NOW()
+0247: 		WHERE id = $1
+0248: 		RETURNING `+homePromotionColumns,
+0249: 		id,
+0250: 		active,
+0251: 	)
+0252: 
+0253: 	return scanHomePromotion(row)
+0254: }
+
+
+============================================================
+music-api/internal/handler/paystack_premium.go
+============================================================
+Total lines: 125
+0001: package handler
+0002: 
+0003: import (
+0004: 	"context"
+0005: 	"crypto/rand"
+0006: 	_ "embed"
+0007: 	"encoding/base64"
+0008: 	"errors"
+0009: 	"io"
+0010: 	"music-api/internal/services"
+0011: 	"net/http"
+0012: 	"strings"
+0013: 	"time"
+0014: )
+0015: 
+0016: type PaystackPremiumHandler struct {
+0017: 	Service *services.PaystackPremiumService
+0018: 	Premium *services.PremiumService
+0019: }
+0020: 
+0021: func paystackError(w http.ResponseWriter, err error) {
+0022: 	if errors.Is(err, services.ErrPaystackPending) {
+0023: 		WriteError(w, 409, "PAYMENT_PENDING", "Payment is not completed. You can check it again after paying.")
+0024: 		return
+0025: 	}
+0026: 	premiumError(w, err)
+0027: }
+0028: func (h *PaystackPremiumHandler) Config(w http.ResponseWriter, r *http.Request) {
+0029: 	w.Header().Set("Cache-Control", "no-store")
+0030: 	WriteJSON(w, 200, h.Service.Prices())
+0031: }
+0032: func (h *PaystackPremiumHandler) Initialize(w http.ResponseWriter, r *http.Request) {
+0033: 	user, ok := premiumUser(w, r)
+0034: 	if !ok {
+0035: 		return
+0036: 	}
+0037: 	var body struct {
+0038: 		Period string `json:"period"`
+0039: 	}
+0040: 	if !collaborationBody(w, r, &body) {
+0041: 		return
+0042: 	}
+0043: 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+0044: 	defer cancel()
+0045: 	status, err := h.Premium.Status(ctx, user)
+0046: 	if err != nil {
+0047: 		paystackError(w, err)
+0048: 		return
+0049: 	}
+0050: 	if status.Active && status.Provider == "google_play" {
+0051: 		WriteError(w, 409, "SUBSCRIPTION_EXISTS", "You already have Google Play Premium. Manage that subscription first.")
+0052: 		return
+0053: 	}
+0054: 	checkout, reference, err := h.Service.Initialize(ctx, user, body.Period)
+0055: 	if err != nil {
+0056: 		paystackError(w, err)
+0057: 		return
+0058: 	}
+0059: 	WriteJSON(w, 200, map[string]string{"authorization_url": checkout, "reference": reference})
+0060: }
+0061: func (h *PaystackPremiumHandler) Verify(w http.ResponseWriter, r *http.Request) {
+0062: 	user, ok := premiumUser(w, r)
+0063: 	if !ok {
+0064: 		return
+0065: 	}
+0066: 	var body struct {
+0067: 		Reference string `json:"reference"`
+0068: 	}
+0069: 	if !collaborationBody(w, r, &body) {
+0070: 		return
+0071: 	}
+0072: 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+0073: 	defer cancel()
+0074: 	if err := h.Service.Verify(ctx, user, body.Reference); err != nil {
+0075: 		paystackError(w, err)
+0076: 		return
+0077: 	}
+0078: 	status, err := h.Premium.Status(ctx, user)
+0079: 	if err != nil {
+0080: 		paystackError(w, err)
+0081: 		return
+0082: 	}
+0083: 	WriteJSON(w, 200, status)
+0084: }
+0085: func (h *PaystackPremiumHandler) Webhook(w http.ResponseWriter, r *http.Request) {
+0086: 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+0087: 	body, err := io.ReadAll(r.Body)
+0088: 	if err != nil {
+0089: 		w.WriteHeader(400)
+0090: 		return
+0091: 	}
+0092: 	if !h.Service.ValidateSignature(body, r.Header.Get("x-paystack-signature")) {
+0093: 		w.WriteHeader(401)
+0094: 		return
+0095: 	}
+0096: 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+0097: 	defer cancel()
+0098: 	if err = h.Service.Webhook(ctx, body); err != nil {
+0099: 		if errors.Is(err, services.ErrPremiumInvalid) {
+0100: 			w.WriteHeader(200)
+0101: 			return
+0102: 		}
+0103: 		w.WriteHeader(503)
+0104: 		return
+0105: 	}
+0106: 	w.WriteHeader(200)
+0107: }
+0108: 
+0109: //go:embed premium_paystack.html
+0110: var premiumPaystackPage string
+0111: 
+0112: func (h *PaystackPremiumHandler) Page(w http.ResponseWriter, r *http.Request) {
+0113: 	random := make([]byte, 24)
+0114: 	if _, err := rand.Read(random); err != nil {
+0115: 		w.WriteHeader(500)
+0116: 		return
+0117: 	}
+0118: 	nonce := base64.RawStdEncoding.EncodeToString(random)
+0119: 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+0120: 	w.Header().Set("Cache-Control", "no-store")
+0121: 	w.Header().Set("Referrer-Policy", "no-referrer")
+0122: 	w.Header().Set("X-Content-Type-Options", "nosniff")
+0123: 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+0124: 	io.WriteString(w, strings.ReplaceAll(premiumPaystackPage, "NONCE_VALUE", nonce))
+0125: }
+
+
+============================================================
+music-api/internal/services/paystack_premium.go
+============================================================
+Total lines: 333
+0001: package services
+0002: 
+0003: import (
+0004: 	"bytes"
+0005: 	"context"
+0006: 	"crypto/hmac"
+0007: 	"crypto/rand"
+0008: 	"crypto/sha512"
+0009: 	"encoding/hex"
+0010: 	"encoding/json"
+0011: 	"errors"
+0012: 	"fmt"
+0013: 	"github.com/jackc/pgx/v5"
+0014: 	"github.com/jackc/pgx/v5/pgxpool"
+0015: 	"io"
+0016: 	"net/http"
+0017: 	"net/url"
+0018: 	"os"
+0019: 	"strconv"
+0020: 	"strings"
+0021: 	"time"
+0022: )
+0023: 
+0024: var ErrPaystackPending = errors.New("payment has not been completed")
+0025: 
+0026: type PaystackPremiumService struct {
+0027: 	DB                                  *pgxpool.Pool
+0028: 	Secret, Currency, Callback, BaseURL string
+0029: 	Monthly, Annual                     int64
+0030: 	Enabled                             bool
+0031: 	Client                              *http.Client
+0032: }
+0033: 
+0034: func NewPaystackPremiumService(db *pgxpool.Pool) *PaystackPremiumService {
+0035: 	monthly, _ := strconv.ParseInt(os.Getenv("PAYSTACK_PREMIUM_MONTHLY_AMOUNT"), 10, 64)
+0036: 	annual, _ := strconv.ParseInt(os.Getenv("PAYSTACK_PREMIUM_ANNUAL_AMOUNT"), 10, 64)
+0037: 	currency := os.Getenv("PAYSTACK_PREMIUM_CURRENCY")
+0038: 	if currency == "" {
+0039: 		currency = "NGN"
+0040: 	}
+0041: 	return &PaystackPremiumService{DB: db, Secret: os.Getenv("PAYSTACK_SECRET_KEY"), Currency: currency, Callback: os.Getenv("PAYSTACK_PREMIUM_CALLBACK_URL"), Monthly: monthly, Annual: annual, Enabled: os.Getenv("PAYSTACK_PREMIUM_ENABLED") == "true", BaseURL: "https://api.paystack.co", Client: &http.Client{Timeout: 15 * time.Second}}
+0042: }
+0043: func (s *PaystackPremiumService) domain() string {
+0044: 	if strings.HasPrefix(s.Secret, "sk_live_") {
+0045: 		return "live"
+0046: 	}
+0047: 	return "test"
+0048: }
+0049: func (s *PaystackPremiumService) Ready() bool {
+0050: 	u, err := url.Parse(s.Callback)
+0051: 	return s.Enabled && (strings.HasPrefix(s.Secret, "sk_test_") || strings.HasPrefix(s.Secret, "sk_live_")) && s.Monthly > 0 && s.Annual > 0 && len(s.Currency) == 3 && err == nil && u.Scheme == "https" && u.Host != ""
+0052: }
+0053: func (s *PaystackPremiumService) call(ctx context.Context, method, path string, body any, out any) error {
+0054: 	var reader io.Reader
+0055: 	if body != nil {
+0056: 		encoded, err := json.Marshal(body)
+0057: 		if err != nil {
+0058: 			return err
+0059: 		}
+0060: 		reader = bytes.NewReader(encoded)
+0061: 	}
+0062: 	req, err := http.NewRequestWithContext(ctx, method, s.BaseURL+path, reader)
+0063: 	if err != nil {
+0064: 		return err
+0065: 	}
+0066: 	req.Header.Set("Authorization", "Bearer "+s.Secret)
+0067: 	req.Header.Set("Content-Type", "application/json")
+0068: 	res, err := s.Client.Do(req)
+0069: 	if err != nil {
+0070: 		return ErrPremiumUnavailable
+0071: 	}
+0072: 	defer res.Body.Close()
+0073: 	if res.StatusCode < 200 || res.StatusCode >= 300 {
+0074: 		return ErrPremiumUnavailable
+0075: 	}
+0076: 	if err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out); err != nil {
+0077: 		return ErrPremiumUnavailable
+0078: 	}
+0079: 	return nil
+0080: }
+0081: func (s *PaystackPremiumService) Initialize(ctx context.Context, user int, period string) (string, string, error) {
+0082: 	if !s.Ready() {
+0083: 		return "", "", ErrPremiumUnavailable
+0084: 	}
+0085: 	amount := s.Monthly
+0086: 	if period == "annual" {
+0087: 		amount = s.Annual
+0088: 	} else if period != "monthly" {
+0089: 		return "", "", ErrPremiumInvalid
+0090: 	}
+0091: 	var email string
+0092: 	if err := s.DB.QueryRow(ctx, `SELECT email FROM users WHERE id=$1`, user).Scan(&email); err != nil {
+0093: 		return "", "", err
+0094: 	}
+0095: 	var pending int
+0096: 	if err := s.DB.QueryRow(ctx, `SELECT COUNT(*) FROM paystack_premium_orders WHERE user_id=$1 AND status='pending' AND created_at>NOW()-INTERVAL '1 hour'`, user).Scan(&pending); err != nil {
+0097: 		return "", "", err
+0098: 	}
+0099: 	if pending >= 10 {
+0100: 		return "", "", ErrPremiumInvalid
+0101: 	}
+0102: 	random := make([]byte, 24)
+0103: 	if _, err := rand.Read(random); err != nil {
+0104: 		return "", "", err
+0105: 	}
+0106: 	reference := "salemx-" + hex.EncodeToString(random)
+0107: 	if _, err := s.DB.Exec(ctx, `INSERT INTO paystack_premium_orders(reference,user_id,period,amount,currency,domain) VALUES($1,$2,$3,$4,$5,$6)`, reference, user, period, amount, s.Currency, s.domain()); err != nil {
+0108: 		return "", "", err
+0109: 	}
+0110: 	var response struct {
+0111: 		Status bool `json:"status"`
+0112: 		Data   struct {
+0113: 			AuthorizationURL string `json:"authorization_url"`
+0114: 			Reference        string `json:"reference"`
+0115: 		} `json:"data"`
+0116: 	}
+0117: 	if err := s.call(ctx, "POST", "/transaction/initialize", map[string]any{"email": email, "amount": amount, "currency": s.Currency, "reference": reference, "callback_url": s.Callback, "metadata": map[string]any{"salemx_reference": reference}}, &response); err != nil {
+0118: 		return "", "", err
+0119: 	}
+0120: 	u, err := url.Parse(response.Data.AuthorizationURL)
+0121: 	if !response.Status || response.Data.Reference != reference || err != nil || u.Scheme != "https" || u.Host != "checkout.paystack.com" {
+0122: 		return "", "", ErrPremiumUnavailable
+0123: 	}
+0124: 	return response.Data.AuthorizationURL, reference, nil
+0125: }
+0126: 
+0127: type paystackTransaction struct {
+0128: 	Status, Reference, Currency, Domain string
+0129: 	Amount                              int64
+0130: 	PaidAt                              string `json:"paid_at"`
+0131: }
+0132: 
+0133: func (s *PaystackPremiumService) verifiedTransaction(ctx context.Context, reference string) (paystackTransaction, error) {
+0134: 	var response struct {
+0135: 		Status bool
+0136: 		Data   paystackTransaction
+0137: 	}
+0138: 	if s.Secret == "" {
+0139: 		return response.Data, ErrPremiumUnavailable
+0140: 	}
+0141: 	if len(reference) < 1 || len(reference) > 200 {
+0142: 		return response.Data, ErrPremiumInvalid
+0143: 	}
+0144: 	if err := s.call(ctx, "GET", "/transaction/verify/"+url.PathEscape(reference), nil, &response); err != nil {
+0145: 		return response.Data, err
+0146: 	}
+0147: 	if !response.Status || response.Data.Reference != reference {
+0148: 		return response.Data, ErrPremiumInvalid
+0149: 	}
+0150: 	if response.Data.Status != "success" {
+0151: 		return response.Data, ErrPaystackPending
+0152: 	}
+0153: 	if response.Data.Domain != s.domain() {
+0154: 		return response.Data, ErrPremiumInvalid
+0155: 	}
+0156: 	return response.Data, nil
+0157: }
+0158: func premiumPeriodEnd(start time.Time, period string) time.Time {
+0159: 	months := 1
+0160: 	if period == "annual" {
+0161: 		months = 12
+0162: 	}
+0163: 	first := time.Date(start.Year(), start.Month()+time.Month(months), 1, start.Hour(), start.Minute(), start.Second(), start.Nanosecond(), start.Location())
+0164: 	last := time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, start.Location()).Day()
+0165: 	day := start.Day()
+0166: 	if day > last {
+0167: 		day = last
+0168: 	}
+0169: 	return first.AddDate(0, 0, day-1)
+0170: }
+0171: func (s *PaystackPremiumService) rebuild(ctx context.Context, tx pgx.Tx, user int) error {
+0172: 	rows, err := tx.Query(ctx, `SELECT reference,period,paid_at FROM paystack_premium_orders WHERE user_id=$1 AND status='paid' AND domain=$2 ORDER BY paid_at,reference`, user, s.domain())
+0173: 	if err != nil {
+0174: 		return err
+0175: 	}
+0176: 	type item struct {
+0177: 		reference, period string
+0178: 		paid              time.Time
+0179: 	}
+0180: 	items := []item{}
+0181: 	for rows.Next() {
+0182: 		var i item
+0183: 		if err = rows.Scan(&i.reference, &i.period, &i.paid); err != nil {
+0184: 			rows.Close()
+0185: 			return err
+0186: 		}
+0187: 		items = append(items, i)
+0188: 	}
+0189: 	err = rows.Err()
+0190: 	rows.Close()
+0191: 	if err != nil {
+0192: 		return err
+0193: 	}
+0194: 	var end time.Time
+0195: 	for _, i := range items {
+0196: 		start := i.paid
+0197: 		if end.After(start) {
+0198: 			start = end
+0199: 		}
+0200: 		end = premiumPeriodEnd(start, i.period)
+0201: 		if _, err = tx.Exec(ctx, `UPDATE paystack_premium_orders SET expires_at=$1 WHERE reference=$2`, end, i.reference); err != nil {
+0202: 			return err
+0203: 		}
+0204: 	}
+0205: 	return nil
+0206: }
+0207: func (s *PaystackPremiumService) Verify(ctx context.Context, user int, reference string) error {
+0208: 	data, err := s.verifiedTransaction(ctx, reference)
+0209: 	if err != nil {
+0210: 		return err
+0211: 	}
+0212: 	paid, err := time.Parse(time.RFC3339Nano, data.PaidAt)
+0213: 	if err != nil || paid.After(time.Now().Add(5*time.Minute)) {
+0214: 		return ErrPremiumInvalid
+0215: 	}
+0216: 	tx, err := s.DB.Begin(ctx)
+0217: 	if err != nil {
+0218: 		return err
+0219: 	}
+0220: 	defer tx.Rollback(ctx)
+0221: 	// Lock the account before its orders so concurrent callbacks cannot double-extend access.
+0222: 	if _, err = tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, user); err != nil {
+0223: 		return err
+0224: 	}
+0225: 	var owner int
+0226: 	var amount int64
+0227: 	var currency, state string
+0228: 	var created time.Time
+0229: 	err = tx.QueryRow(ctx, `SELECT user_id,amount,currency,status,created_at FROM paystack_premium_orders WHERE reference=$1 FOR UPDATE`, reference).Scan(&owner, &amount, &currency, &state, &created)
+0230: 	if err != nil {
+0231: 		return ErrPremiumInvalid
+0232: 	}
+0233: 	if owner != user || amount != data.Amount || currency != data.Currency || paid.Before(created.Add(-5*time.Minute)) {
+0234: 		return ErrPremiumInvalid
+0235: 	}
+0236: 	if state == "refunded" || state == "disputed" {
+0237: 		return ErrPremiumInvalid
+0238: 	}
+0239: 	if state == "paid" {
+0240: 		return tx.Commit(ctx)
+0241: 	}
+0242: 	if _, err = tx.Exec(ctx, `UPDATE paystack_premium_orders SET status='paid',paid_at=$1 WHERE reference=$2`, paid, reference); err != nil {
+0243: 		return err
+0244: 	}
+0245: 	if err = s.rebuild(ctx, tx, user); err != nil {
+0246: 		return err
+0247: 	}
+0248: 	return tx.Commit(ctx)
+0249: }
+0250: func (s *PaystackPremiumService) Status(ctx context.Context, user int) (PremiumStatus, error) {
+0251: 	result := PremiumStatus{State: "FREE"}
+0252: 	var expires *time.Time
+0253: 	err := s.DB.QueryRow(ctx, `SELECT MAX(expires_at) FROM paystack_premium_orders WHERE user_id=$1 AND status='paid' AND domain=$2`, user, s.domain()).Scan(&expires)
+0254: 	if err != nil {
+0255: 		return result, err
+0256: 	}
+0257: 	if expires != nil && expires.After(time.Now()) {
+0258: 		result = PremiumStatus{Active: true, ExpiresAt: expires, AutoRenew: false, State: "PREPAID_ACTIVE", Provider: "paystack"}
+0259: 	}
+0260: 	return result, nil
+0261: }
+0262: func (s *PaystackPremiumService) ValidateSignature(body []byte, signature string) bool {
+0263: 	if s.Secret == "" {
+0264: 		return false
+0265: 	}
+0266: 	decoded, err := hex.DecodeString(signature)
+0267: 	if err != nil {
+0268: 		return false
+0269: 	}
+0270: 	mac := hmac.New(sha512.New, []byte(s.Secret))
+0271: 	mac.Write(body)
+0272: 	return hmac.Equal(decoded, mac.Sum(nil))
+0273: }
+0274: func (s *PaystackPremiumService) Webhook(ctx context.Context, body []byte) error {
+0275: 	var event struct {
+0276: 		Event string
+0277: 		Data  struct {
+0278: 			Reference            string
+0279: 			TransactionReference string `json:"transaction_reference"`
+0280: 			Transaction          struct{ Reference string }
+0281: 			DisputeStatus        string `json:"status"`
+0282: 		}
+0283: 	}
+0284: 	if json.Unmarshal(body, &event) != nil {
+0285: 		return ErrPremiumInvalid
+0286: 	}
+0287: 	reference := event.Data.Reference
+0288: 	if event.Data.TransactionReference != "" {
+0289: 		reference = event.Data.TransactionReference
+0290: 	}
+0291: 	if reference == "" {
+0292: 		reference = event.Data.Transaction.Reference
+0293: 	}
+0294: 	if reference == "" {
+0295: 		return nil
+0296: 	}
+0297: 	var user int
+0298: 	err := s.DB.QueryRow(ctx, `SELECT user_id FROM paystack_premium_orders WHERE reference=$1`, reference).Scan(&user)
+0299: 	if errors.Is(err, pgx.ErrNoRows) {
+0300: 		return nil
+0301: 	}
+0302: 	if err != nil {
+0303: 		return err
+0304: 	}
+0305: 	switch event.Event {
+0306: 	case "charge.success":
+0307: 		return s.Verify(ctx, user, reference)
+0308: 	case "refund.processed", "charge.dispute.create":
+0309: 		tx, err := s.DB.Begin(ctx)
+0310: 		if err != nil {
+0311: 			return err
+0312: 		}
+0313: 		defer tx.Rollback(ctx)
+0314: 		if _, err = tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, user); err != nil {
+0315: 			return err
+0316: 		}
+0317: 		state := "refunded"
+0318: 		if event.Event == "charge.dispute.create" {
+0319: 			state = "disputed"
+0320: 		}
+0321: 		if _, err = tx.Exec(ctx, `UPDATE paystack_premium_orders SET status=$1,expires_at=NULL WHERE reference=$2`, state, reference); err != nil {
+0322: 			return err
+0323: 		}
+0324: 		if err = s.rebuild(ctx, tx, user); err != nil {
+0325: 			return err
+0326: 		}
+0327: 		return tx.Commit(ctx)
+0328: 	}
+0329: 	return nil
+0330: }
+0331: func (s *PaystackPremiumService) Prices() map[string]any {
+0332: 	return map[string]any{"enabled": s.Ready(), "currency": s.Currency, "monthly_amount": s.Monthly, "annual_amount": s.Annual, "renewal": "manual", "description": fmt.Sprintf("Monthly or annual Premium, paid upfront in %s. No automatic debit.", s.Currency)}
+0333: }
+
+
+============================================================
+music-api/internal/middleware/auth.go
+============================================================
+Total lines: 650
+0001: package middleware
+0002: 
+0003: import (
+0004: 	"context"
+0005: 	"encoding/json"
+0006: 	"errors"
+0007: 	"net/http"
+0008: 	"strconv"
+0009: 	"strings"
+0010: 
+0011: 	"music-api/internal/models"
+0012: 	"music-api/internal/repository"
+0013: 	"music-api/internal/services"
+0014: 
+0015: 	"github.com/jackc/pgx/v5"
+0016: )
+0017: 
+0018: type authContextKey string
+0019: 
+0020: const (
+0021: 	userIDKey       authContextKey = "user_id"
+0022: 	artistIDKey     authContextKey = "artist_id"
+0023: 	platformRoleKey authContextKey = "platform_role"
+0024: )
+0025: 
+0026: type authErrorResponse struct {
+0027: 	Error authAPIError `json:"error"`
+0028: }
+0029: 
+0030: type authAPIError struct {
+0031: 	Code    string `json:"code"`
+0032: 	Message string `json:"message"`
+0033: }
+0034: 
+0035: // JWTAuth authenticates both the new user tokens and temporary legacy
+0036: // artist tokens.
+0037: func JWTAuth(
+0038: 	jwtService *services.JWTService,
+0039: 	next http.Handler,
+0040: ) http.Handler {
+0041: 	return http.HandlerFunc(
+0042: 		func(
+0043: 			w http.ResponseWriter,
+0044: 			r *http.Request,
+0045: 		) {
+0046: 			authHeader := strings.TrimSpace(
+0047: 				r.Header.Get("Authorization"),
+0048: 			)
+0049: 
+0050: 			if authHeader == "" {
+0051: 				writeAuthError(
+0052: 					w,
+0053: 					http.StatusUnauthorized,
+0054: 					"AUTHENTICATION_REQUIRED",
+0055: 					"authorization token is required",
+0056: 				)
+0057: 				return
+0058: 			}
+0059: 
+0060: 			parts := strings.Fields(
+0061: 				authHeader,
+0062: 			)
+0063: 
+0064: 			if len(parts) != 2 ||
+0065: 				!strings.EqualFold(
+0066: 					parts[0],
+0067: 					"Bearer",
+0068: 				) ||
+0069: 				parts[1] == "" {
+0070: 
+0071: 				writeAuthError(
+0072: 					w,
+0073: 					http.StatusUnauthorized,
+0074: 					"INVALID_AUTHORIZATION_HEADER",
+0075: 					"authorization header must use Bearer token",
+0076: 				)
+0077: 				return
+0078: 			}
+0079: 
+0080: 			identity, err :=
+0081: 				jwtService.ValidateIdentity(
+0082: 					parts[1],
+0083: 				)
+0084: 
+0085: 			if err != nil {
+0086: 				writeAuthError(
+0087: 					w,
+0088: 					http.StatusUnauthorized,
+0089: 					"INVALID_TOKEN",
+0090: 					"invalid or expired authentication token",
+0091: 				)
+0092: 				return
+0093: 			}
+0094: 
+0095: 			ctx := r.Context()
+0096: 
+0097: 			if identity.UserID > 0 {
+0098: 				SetUserID(
+0099: 					ctx,
+0100: 					strconv.Itoa(
+0101: 						identity.UserID,
+0102: 					),
+0103: 				)
+0104: 
+0105: 				ctx = WithUserID(
+0106: 					ctx,
+0107: 					identity.UserID,
+0108: 				)
+0109: 			}
+0110: 
+0111: 			// Temporary support for old artist JWTs.
+0112: 			if identity.ArtistID > 0 {
+0113: 				SetUserID(
+0114: 					ctx,
+0115: 					strconv.Itoa(
+0116: 						identity.ArtistID,
+0117: 					),
+0118: 				)
+0119: 
+0120: 				ctx = context.WithValue(
+0121: 					ctx,
+0122: 					artistIDKey,
+0123: 					identity.ArtistID,
+0124: 				)
+0125: 			}
+0126: 
+0127: 			next.ServeHTTP(
+0128: 				w,
+0129: 				r.WithContext(ctx),
+0130: 			)
+0131: 		},
+0132: 	)
+0133: }
+0134: 
+0135: // RequireVerifiedUser ensures that the authenticated user has
+0136: // verified ownership of their email address.
+0137: //
+0138: // This middleware must run after JWTAuth.
+0139: func RequireVerifiedUser(
+0140: 	userRepo UserLookup,
+0141: 	next http.Handler,
+0142: ) http.Handler {
+0143: 	return http.HandlerFunc(
+0144: 		func(
+0145: 			w http.ResponseWriter,
+0146: 			r *http.Request,
+0147: 		) {
+0148: 			userID, ok :=
+0149: 				UserIDFromContext(
+0150: 					r.Context(),
+0151: 				)
+0152: 
+0153: 			if !ok {
+0154: 				// Legacy artist tokens do not contain user_id.
+0155: 				//
+0156: 				// We intentionally do not treat artist_id as user_id.
+0157: 				// Those are separate identities and their numeric values
+0158: 				// must never be assumed to match.
+0159: 				writeAuthError(
+0160: 					w,
+0161: 					http.StatusUnauthorized,
+0162: 					"USER_AUTHENTICATION_REQUIRED",
+0163: 					"a user authentication token is required for this action",
+0164: 				)
+0165: 				return
+0166: 			}
+0167: 
+0168: 			user, err :=
+0169: 				userRepo.GetByID(
+0170: 					r.Context(),
+0171: 					userID,
+0172: 				)
+0173: 
+0174: 			if err != nil {
+0175: 				if errors.Is(
+0176: 					err,
+0177: 					pgx.ErrNoRows,
+0178: 				) {
+0179: 					writeAuthError(
+0180: 						w,
+0181: 						http.StatusUnauthorized,
+0182: 						"USER_NOT_FOUND",
+0183: 						"authenticated user could not be found",
+0184: 					)
+0185: 					return
+0186: 				}
+0187: 
+0188: 				writeAuthError(
+0189: 					w,
+0190: 					http.StatusInternalServerError,
+0191: 					"INTERNAL_ERROR",
+0192: 					"failed to verify user account",
+0193: 				)
+0194: 				return
+0195: 			}
+0196: 
+0197: 			// Suspension is enforced here, on every authenticated
+0198: 			// request, rather than at token issue time. The JWT is
+0199: 			// long-lived (24h); re-checking the account row means a
+0200: 			// suspension takes effect immediately even for tokens
+0201: 			// issued before the suspension.
+0202: 			if user.IsSuspended {
+0203: 				writeAuthError(
+0204: 					w,
+0205: 					http.StatusForbidden,
+0206: 					"ACCOUNT_SUSPENDED",
+0207: 					"this account has been suspended",
+0208: 				)
+0209: 				return
+0210: 			}
+0211: 
+0212: 			if !user.EmailVerified {
+0213: 				writeAuthError(
+0214: 					w,
+0215: 					http.StatusForbidden,
+0216: 					"EMAIL_VERIFICATION_REQUIRED",
+0217: 					"verify your email address before performing this action",
+0218: 				)
+0219: 				return
+0220: 			}
+0221: 
+0222: 			next.ServeHTTP(
+0223: 				w,
+0224: 				r,
+0225: 			)
+0226: 		},
+0227: 	)
+0228: }
+0229: 
+0230: // UserLookup is the minimal user-repository surface the admin
+0231: // authorization middleware needs. *repository.UserRepository
+0232: // satisfies it, so the wiring in cmd/server stays unchanged while
+0233: // the middleware remains unit-testable without a database.
+0234: type UserLookup interface {
+0235: 	GetByID(
+0236: 		ctx context.Context,
+0237: 		id int,
+0238: 	) (models.User, error)
+0239: }
+0240: 
+0241: // RequireAdmin restricts a route to ADMIN and SUPER_ADMIN users.
+0242: //
+0243: // Like RequireVerifiedUser, it re-reads the user row on every
+0244: // request. The platform role lives only in the database — never in
+0245: // the JWT — so role changes take effect immediately, and suspended
+0246: // admins are rejected even with a still-valid token.
+0247: //
+0248: // On success the caller's platform role is stored in the request
+0249: // context so admin services can apply privilege rules (for example,
+0250: // ADMIN may not suspend SUPER_ADMIN) without a second lookup.
+0251: //
+0252: // This middleware must run after JWTAuth.
+0253: func RequireAdmin(
+0254: 	userRepo UserLookup,
+0255: 	next http.Handler,
+0256: ) http.Handler {
+0257: 	return requirePlatformRole(
+0258: 		userRepo,
+0259: 		next,
+0260: 		false,
+0261: 	)
+0262: }
+0263: 
+0264: // RequireSuperAdmin restricts a route to SUPER_ADMIN users only.
+0265: // It must run after JWTAuth.
+0266: func RequireSuperAdmin(
+0267: 	userRepo UserLookup,
+0268: 	next http.Handler,
+0269: ) http.Handler {
+0270: 	return requirePlatformRole(
+0271: 		userRepo,
+0272: 		next,
+0273: 		true,
+0274: 	)
+0275: }
+0276: 
+0277: func requirePlatformRole(
+0278: 	userRepo UserLookup,
+0279: 	next http.Handler,
+0280: 	superAdminOnly bool,
+0281: ) http.Handler {
+0282: 	return http.HandlerFunc(
+0283: 		func(
+0284: 			w http.ResponseWriter,
+0285: 			r *http.Request,
+0286: 		) {
+0287: 			userID, ok :=
+0288: 				UserIDFromContext(
+0289: 					r.Context(),
+0290: 				)
+0291: 
+0292: 			if !ok {
+0293: 				writeAuthError(
+0294: 					w,
+0295: 					http.StatusUnauthorized,
+0296: 					"USER_AUTHENTICATION_REQUIRED",
+0297: 					"a user authentication token is required for this action",
+0298: 				)
+0299: 				return
+0300: 			}
+0301: 
+0302: 			user, err :=
+0303: 				userRepo.GetByID(
+0304: 					r.Context(),
+0305: 					userID,
+0306: 				)
+0307: 
+0308: 			if err != nil {
+0309: 				if errors.Is(
+0310: 					err,
+0311: 					pgx.ErrNoRows,
+0312: 				) {
+0313: 					writeAuthError(
+0314: 						w,
+0315: 						http.StatusUnauthorized,
+0316: 						"USER_NOT_FOUND",
+0317: 						"authenticated user could not be found",
+0318: 					)
+0319: 					return
+0320: 				}
+0321: 
+0322: 				writeAuthError(
+0323: 					w,
+0324: 					http.StatusInternalServerError,
+0325: 					"INTERNAL_ERROR",
+0326: 					"failed to verify user account",
+0327: 				)
+0328: 				return
+0329: 			}
+0330: 
+0331: 			if user.IsSuspended {
+0332: 				writeAuthError(
+0333: 					w,
+0334: 					http.StatusForbidden,
+0335: 					"ACCOUNT_SUSPENDED",
+0336: 					"this account has been suspended",
+0337: 				)
+0338: 				return
+0339: 			}
+0340: 
+0341: 			if user.PlatformRole != models.PlatformRoleAdmin &&
+0342: 				user.PlatformRole != models.PlatformRoleSuperAdmin {
+0343: 				writeAuthError(
+0344: 					w,
+0345: 					http.StatusForbidden,
+0346: 					"ADMIN_REQUIRED",
+0347: 					"administrator privileges are required for this action",
+0348: 				)
+0349: 				return
+0350: 			}
+
+[Remaining lines omitted]
+
+
+============================================================
+music-api/internal/services/r2_storage.go
+============================================================
+Total lines: 586
+0001: package services
+0002: 
+0003: import (
+0004: 	"context"
+0005: 	"crypto/rand"
+0006: 	"encoding/hex"
+0007: 	"errors"
+0008: 	"fmt"
+0009: 	"io"
+0010: 	"mime"
+0011: 	"net/url"
+0012: 	"path/filepath"
+0013: 	"strings"
+0014: 	"time"
+0015: 
+0016: 	"github.com/aws/aws-sdk-go-v2/aws"
+0017: 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+0018: 	"github.com/aws/aws-sdk-go-v2/credentials"
+0019: 	"github.com/aws/aws-sdk-go-v2/service/s3"
+0020: )
+0021: 
+0022: var (
+0023: 	ErrStorageUnavailable      = errors.New("media storage service is unavailable")
+0024: 	ErrInvalidObjectKey        = errors.New("invalid or empty object key")
+0025: 	ErrUnsupportedFileType     = errors.New("unsupported file type")
+0026: 	ErrIncompleteR2Config      = errors.New("cloudflare R2 configuration is incomplete")
+0027: 	ErrEmptyUploadReader       = errors.New("upload reader cannot be nil")
+0028: 	ErrInvalidStoragePublicURL = errors.New("invalid storage public URL")
+0029: )
+0030: 
+0031: // MediaUploadResult represents the result of a media asset upload to Cloudflare R2.
+0032: //
+0033: // PublicID holds the R2 object key (e.g. "music/images/track-123456-abc.jpg"), which
+0034: // aligns with existing PostgreSQL schema columns (..._public_id).
+0035: // URL holds the full public HTTPS delivery URL.
+0036: type MediaUploadResult struct {
+0037: 	URL       string
+0038: 	PublicID  string
+0039: 	Key       string
+0040: 	SizeBytes int64
+0041: }
+0042: 
+0043: // CloudinaryUploadResult is preserved as a type alias so that existing catalog executor
+0044: // boundaries and tests maintain 100% compile-time and runtime compatibility.
+0045: type CloudinaryUploadResult = MediaUploadResult
+0046: 
+0047: // MediaUploadInput defines the parameter payload for uploading a raw object to R2.
+0048: type MediaUploadInput struct {
+0049: 	File         io.Reader
+0050: 	Filename     string
+0051: 	Folder       string
+0052: 	ContentType  string
+0053: 	ExpectedType string // "image", "audio", "video", or ""
+0054: 	SizeBytes    int64  // Optional; -1 if unknown
+0055: }
+0056: 
+0057: // MediaStorage is the clean abstraction for media storage operations across SalemX.
+0058: type MediaStorage interface {
+0059: 	UploadImage(ctx context.Context, file io.Reader, filename string, folder string) (MediaUploadResult, error)
+0060: 	UploadAudio(ctx context.Context, file io.Reader, filename string, folder string) (MediaUploadResult, error)
+0061: 	UploadVideo(ctx context.Context, file io.Reader, filename string, folder string) (MediaUploadResult, error)
+0062: 	UploadObject(ctx context.Context, input MediaUploadInput) (MediaUploadResult, error)
+0063: 	DeleteAsset(ctx context.Context, publicID string, resourceType string) error
+0064: 	PublicURL(objectKey string) string
+0065: 	ObjectExists(ctx context.Context, objectKey string) (bool, error)
+0066: }
+0067: 
+0068: // R2StorageConfig contains the configuration required to initialize the Cloudflare R2 S3 client.
+0069: type R2StorageConfig struct {
+0070: 	AccountID       string
+0071: 	AccessKeyID     string
+0072: 	SecretAccessKey string
+0073: 	BucketName      string
+0074: 	Endpoint        string
+0075: 	PublicURL       string
+0076: 	Region          string
+0077: }
+0078: 
+0079: // Validate ensures all required Cloudflare R2 settings are provided and well-formed.
+0080: func (c R2StorageConfig) Validate() error {
+0081: 	endpoint := strings.TrimSpace(c.Endpoint)
+0082: 	accountID := strings.TrimSpace(c.AccountID)
+0083: 	if endpoint == "" && accountID == "" {
+0084: 		return fmt.Errorf("%w: endpoint or account ID is required", ErrIncompleteR2Config)
+0085: 	}
+0086: 
+0087: 	if strings.TrimSpace(c.AccessKeyID) == "" {
+0088: 		return fmt.Errorf("%w: access key ID is required", ErrIncompleteR2Config)
+0089: 	}
+0090: 	if strings.TrimSpace(c.SecretAccessKey) == "" {
+0091: 		return fmt.Errorf("%w: secret access key is required", ErrIncompleteR2Config)
+0092: 	}
+0093: 	if strings.TrimSpace(c.BucketName) == "" {
+0094: 		return fmt.Errorf("%w: bucket name is required", ErrIncompleteR2Config)
+0095: 	}
+0096: 
+0097: 	publicURL := strings.TrimSpace(c.PublicURL)
+0098: 	if publicURL == "" {
+0099: 		return fmt.Errorf("%w: public URL is required", ErrIncompleteR2Config)
+0100: 	}
+0101: 	if !strings.HasPrefix(publicURL, "http://") && !strings.HasPrefix(publicURL, "https://") {
+0102: 		return fmt.Errorf("%w: public URL must start with https:// or http://", ErrInvalidStoragePublicURL)
+0103: 	}
+0104: 
+0105: 	return nil
+0106: }
+0107: 
+0108: // r2S3Client defines the subset of S3 API operations needed by the R2 storage service.
+0109: // This interface allows complete deterministic in-memory testing without network calls.
+0110: type r2S3Client interface {
+0111: 	PutObject(ctx context.Context, params *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error)
+0112: 	DeleteObject(ctx context.Context, params *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
+0113: 	HeadObject(ctx context.Context, params *s3.HeadObjectInput, optFns ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
+0114: }
+0115: 
+0116: // R2StorageService provides S3-compatible media storage backed by Cloudflare R2.
+0117: type R2StorageService struct {
+0118: 	client    r2S3Client
+0119: 	bucket    string
+0120: 	publicURL string
+0121: }
+0122: 
+0123: // NewR2StorageService creates a new R2StorageService using the AWS SDK for Go v2 S3 client.
+0124: func NewR2StorageService(ctx context.Context, cfg R2StorageConfig) (*R2StorageService, error) {
+0125: 	if err := cfg.Validate(); err != nil {
+0126: 		return nil, err
+0127: 	}
+0128: 
+0129: 	region := strings.TrimSpace(cfg.Region)
+0130: 	if region == "" {
+0131: 		region = "auto"
+0132: 	}
+0133: 
+0134: 	endpoint := strings.TrimSpace(cfg.Endpoint)
+0135: 	if endpoint == "" {
+0136: 		endpoint = fmt.Sprintf("https://%s.r2.cloudflarestorage.com", strings.TrimSpace(cfg.AccountID))
+0137: 	}
+0138: 
+0139: 	accessKeyID := strings.TrimSpace(cfg.AccessKeyID)
+0140: 	secretAccessKey := strings.TrimSpace(cfg.SecretAccessKey)
+0141: 
+0142: 	awsCfg, err := awsconfig.LoadDefaultConfig(
+0143: 		ctx,
+0144: 		awsconfig.WithRegion(region),
+0145: 		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+0146: 			accessKeyID,
+0147: 			secretAccessKey,
+0148: 			"",
+0149: 		)),
+0150: 	)
+0151: 	if err != nil {
+0152: 		return nil, fmt.Errorf("failed to load AWS configuration for R2: %w", err)
+0153: 	}
+0154: 
+0155: 	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
+0156: 		o.BaseEndpoint = aws.String(endpoint)
+0157: 		o.UsePathStyle = true
+0158: 	})
+0159: 
+0160: 	publicURL := strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/")
+0161: 
+0162: 	return &R2StorageService{
+0163: 		client:    client,
+0164: 		bucket:    strings.TrimSpace(cfg.BucketName),
+0165: 		publicURL: publicURL,
+0166: 	}, nil
+0167: }
+0168: 
+0169: // UploadImage validates, sanitizes, and streams an image asset to R2.
+0170: func (s *R2StorageService) UploadImage(
+0171: 	ctx context.Context,
+0172: 	file io.Reader,
+0173: 	filename string,
+0174: 	folder string,
+0175: ) (MediaUploadResult, error) {
+0176: 	return s.UploadObject(ctx, MediaUploadInput{
+0177: 		File:         file,
+0178: 		Filename:     filename,
+0179: 		Folder:       folder,
+0180: 		ExpectedType: "image",
+0181: 		SizeBytes:    -1,
+0182: 	})
+0183: }
+0184: 
+0185: // UploadAudio validates, sanitizes, and streams an audio asset to R2.
+0186: func (s *R2StorageService) UploadAudio(
+0187: 	ctx context.Context,
+0188: 	file io.Reader,
+0189: 	filename string,
+0190: 	folder string,
+0191: ) (MediaUploadResult, error) {
+0192: 	return s.UploadObject(ctx, MediaUploadInput{
+0193: 		File:         file,
+0194: 		Filename:     filename,
+0195: 		Folder:       folder,
+0196: 		ExpectedType: "audio",
+0197: 		SizeBytes:    -1,
+0198: 	})
+0199: }
+0200: 
+0201: // UploadVideo validates, sanitizes, and streams a video asset to R2.
+0202: func (s *R2StorageService) UploadVideo(
+0203: 	ctx context.Context,
+0204: 	file io.Reader,
+0205: 	filename string,
+0206: 	folder string,
+0207: ) (MediaUploadResult, error) {
+0208: 	return s.UploadObject(ctx, MediaUploadInput{
+0209: 		File:         file,
+0210: 		Filename:     filename,
+0211: 		Folder:       folder,
+0212: 		ExpectedType: "video",
+0213: 		SizeBytes:    -1,
+0214: 	})
+0215: }
+0216: 
+0217: // UploadObjectAtKey stores an object at a stable key, replacing any existing object.
+0218: func (s *R2StorageService) UploadObjectAtKey(
+0219: 	ctx context.Context,
+0220: 	input MediaUploadInput,
+0221: 	objectKey string,
+0222: ) (MediaUploadResult, error) {
+0223: 	if s == nil || s.client == nil || s.bucket == "" {
+0224: 		return MediaUploadResult{}, ErrStorageUnavailable
+0225: 	}
+0226: 	if input.File == nil {
+0227: 		return MediaUploadResult{}, ErrEmptyUploadReader
+0228: 	}
+0229: 	if input.ExpectedType != "" {
+0230: 		if err := ValidateMediaExtension(input.Filename, input.ExpectedType); err != nil {
+0231: 			return MediaUploadResult{}, err
+0232: 		}
+0233: 	}
+0234: 
+0235: 	key := strings.TrimLeft(strings.TrimSpace(objectKey), "/")
+0236: 	if key == "" {
+0237: 		return MediaUploadResult{}, ErrInvalidObjectKey
+0238: 	}
+0239: 
+0240: 	contentType := strings.TrimSpace(input.ContentType)
+0241: 	if contentType == "" || contentType == "application/octet-stream" {
+0242: 		contentType = DetectContentType(input.Filename)
+0243: 	}
+0244: 
+0245: 	putInput := &s3.PutObjectInput{
+0246: 		Bucket:      aws.String(s.bucket),
+0247: 		Key:         aws.String(key),
+0248: 		Body:        input.File,
+0249: 		ContentType: aws.String(contentType),
+0250: 	}
+0251: 	if input.SizeBytes > 0 {
+0252: 		putInput.ContentLength = aws.Int64(input.SizeBytes)
+0253: 	}
+0254: 	if _, err := s.client.PutObject(ctx, putInput); err != nil {
+0255: 		return MediaUploadResult{}, fmt.Errorf("failed to upload object to R2: %w", err)
+0256: 	}
+0257: 
+0258: 	return MediaUploadResult{
+0259: 		URL:       s.PublicURL(key),
+0260: 		PublicID:  key,
+0261: 		Key:       key,
+0262: 		SizeBytes: input.SizeBytes,
+0263: 	}, nil
+0264: }
+0265: 
+0266: // UploadObject stores a media object in Cloudflare R2 and returns its delivery URL and object key.
+0267: func (s *R2StorageService) UploadObject(
+0268: 	ctx context.Context,
+0269: 	input MediaUploadInput,
+0270: ) (MediaUploadResult, error) {
+0271: 	if s == nil || s.client == nil || s.bucket == "" {
+0272: 		return MediaUploadResult{}, ErrStorageUnavailable
+0273: 	}
+0274: 
+0275: 	if input.File == nil {
+0276: 		return MediaUploadResult{}, ErrEmptyUploadReader
+0277: 	}
+0278: 
+0279: 	// Validate extension against expected type
+0280: 	if input.ExpectedType != "" {
+0281: 		if err := ValidateMediaExtension(input.Filename, input.ExpectedType); err != nil {
+0282: 			return MediaUploadResult{}, err
+0283: 		}
+0284: 	}
+0285: 
+0286: 	objectKey, err := GenerateObjectKey(input.Folder, input.Filename)
+0287: 	if err != nil {
+0288: 		return MediaUploadResult{}, fmt.Errorf("failed to generate object key: %w", err)
+0289: 	}
+0290: 
+0291: 	contentType := strings.TrimSpace(input.ContentType)
+0292: 	if contentType == "" || contentType == "application/octet-stream" {
+0293: 		contentType = DetectContentType(input.Filename)
+0294: 	}
+0295: 
+0296: 	putInput := &s3.PutObjectInput{
+0297: 		Bucket:      aws.String(s.bucket),
+0298: 		Key:         aws.String(objectKey),
+0299: 		Body:        input.File,
+0300: 		ContentType: aws.String(contentType),
+0301: 	}
+0302: 
+0303: 	if input.SizeBytes > 0 {
+0304: 		putInput.ContentLength = aws.Int64(input.SizeBytes)
+0305: 	}
+0306: 
+0307: 	_, err = s.client.PutObject(ctx, putInput)
+0308: 	if err != nil {
+0309: 		return MediaUploadResult{}, fmt.Errorf("failed to upload object %q to R2: %w", objectKey, err)
+0310: 	}
+0311: 
+0312: 	deliveryURL := s.PublicURL(objectKey)
+0313: 
+0314: 	return MediaUploadResult{
+0315: 		URL:       deliveryURL,
+0316: 		PublicID:  objectKey,
+0317: 		Key:       objectKey,
+0318: 		SizeBytes: input.SizeBytes,
+0319: 	}, nil
+0320: }
+0321: 
+0322: // DeleteAsset removes an asset from R2.
+0323: //
+0324: // Legacy Cloudinary URLs or public IDs are safely treated as no-ops.
+0325: // If the object does not exist in R2, DeleteAsset returns nil without error
+0326: // so compensating transactions and resource replacement never block.
+0327: func (s *R2StorageService) DeleteAsset(
+0328: 	ctx context.Context,
+0329: 	publicID string,
+0330: 	resourceType string,
+0331: ) error {
+0332: 	if s == nil || s.client == nil || s.bucket == "" {
+0333: 		return nil
+0334: 	}
+0335: 
+0336: 	publicID = strings.TrimSpace(publicID)
+0337: 	if publicID == "" {
+0338: 		return nil
+0339: 	}
+0340: 
+0341: 	// Skip legacy Cloudinary assets without failing
+0342: 	if IsLegacyMediaURL(publicID) || IsLegacyCloudinaryID(publicID) {
+0343: 		return nil
+0344: 	}
+0345: 
+0346: 	key := sanitizeKeyForDeletion(publicID)
+0347: 	if key == "" {
+0348: 		return nil
+0349: 	}
+0350: 
+
+[Remaining lines omitted]
+
+
+============================================================
+music-api/frontend/src/pages/admin/AdminPromotionsPage.tsx
+============================================================
+Total lines: 880
+0001: import {
+0002:   useCallback,
+0003:   useEffect,
+0004:   useState,
+0005: } from "react";
+0006: 
+0007: import type {
+0008:   FormEvent,
+0009: } from "react";
+0010: 
+0011: import AdminNav from "../../components/admin/AdminNav";
+0012: import { useAuth } from "../../context/AuthContext";
+0013: 
+0014: import {
+0015:   createAdminHomePromotionWithMedia,
+0016:   deleteAdminHomePromotion,
+0017:   getAdminHomePromotions,
+0018:   setAdminHomePromotionActive,
+0019: } from "../../lib/api";
+0020: 
+0021: import type {
+0022:   HomePromotion,
+0023:   HomePromotionContentType,
+0024:   HomePromotionPlacement,
+0025: } from "../../types/adminPromotion";
+0026: 
+0027: type FormState = {
+0028:   placement: HomePromotionPlacement;
+0029:   contentType: HomePromotionContentType;
+0030:   title: string;
+0031:   subtitle: string;
+0032:   targetType: string;
+0033:   targetID: string;
+0034:   targetURL: string;
+0035:   ctaLabel: string;
+0036:   startsAt: string;
+0037:   endsAt: string;
+0038:   priority: string;
+0039:   isActive: boolean;
+0040: };
+0041: 
+0042: const initialForm: FormState = {
+0043:   placement: "HOME_AFTER_NEW_MUSIC",
+0044:   contentType: "MUSIC_AD",
+0045:   title: "",
+0046:   subtitle: "",
+0047:   targetType: "NONE",
+0048:   targetID: "",
+0049:   targetURL: "",
+0050:   ctaLabel: "",
+0051:   startsAt: "",
+0052:   endsAt: "",
+0053:   priority: "0",
+0054:   isActive: false,
+0055: };
+0056: 
+0057: function toRFC3339(
+0058:   value: string,
+0059: ): string | null {
+0060:   if (!value.trim()) {
+0061:     return null;
+0062:   }
+0063: 
+0064:   const date = new Date(value);
+0065: 
+0066:   if (Number.isNaN(date.getTime())) {
+0067:     return null;
+0068:   }
+0069: 
+0070:   return date.toISOString();
+0071: }
+0072: 
+0073: function AdminPromotionsPage() {
+0074:   const {
+0075:     token,
+0076:     isSuperAdmin,
+0077:   } = useAuth();
+0078: 
+0079:   const [
+0080:     promotions,
+0081:     setPromotions,
+0082:   ] = useState<HomePromotion[]>([]);
+0083: 
+0084:   const [
+0085:     form,
+0086:     setForm,
+0087:   ] = useState<FormState>(
+0088:     initialForm,
+0089:   );
+0090: 
+0091:   const [
+0092:     video,
+0093:     setVideo,
+0094:   ] = useState<File | null>(
+0095:     null,
+0096:   );
+0097: 
+0098:   const [
+0099:     poster,
+0100:     setPoster,
+0101:   ] = useState<File | null>(
+0102:     null,
+0103:   );
+0104: 
+0105:   const [
+0106:     loading,
+0107:     setLoading,
+0108:   ] = useState(true);
+0109: 
+0110:   const [
+0111:     saving,
+0112:     setSaving,
+0113:   ] = useState(false);
+0114: 
+0115:   const [
+0116:     error,
+0117:     setError,
+0118:   ] = useState("");
+0119: 
+0120:   const [
+0121:     success,
+0122:     setSuccess,
+0123:   ] = useState("");
+0124: 
+0125:   const loadPromotions =
+0126:     useCallback(async () => {
+0127:       if (!token) {
+0128:         return;
+0129:       }
+0130: 
+0131:       setLoading(true);
+0132:       setError("");
+0133: 
+0134:       try {
+0135:         const result =
+0136:           await getAdminHomePromotions(
+0137:             token,
+0138:           );
+0139: 
+0140:         setPromotions(
+0141:           result.promotions ?? [],
+0142:         );
+0143:       } catch (err) {
+0144:         setError(
+0145:           err instanceof Error
+0146:             ? err.message
+0147:             : "Failed to load promotions.",
+0148:         );
+0149:       } finally {
+0150:         setLoading(false);
+0151:       }
+0152:     }, [token]);
+0153: 
+0154:   useEffect(() => {
+0155:     void loadPromotions();
+0156:   }, [loadPromotions]);
+0157: 
+0158:   if (!isSuperAdmin) {
+0159:     return null;
+0160:   }
+0161: 
+0162:   async function handleSubmit(
+0163:     event: FormEvent,
+0164:   ) {
+0165:     event.preventDefault();
+0166: 
+0167:     if (!token) {
+0168:       return;
+0169:     }
+0170: 
+0171:     setSaving(true);
+0172:     setError("");
+0173:     setSuccess("");
+0174: 
+0175:     try {
+0176:       const data =
+0177:         new FormData();
+0178: 
+0179:       data.append(
+0180:         "placement",
+0181:         form.placement,
+0182:       );
+0183: 
+0184:       data.append(
+0185:         "content_type",
+0186:         form.contentType,
+0187:       );
+0188: 
+0189:       data.append(
+0190:         "title",
+0191:         form.title.trim(),
+0192:       );
+0193: 
+0194:       if (form.subtitle.trim()) {
+0195:         data.append(
+0196:           "subtitle",
+0197:           form.subtitle.trim(),
+0198:         );
+0199:       }
+0200: 
+0201:       if (
+0202:         form.targetType &&
+0203:         form.targetType !== "NONE"
+0204:       ) {
+0205:         data.append(
+0206:           "target_type",
+0207:           form.targetType,
+0208:         );
+0209:       }
+0210: 
+0211:       if (form.targetID.trim()) {
+0212:         data.append(
+0213:           "target_id",
+0214:           form.targetID.trim(),
+0215:         );
+0216:       }
+0217: 
+0218:       if (form.targetURL.trim()) {
+0219:         data.append(
+0220:           "target_url",
+0221:           form.targetURL.trim(),
+0222:         );
+0223:       }
+0224: 
+0225:       if (form.ctaLabel.trim()) {
+0226:         data.append(
+0227:           "cta_label",
+0228:           form.ctaLabel.trim(),
+0229:         );
+0230:       }
+0231: 
+0232:       const startsAt =
+0233:         toRFC3339(form.startsAt);
+0234: 
+0235:       const endsAt =
+0236:         toRFC3339(form.endsAt);
+0237: 
+0238:       if (startsAt) {
+0239:         data.append(
+0240:           "starts_at",
+0241:           startsAt,
+0242:         );
+0243:       }
+0244: 
+0245:       if (endsAt) {
+0246:         data.append(
+0247:           "ends_at",
+0248:           endsAt,
+0249:         );
+0250:       }
+0251: 
+0252:       data.append(
+0253:         "priority",
+0254:         form.priority || "0",
+0255:       );
+0256: 
+0257:       data.append(
+0258:         "is_active",
+0259:         String(form.isActive),
+0260:       );
+0261: 
+0262:       if (video) {
+0263:         data.append(
+0264:           "video",
+0265:           video,
+0266:         );
+0267:       }
+0268: 
+0269:       if (poster) {
+0270:         data.append(
+0271:           "poster",
+0272:           poster,
+0273:         );
+0274:       }
+0275: 
+0276:       await createAdminHomePromotionWithMedia(
+0277:         token,
+0278:         data,
+0279:       );
+0280: 
+0281:       setForm(initialForm);
+0282:       setVideo(null);
+0283:       setPoster(null);
+0284: 
+0285:       setSuccess(
+0286:         "Promotion created successfully.",
+0287:       );
+0288: 
+0289:       await loadPromotions();
+0290:     } catch (err) {
+0291:       setError(
+0292:         err instanceof Error
+0293:           ? err.message
+0294:           : "Failed to create promotion.",
+0295:       );
+0296:     } finally {
+0297:       setSaving(false);
+0298:     }
+0299:   }
+0300: 
+0301:   async function togglePromotion(
+0302:     promotion: HomePromotion,
+0303:   ) {
+0304:     if (!token) {
+0305:       return;
+0306:     }
+0307: 
+0308:     setError("");
+0309:     setSuccess("");
+0310: 
+0311:     try {
+0312:       await setAdminHomePromotionActive(
+0313:         token,
+0314:         promotion.id,
+0315:         !promotion.is_active,
+0316:       );
+0317: 
+0318:       await loadPromotions();
+0319:     } catch (err) {
+0320:       setError(
+0321:         err instanceof Error
+0322:           ? err.message
+0323:           : "Failed to update promotion.",
+0324:       );
+0325:     }
+0326:   }
+0327: 
+0328:   async function removePromotion(
+0329:     promotion: HomePromotion,
+0330:   ) {
+0331:     if (!token) {
+0332:       return;
+0333:     }
+0334: 
+0335:     const confirmed =
+0336:       window.confirm(
+0337:         `Delete "${promotion.title}"?`,
+0338:       );
+0339: 
+0340:     if (!confirmed) {
+0341:       return;
+0342:     }
+0343: 
+0344:     setError("");
+0345:     setSuccess("");
+0346: 
+0347:     try {
+0348:       await deleteAdminHomePromotion(
+0349:         token,
+0350:         promotion.id,
+
+[Remaining lines omitted]
+
+
+============================================================
+music-api/frontend/src/components/auth/AdminRoute.tsx
+============================================================
+Total lines: 60
+0001: import {
+0002:   Navigate,
+0003:   Outlet,
+0004:   useLocation,
+0005: } from 'react-router-dom'
+0006: 
+0007: import { useAuth } from '../../context/AuthContext'
+0008: 
+0009: // AdminRoute gates the /admin routes on the account's platform
+0010: // role. This is UX only — the backend re-checks the role on every
+0011: // /api/v1/admin request, so hiding this UI is not the security
+0012: // boundary.
+0013: function AdminRoute() {
+0014:   const {
+0015:     isAuthenticated,
+0016:     isAdmin,
+0017:     isLoadingIdentity,
+0018:   } = useAuth()
+0019: 
+0020:   const location = useLocation()
+0021: 
+0022:   if (isLoadingIdentity) {
+0023:     return (
+0024:       <section className="content-panel">
+0025:         <p>Loading your account...</p>
+0026:       </section>
+0027:     )
+0028:   }
+0029: 
+0030:   if (!isAuthenticated) {
+0031:     return (
+0032:       <Navigate
+0033:         to="/login"
+0034:         replace
+0035:         state={{
+0036:           from: location.pathname,
+0037:           message:
+0038:             'Please log in to continue.',
+0039:         }}
+0040:       />
+0041:     )
+0042:   }
+0043: 
+0044:   if (!isAdmin) {
+0045:     return (
+0046:       <Navigate
+0047:         to="/profile"
+0048:         replace
+0049:         state={{
+0050:           message:
+0051:             'You do not have permission to access the admin dashboard.',
+0052:         }}
+0053:       />
+0054:     )
+0055:   }
+0056: 
+0057:   return <Outlet />
+0058: }
+0059: 
+0060: export default AdminRoute
+
+
+============================================================
+salemx-mobile/src/screens/HomeScreen.tsx
+============================================================
+Total lines: 855
+0001: import { useFocusEffect, useNavigation } from "@react-navigation/native";
+0002: 
+0003: import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+0004: 
+0005: import { useCallback, useEffect, useRef, useState } from "react";
+0006: 
+0007: import {
+0008:   Linking,
+0009:   PanResponder,
+0010:   Pressable,
+0011:   ScrollView,
+0012:   StyleSheet,
+0013:   Text,
+0014:   View,
+0015: } from "react-native";
+0016: 
+0017: import { getDiscovery, getHeroArtists } from "../api/discovery";
+0018: 
+0019: import { getAPIErrorMessage } from "../api/errorMessages";
+0020: 
+0021: import { getListeningHistory } from "../api/playback";
+0022: 
+0023: import { usePremium } from "../context/PremiumContext";
+0024: import { getHomePromotions } from "../api/homePromotions";
+0025: 
+0026: import { HomePodcastSpotlight } from "../components/podcast/HomePodcastSpotlight";
+0027: import { getPodcastByID } from "../api/podcasts";
+0028: 
+0029: import { FeaturedArtistHero } from "../components/discovery/FeaturedArtistHero";
+0030: 
+0031: import { GenreVideoSection } from "../components/discovery/GenreVideoSection";
+0032: 
+0033: import { HomePromoVideo } from "../components/discovery/HomePromoVideo";
+0034: 
+0035: import { MoodFeatureCard } from "../components/discovery/MoodFeatureCard";
+0036: 
+0037: import { SectionHeader } from "../components/discovery/SectionHeader";
+0038: 
+0039: import { PlatformBrand } from "../components/layout/PlatformBrand";
+0040: 
+0041: import { Screen } from "../components/layout/Screen";
+0042: 
+0043: import { ArtistCard } from "../components/music/ArtistCard";
+0044: 
+0045: import { GenreCard } from "../components/music/GenreCard";
+0046: 
+0047: import { HomeCollectionCards } from "../components/discovery/HomeCollectionCards";
+0048: import { PersonalHomeCards } from "../components/discovery/PersonalHomeCards";
+0049: 
+0050: import { TrackCard } from "../components/music/TrackCard";
+0051: 
+0052: import {
+0053:   ErrorState,
+0054:   LoadingState,
+0055:   StaleDataNotice,
+0056: } from "../components/states";
+0057: 
+0058: import { useAuth } from "../context/AuthContext";
+0059: 
+0060: import { usePlayback } from "../context/PlaybackContext";
+0061: 
+0062: import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
+0063: 
+0064: import type { RootStackParamList } from "../navigation/types";
+0065: 
+0066: import { usePlatformSettings } from "../context/PlatformSettingsContext";
+0067: 
+0068: import { colors, radius, spacing } from "../theme";
+0069: 
+0070: import type { DiscoveryHeroArtist } from "../types/artist";
+0071: 
+0072: import type { DiscoveryResult } from "../types/discovery";
+0073: 
+0074: import type { ListeningHistoryItem } from "../types/playback";
+0075: 
+0076: import type {
+0077:   HomePromotion,
+0078:   PublicHomePromotions,
+0079: } from "../types/homePromotion";
+0080: 
+0081: type DiscoveryState = "loading" | "ready" | "error";
+0082: 
+0083: const emptyDiscovery: DiscoveryResult = {
+0084:   trending_tracks: [],
+0085:   new_tracks: [],
+0086:   new_releases: [],
+0087:   popular_artists: [],
+0088:   genres: [],
+0089: };
+0090: 
+0091: const emptyPromotions: PublicHomePromotions = {
+0092:   after_new_music: [],
+0093:   after_new_releases: [],
+0094: };
+0095: 
+0096: function shuffleHeroArtists(
+0097:   artists: DiscoveryHeroArtist[],
+0098:   avoidFirstArtistID?: number,
+0099: ) {
+0100:   const shuffled = artists
+0101:     .filter((artist) => Boolean(artist.hero_video_url?.trim()))
+0102:     .slice();
+0103: 
+0104:   for (let index = shuffled.length - 1; index > 0; index -= 1) {
+0105:     const randomIndex = Math.floor(Math.random() * (index + 1));
+0106: 
+0107:     const current = shuffled[index];
+0108: 
+0109:     shuffled[index] = shuffled[randomIndex];
+0110: 
+0111:     shuffled[randomIndex] = current;
+0112:   }
+0113: 
+0114:   if (
+0115:     shuffled.length > 1 &&
+0116:     avoidFirstArtistID !== undefined &&
+0117:     shuffled[0]?.id === avoidFirstArtistID
+0118:   ) {
+0119:     const first = shuffled[0];
+0120: 
+0121:     shuffled[0] = shuffled[1];
+0122: 
+0123:     shuffled[1] = first;
+0124:   }
+0125: 
+0126:   return shuffled;
+0127: }
+0128: 
+0129: type HomeScreenProps = {
+0130:   onOpenProfileMenu?: () => void;
+0131: };
+0132: 
+0133: export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
+0134:   const navigation =
+0135:     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+0136: 
+0137:   const { settings } = usePlatformSettings();
+0138: 
+0139:   const { user, status: authStatus } = useAuth();
+0140: 
+0141:   const { pause: pauseMusicForPromotion } = usePlayback();
+0142: 
+0143:   const playTrackQueue = usePlayTrackQueue();
+0144: 
+0145:   const homeSwipeResponder = useRef(
+0146:     PanResponder.create({
+0147:       onStartShouldSetPanResponder: () => false,
+0148:       onMoveShouldSetPanResponder: () => false,
+0149: 
+0150:       onMoveShouldSetPanResponderCapture: (_, gesture) => {
+0151:         const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+0152: 
+0153:         /*
+0154:          * Do not interfere with normal taps or short horizontal
+0155:          * movements in music carousels. Only capture a deliberate
+0156:          * swipe toward Reels.
+0157:          */
+0158:         return horizontal && gesture.dx < -90;
+0159:       },
+0160: 
+0161:       onPanResponderRelease: (_, gesture) => {
+0162:         const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+0163: 
+0164:         if (
+0165:           horizontal &&
+0166:           gesture.dx < -90 &&
+0167:           (gesture.vx < -0.25 || Math.abs(gesture.dx) > 130)
+0168:         ) {
+0169:           navigation.navigate("Reels");
+0170:         }
+0171:       },
+0172: 
+0173:       onPanResponderTerminate: () => {
+0174:         // Another native gesture won ownership; leave Home unchanged.
+0175:       },
+0176:     }),
+0177:   ).current;
+0178: 
+0179:   const [discoveryState, setDiscoveryState] =
+0180:     useState<DiscoveryState>("loading");
+0181: 
+0182:   const [discovery, setDiscovery] = useState<DiscoveryResult>(emptyDiscovery);
+0183: 
+0184:   const [heroArtists, setHeroArtists] = useState<DiscoveryHeroArtist[]>([]);
+0185: 
+0186:   const [featuredArtistIndex, setFeaturedArtistIndex] = useState(0);
+0187: 
+0188:   const [discoveryError, setDiscoveryError] = useState("");
+0189: 
+0190:   const [listeningHistory, setListeningHistory] = useState<
+0191:     ListeningHistoryItem[]
+0192:   >([]);
+0193: 
+0194:   const {active: premiumActive} = usePremium();
+0195:   const [allHomePromotions, setHomePromotions] =
+0196:     useState<PublicHomePromotions>(emptyPromotions);
+0197:   const homePromotions = premiumActive ? {after_new_music: allHomePromotions.after_new_music.filter(item => !item.content_type.endsWith("_AD")),after_new_releases: allHomePromotions.after_new_releases.filter(item => !item.content_type.endsWith("_AD"))} : allHomePromotions;
+0198: 
+0199:   const loadHome = useCallback(async () => {
+0200:     setDiscoveryState("loading");
+0201:     setDiscoveryError("");
+0202: 
+0203:     const [discoveryResult, heroResult, promotionsResult] =
+0204:       await Promise.allSettled([
+0205:         getDiscovery(),
+0206:         getHeroArtists(),
+0207:         getHomePromotions(),
+0208:       ]);
+0209: 
+0210:     if (discoveryResult.status === "fulfilled") {
+0211:       setDiscovery(discoveryResult.value);
+0212: 
+0213:       setDiscoveryState("ready");
+0214:     } else {
+0215:       setDiscoveryState("error");
+0216: 
+0217:       setDiscoveryError(
+0218:         getAPIErrorMessage(discoveryResult.reason, {
+0219:           network:
+0220:             "Cannot load music right now. Check your connection and try again.",
+0221:           fallback: "Discovery could not be loaded.",
+0222:         }),
+0223:       );
+0224:     }
+0225: 
+0226:     if (heroResult.status === "fulfilled") {
+0227:       setFeaturedArtistIndex(0);
+0228: 
+0229:       setHeroArtists((current) => {
+0230:         const currentArtistID =
+0231:           current[featuredArtistIndex]?.id ?? current[0]?.id;
+0232: 
+0233:         return shuffleHeroArtists(heroResult.value.artists, currentArtistID);
+0234:       });
+0235:     }
+0236: 
+0237:     if (promotionsResult.status === "fulfilled") {
+0238:       setHomePromotions(promotionsResult.value);
+0239:     } else {
+0240:       /*
+0241:        * Promotions are optional content
+0242:        * and must never make Home fail.
+0243:        */
+0244:       setHomePromotions(emptyPromotions);
+0245:     }
+0246:   }, [featuredArtistIndex]);
+0247: 
+0248:   useEffect(() => {
+0249:     void loadHome();
+0250:     // Home discovery should load on mount.
+0251:     // Hero advancement must not trigger
+0252:     // another discovery request.
+0253:     // eslint-disable-next-line react-hooks/exhaustive-deps
+0254:   }, []);
+0255: 
+0256:   const loadListeningHistory = useCallback(async () => {
+0257:     if (authStatus !== "authenticated") {
+0258:       setListeningHistory([]);
+0259:       return;
+0260:     }
+0261: 
+0262:     try {
+0263:       const history = await getListeningHistory({
+0264:         limit: 12,
+0265:         offset: 0,
+0266:       });
+0267: 
+0268:       setListeningHistory(history);
+0269:     } catch {
+0270:       // Personalized history must never
+0271:       // make the public discovery Home fail.
+0272:       setListeningHistory([]);
+0273:     }
+0274:   }, [authStatus]);
+0275: 
+0276:   useFocusEffect(
+0277:     useCallback(() => {
+0278:       void loadListeningHistory();
+0279:     }, [loadListeningHistory]),
+0280:   );
+0281: 
+0282:   const hasDiscovery =
+0283:     discovery.trending_tracks.length > 0 ||
+0284:     discovery.new_tracks.length > 0 ||
+0285:     discovery.new_releases.length > 0 ||
+0286:     discovery.popular_artists.length > 0 ||
+0287:     discovery.genres.length > 0;
+0288: 
+0289:   const featuredArtist = heroArtists[featuredArtistIndex] ?? heroArtists[0];
+0290: 
+0291:   const advanceFeaturedArtist = useCallback(() => {
+0292:     if (heroArtists.length <= 1) {
+0293:       setFeaturedArtistIndex(0);
+0294:       return;
+0295:     }
+0296: 
+0297:     if (featuredArtistIndex < heroArtists.length - 1) {
+0298:       setFeaturedArtistIndex((current) => current + 1);
+0299:       return;
+0300:     }
+0301: 
+0302:     const previousArtistID = heroArtists[featuredArtistIndex]?.id;
+0303: 
+0304:     setHeroArtists(shuffleHeroArtists(heroArtists, previousArtistID));
+0305: 
+0306:     setFeaturedArtistIndex(0);
+0307:   }, [featuredArtistIndex, heroArtists]);
+0308: 
+0309:   const firstName = user?.name?.trim().split(/\s+/)[0];
+0310: 
+0311:   const openPromotion = useCallback(
+0312:     async (promotion: HomePromotion) => {
+0313:       const targetURL = promotion.target_url?.trim();
+0314: 
+0315:       if (targetURL) {
+0316:         const artistMatch = targetURL.match(/^\/artists\/(\d+)\/?$/);
+0317:         const releaseMatch = targetURL.match(/^\/releases\/(\d+)\/?$/);
+0318:         const podcastMatch = targetURL.match(/^\/podcasts\/([^/?#]+)\/?$/);
+0319:         const liveMatch = targetURL.match(/^\/live\/([^/?#]+)\/?$/);
+0320: 
+0321:         if (artistMatch) {
+0322:           navigation.navigate("ArtistDetails", {
+0323:             artistID: Number(artistMatch[1]),
+0324:           });
+0325:           return;
+0326:         }
+0327: 
+0328:         if (releaseMatch) {
+0329:           navigation.navigate("ReleaseDetails", {
+0330:             releaseID: Number(releaseMatch[1]),
+0331:           });
+0332:           return;
+0333:         }
+0334: 
+0335:         if (podcastMatch) {
+0336:           navigation.navigate("PodcastDetails", {
+0337:             slug: decodeURIComponent(podcastMatch[1]),
+0338:           });
+0339:           return;
+0340:         }
+0341: 
+0342:         if (liveMatch) {
+0343:           navigation.navigate("LiveRoom", {
+0344:             mode: "listener",
+0345:             sessionID: decodeURIComponent(liveMatch[1]),
+0346:             episodeID: 0,
+0347:             episodeTitle: "Live podcast",
+0348:             podcastTitle: "Salem-X Live",
+0349:             sessionStatus: "LIVE",
+0350:           });
+
+[Remaining lines omitted]
+
+
+============================================================
+salemx-mobile/src/screens/ReelsScreen.tsx
+============================================================
+Total lines: 933
+0001: import {
+0002:   useFocusEffect,
+0003:   useIsFocused,
+0004:   useNavigation,
+0005: } from "@react-navigation/native";
+0006: import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+0007: import { useCallback, useEffect, useRef, useState } from "react";
+0008: import {
+0009:   ActivityIndicator,
+0010:   FlatList,
+0011:   PanResponder,
+0012:   Pressable,
+0013:   Share,
+0014:   StyleSheet,
+0015:   Text,
+0016:   useWindowDimensions,
+0017:   View,
+0018:   type ViewToken,
+0019: } from "react-native";
+0020: import { useSafeAreaInsets } from "react-native-safe-area-context";
+0021: 
+0022: import {
+0023:   getReels,
+0024:   likeReel,
+0025:   recordReelShare,
+0026:   saveReel,
+0027:   unlikeReel,
+0028:   unsaveReel,
+0029: } from "../api/reels";
+0030: import { ReelCelebrationOverlay } from "../components/reels/ReelCelebrationOverlay";
+0031: import { getMusicByID } from "../api/music";
+0032: import type { ReelFeedMode } from "../api/reels";
+0033: import { ReelCard } from "../components/reels/ReelCard";
+0034: import { ReelCommentsSheet } from "../components/reels/ReelCommentsSheet";
+0035: import { useAuth } from "../context/AuthContext";
+0036: import { usePlayback } from "../context/PlaybackContext";
+0037: import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
+0038: import type { RootStackParamList } from "../navigation/types";
+0039: import type { ReelFeedItem } from "../types/reel";
+0040: 
+0041: export function ReelsScreen() {
+0042:   const navigation =
+0043:     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+0044: 
+0045:   const isFocused = useIsFocused();
+0046:   const insets = useSafeAreaInsets();
+0047:   const { height } = useWindowDimensions();
+0048:   const {
+0049:     status: authStatus,
+0050:     user: currentUser,
+0051:     artist: currentArtist,
+0052:   } = useAuth();
+0053: 
+0054:   const {
+0055:     isPlaying: musicIsPlaying,
+0056:     pause: pauseMusic,
+0057:     resume: resumeMusic,
+0058:   } = usePlayback();
+0059: 
+0060:   const musicPlayingRef = useRef(musicIsPlaying);
+0061:   const playTrackQueue = usePlayTrackQueue();
+0062: 
+0063:   /*
+0064:    * Prevent rapid repeated taps from sending concurrent mutations
+0065:    * for the same Reel/action while still allowing different Reels
+0066:    * to be updated independently.
+0067:    */
+0068:   const pendingEngagementRef = useRef(new Set<string>());
+0069: 
+0070:   /*
+0071:    * Reels -> Music navigation gesture.
+0072:    *
+0073:    * Only capture a clearly horizontal swipe to the right.
+0074:    * Normal vertical Reel paging remains owned by FlatList.
+0075:    */
+0076:   const reelsToMusicSwipeResponder = useRef(
+0077:     PanResponder.create({
+0078:       onStartShouldSetPanResponder: () => false,
+0079:       onMoveShouldSetPanResponder: () => false,
+0080: 
+0081:       onMoveShouldSetPanResponderCapture: (_, gesture) => {
+0082:         const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+0083: 
+0084:         return horizontal && gesture.dx > 90;
+0085:       },
+0086: 
+0087:       onPanResponderRelease: (_, gesture) => {
+0088:         const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35;
+0089: 
+0090:         if (
+0091:           horizontal &&
+0092:           gesture.dx > 90 &&
+0093:           (gesture.vx > 0.25 || gesture.dx > 130)
+0094:         ) {
+0095:           navigation.goBack();
+0096:         }
+0097:       },
+0098: 
+0099:       onPanResponderTerminate: () => {
+0100:         // Another gesture became active. Keep the Reel screen unchanged.
+0101:       },
+0102:     }),
+0103:   ).current;
+0104: 
+0105:   const [feedMode, setFeedMode] = useState<ReelFeedMode>("for_you");
+0106: 
+0107:   const [items, setItems] = useState<ReelFeedItem[]>([]);
+0108:   const [activeIndex, setActiveIndex] = useState(0);
+0109: 
+0110:   const [nextCursor, setNextCursor] = useState<string | null>(null);
+0111:   const [hasMore, setHasMore] = useState(false);
+0112: 
+0113:   const [loading, setLoading] = useState(true);
+0114:   const [loadingMore, setLoadingMore] = useState(false);
+0115:   const [error, setError] = useState("");
+0116:   const [commentsReelID, setCommentsReelID] = useState<number | null>(null);
+0117: 
+0118:   useEffect(() => {
+0119:     musicPlayingRef.current = musicIsPlaying;
+0120:   }, [musicIsPlaying]);
+0121: 
+0122:   /*
+0123:    * Reels own the foreground audio session while this screen is focused.
+0124:    * If music was playing before entering Reels, resume it when the user
+0125:    * leaves. If it was already paused, keep it paused.
+0126:    */
+0127:   useFocusEffect(
+0128:     useCallback(() => {
+0129:       const shouldResumeMusic = musicPlayingRef.current;
+0130: 
+0131:       if (shouldResumeMusic) {
+0132:         pauseMusic();
+0133:       }
+0134: 
+0135:       return () => {
+0136:         if (shouldResumeMusic) {
+0137:           resumeMusic();
+0138:         }
+0139:       };
+0140:     }, [pauseMusic, resumeMusic]),
+0141:   );
+0142: 
+0143:   const loadInitial = useCallback(async () => {
+0144:     setLoading(true);
+0145:     setError("");
+0146: 
+0147:     try {
+0148:       const response = await getReels({
+0149:         limit: 10,
+0150:         feed: feedMode,
+0151:       });
+0152: 
+0153:       setItems(response.items);
+0154:       setNextCursor(response.next_cursor ?? null);
+0155:       setHasMore(response.has_more);
+0156:       setActiveIndex(0);
+0157:     } catch {
+0158:       setError(
+0159:         "Reels could not be loaded. Check your connection and try again.",
+0160:       );
+0161:     } finally {
+0162:       setLoading(false);
+0163:     }
+0164:   }, [feedMode]);
+0165: 
+0166:   useEffect(() => {
+0167:     void loadInitial();
+0168:   }, [loadInitial]);
+0169: 
+0170:   const loadMore = useCallback(async () => {
+0171:     if (loading || loadingMore || !hasMore || !nextCursor) {
+0172:       return;
+0173:     }
+0174: 
+0175:     setLoadingMore(true);
+0176: 
+0177:     try {
+0178:       const response = await getReels({
+0179:         limit: 10,
+0180:         cursor: nextCursor,
+0181:         feed: feedMode,
+0182:       });
+0183: 
+0184:       setItems((current) => {
+0185:         const existingIDs = new Set(current.map((item) => item.reel.id));
+0186: 
+0187:         return [
+0188:           ...current,
+0189:           ...response.items.filter((item) => !existingIDs.has(item.reel.id)),
+0190:         ];
+0191:       });
+0192: 
+0193:       setNextCursor(response.next_cursor ?? null);
+0194:       setHasMore(response.has_more);
+0195:     } finally {
+0196:       setLoadingMore(false);
+0197:     }
+0198:   }, [feedMode, hasMore, loading, loadingMore, nextCursor]);
+0199: 
+0200:   const switchFeed = useCallback(
+0201:     (nextFeed: ReelFeedMode) => {
+0202:       if (nextFeed === feedMode) {
+0203:         return;
+0204:       }
+0205: 
+0206:       if (nextFeed === "following" && authStatus !== "authenticated") {
+0207:         navigation.navigate("LoginGate", {
+0208:           message: "Sign in to view Reels from creators you follow.",
+0209:         });
+0210:         return;
+0211:       }
+0212: 
+0213:       setCommentsReelID(null);
+0214:       setItems([]);
+0215:       setActiveIndex(0);
+0216:       setNextCursor(null);
+0217:       setHasMore(false);
+0218:       setError("");
+0219:       setFeedMode(nextFeed);
+0220:     },
+0221:     [authStatus, feedMode, navigation],
+0222:   );
+0223: 
+0224:   const replaceReelEngagement = useCallback(
+0225:     (
+0226:       reelID: number,
+0227:       values: {
+0228:         liked: boolean;
+0229:         saved: boolean;
+0230:         likeCount: number;
+0231:         saveCount: number;
+0232:       },
+0233:     ) => {
+0234:       setItems((current) =>
+0235:         current.map((candidate) => {
+0236:           if (candidate.reel.id !== reelID) {
+0237:             return candidate;
+0238:           }
+0239: 
+0240:           return {
+0241:             ...candidate,
+0242:             reel: {
+0243:               ...candidate.reel,
+0244:               like_count: values.likeCount,
+0245:               save_count: values.saveCount,
+0246:             },
+0247:             viewer: {
+0248:               ...candidate.viewer,
+0249:               liked: values.liked,
+0250:               saved: values.saved,
+0251:             },
+0252:           };
+0253:         }),
+0254:       );
+0255:     },
+0256:     [],
+0257:   );
+0258: 
+0259:   const handleMusicPress = useCallback(
+0260:     async (item: ReelFeedItem) => {
+0261:       const musicID = item.music?.id;
+0262: 
+0263:       if (!musicID) {
+0264:         return;
+0265:       }
+0266: 
+0267:       if (authStatus !== "authenticated") {
+0268:         navigation.navigate("LoginGate", {
+0269:           message: "Sign in to play the full song.",
+0270:         });
+0271: 
+0272:         return;
+0273:       }
+0274: 
+0275:       try {
+0276:         /*
+0277:          * Reel music metadata is intentionally lightweight.
+0278:          * Fetch the authoritative full MusicTrack before playback.
+0279:          */
+0280:         const track = await getMusicByID(musicID);
+0281: 
+0282:         if (!track.audio_url?.trim()) {
+0283:           return;
+0284:         }
+0285: 
+0286:         playTrackQueue({
+0287:           track,
+0288:           queue: [track],
+0289:           source: {
+0290:             type: "home",
+0291:             id: `reel-${item.reel.id}`,
+0292:             title: "Reels",
+0293:           },
+0294:         });
+0295:       } catch {
+0296:         /*
+0297:          * A failed track lookup must not crash or interrupt
+0298:          * the Reel feed.
+0299:          */
+0300:       }
+0301:     },
+0302:     [authStatus, navigation, playTrackQueue],
+0303:   );
+0304: 
+0305:   const handleLikePress = useCallback(
+0306:     async (item: ReelFeedItem) => {
+0307:       if (authStatus !== "authenticated") {
+0308:         navigation.navigate("LoginGate", {
+0309:           message: "Sign in to like Reels.",
+0310:         });
+0311:         return;
+0312:       }
+0313: 
+0314:       const reelID = item.reel.id;
+0315:       const requestKey = `like:${reelID}`;
+0316: 
+0317:       if (pendingEngagementRef.current.has(requestKey)) {
+0318:         return;
+0319:       }
+0320: 
+0321:       pendingEngagementRef.current.add(requestKey);
+0322: 
+0323:       const previous = {
+0324:         liked: item.viewer.liked,
+0325:         saved: item.viewer.saved,
+0326:         likeCount: item.reel.like_count,
+0327:         saveCount: item.reel.save_count,
+0328:       };
+0329: 
+0330:       const optimisticLiked = !item.viewer.liked;
+0331: 
+0332:       replaceReelEngagement(reelID, {
+0333:         ...previous,
+0334:         liked: optimisticLiked,
+0335:         likeCount: Math.max(0, previous.likeCount + (optimisticLiked ? 1 : -1)),
+0336:       });
+0337: 
+0338:       try {
+0339:         const state = optimisticLiked
+0340:           ? await likeReel(reelID)
+0341:           : await unlikeReel(reelID);
+0342: 
+0343:         replaceReelEngagement(reelID, {
+0344:           liked: state.liked,
+0345:           saved: state.saved,
+0346:           likeCount: state.like_count,
+0347:           saveCount: state.save_count,
+0348:         });
+0349:       } catch {
+0350:         replaceReelEngagement(reelID, previous);
+
+[Remaining lines omitted]
+
+
+============================================================
+salemx-mobile/src/components/reels/ReelCard.tsx
+============================================================
+Total lines: 744
+0001: import { useCallback, useEffect, useRef, useState } from "react";
+0002: import {
+0003:   ActivityIndicator,
+0004:   Keyboard,
+0005:   Platform,
+0006:   Alert,
+0007:   TextInput,
+0008:   Image,
+0009:   Pressable,
+0010:   StyleSheet,
+0011:   Text,
+0012:   View,
+0013: } from "react-native";
+0014: import { VideoView, useVideoPlayer } from "expo-video";
+0015: import { Ionicons } from "@expo/vector-icons";
+0016: import { createReelComment } from "../../api/reels";
+0017: 
+0018: import { useReelViewTracking } from "../../hooks/useReelViewTracking";
+0019: import type { ReelFeedItem } from "../../types/reel";
+0020: import { ReelSocialFollowButton } from "./ReelSocialFollowButton";
+0021: 
+0022: type Props = {
+0023:   item: ReelFeedItem;
+0024:   active: boolean;
+0025:   screenFocused: boolean;
+0026:   height: number;
+0027:   onArtistPress?: (artistID: number) => void;
+0028:   onCreatorPress?: (userID: number, name: string) => void;
+0029:   ownUserID?: number | null;
+0030:   signedIn?: boolean;
+0031:   onSocialLogin?: () => void;
+0032:   onMusicPress?: (item: ReelFeedItem) => void;
+0033:   onLikePress?: (item: ReelFeedItem) => void;
+0034:   onSavePress?: (item: ReelFeedItem) => void;
+0035:   onFollowPress?: (item: ReelFeedItem) => void;
+0036:   onCommentPress?: (item: ReelFeedItem) => void;
+0037:   onInlineCommentAuth?: (item: ReelFeedItem) => boolean;
+0038:   onCommentCreated?: (reelID: number) => void;
+0039:   onSharePress?: (item: ReelFeedItem) => void;
+0040:   ownArtistID?: number | null;
+0041: };
+0042: 
+0043: function countLabel(value: number) {
+0044:   if (value >= 1_000_000) {
+0045:     return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`;
+0046:   }
+0047: 
+0048:   if (value >= 1_000) {
+0049:     return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}K`;
+0050:   }
+0051: 
+0052:   return String(value);
+0053: }
+0054: 
+0055: export function ReelCard({
+0056:   item,
+0057:   active,
+0058:   screenFocused,
+0059:   height,
+0060:   onArtistPress,
+0061:   onCreatorPress,
+0062:   ownUserID,
+0063:   signedIn = false,
+0064:   onSocialLogin,
+0065:   onMusicPress,
+0066:   onLikePress,
+0067:   onSavePress,
+0068:   onFollowPress,
+0069:   onCommentPress,
+0070:   onInlineCommentAuth,
+0071:   onCommentCreated,
+0072:   onSharePress,
+0073:   ownArtistID,
+0074: }: Props) {
+0075:   const [manuallyPaused, setManuallyPaused] = useState(false);
+0076:   const [videoReady, setVideoReady] = useState(false);
+0077:   // SalemxInlineCommentComposerV1
+0078:   const [commentText, setCommentText] = useState("");
+0079:   const [emojiOpen, setEmojiOpen] = useState(false);
+0080:   // SalemxKeyboardLiftV1: lift the playing video and composer while typing.
+0081:   const [keyboardHeight, setKeyboardHeight] = useState(0);
+0082:   useEffect(() => {
+0083:     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+0084:     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+0085:     const show = Keyboard.addListener(showEvent, (event) => {
+0086:       setKeyboardHeight(Math.max(0, event.endCoordinates.height));
+0087:     });
+0088:     const hide = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
+0089:     return () => { show.remove(); hide.remove(); };
+0090:   }, []);
+0091:   const [sendingComment, setSendingComment] = useState(false);
+0092:   const commentInput = useRef<TextInput>(null);
+0093:   const sendInlineComment = async () => {
+0094:     const body = commentText.trim();
+0095:     if (!body || sendingComment || !active || !screenFocused) return;
+0096:     if (onInlineCommentAuth && !onInlineCommentAuth(item)) return;
+0097:     setSendingComment(true);
+0098:     try {
+0099:       await createReelComment(item.reel.id, body);
+0100:       setCommentText("");
+0101:       Keyboard.dismiss();
+0102:       setEmojiOpen(false);
+0103:       onCommentCreated?.(item.reel.id);
+0104:     } catch {
+0105:       Alert.alert("Comment not sent", "Please try again.");
+0106:     } finally {
+0107:       setSendingComment(false);
+0108:     }
+0109:   };
+0110: 
+0111:   const videoURL = item.reel.video_url.trim();
+0112: 
+0113:   const player = useVideoPlayer(videoURL, (instance) => {
+0114:     instance.loop = true;
+0115:     instance.muted = false;
+0116:   });
+0117: 
+0118:   const shouldPlay = active && screenFocused && !manuallyPaused;
+0119: 
+0120:   const trackedPositionMSRef = useRef(0);
+0121:   const trackedDurationMSRef = useRef(item.reel.duration_ms || 0);
+0122: 
+0123:   useEffect(() => {
+0124:     if (!active || !screenFocused) {
+0125:       return;
+0126:     }
+0127: 
+0128:     const capturePlayerState = () => {
+0129:       try {
+0130:         const positionSeconds = Number(player.currentTime);
+0131: 
+0132:         if (Number.isFinite(positionSeconds) && positionSeconds >= 0) {
+0133:           trackedPositionMSRef.current = Math.round(positionSeconds * 1000);
+0134:         }
+0135: 
+0136:         const durationSeconds = Number(player.duration);
+0137: 
+0138:         if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
+0139:           trackedDurationMSRef.current = Math.round(durationSeconds * 1000);
+0140:         }
+0141:       } catch {
+0142:         /*
+0143:          * expo-video may release its native shared object during
+0144:          * navigation/unmount. Tracking must never crash playback UI.
+0145:          */
+0146:       }
+0147:     };
+0148: 
+0149:     capturePlayerState();
+0150: 
+0151:     const interval = setInterval(capturePlayerState, 500);
+0152: 
+0153:     return () => {
+0154:       clearInterval(interval);
+0155:     };
+0156:   }, [active, player, screenFocused]);
+0157: 
+0158:   const getPositionMS = useCallback(() => {
+0159:     return trackedPositionMSRef.current;
+0160:   }, []);
+0161: 
+0162:   const getDurationMS = useCallback(() => {
+0163:     return trackedDurationMSRef.current;
+0164:   }, []);
+0165: 
+0166:   useReelViewTracking({
+0167:     reelID: item.reel.id,
+0168:     active,
+0169:     screenFocused,
+0170:     paused: manuallyPaused,
+0171:     getPositionMS,
+0172:     getDurationMS,
+0173:   });
+0174: 
+0175:   useEffect(() => {
+0176:     if (!active || !screenFocused) {
+0177:       player.pause();
+0178:       return;
+0179:     }
+0180: 
+0181:     if (!manuallyPaused) {
+0182:       player.play();
+0183:     }
+0184:   }, [active, manuallyPaused, player, screenFocused]);
+0185: 
+0186:   useEffect(() => {
+0187:     if (active) {
+0188:       setManuallyPaused(false);
+0189:     }
+0190:   }, [active]);
+0191: 
+0192:   const artist = item.artist;
+0193:   const creator = item.creator;
+0194: 
+0195:   const displayName =
+0196:     artist?.name?.trim() || creator?.name?.trim() || "Salem-X Creator";
+0197: 
+0198:   const avatar =
+0199:     artist?.profile_image_url?.trim() || creator?.avatar?.trim() || null;
+0200: 
+0201:   const openArtist = () => {
+0202:     if (creator?.user_id && onCreatorPress) {
+0203:       onCreatorPress(creator.user_id, displayName);
+0204:     } else if (item.reel.creator_user_id && onCreatorPress) {
+0205:       onCreatorPress(item.reel.creator_user_id, displayName);
+0206:     }
+0207:   };
+0208: 
+0209:   const togglePlayback = () => {
+0210:     if (!active || !screenFocused) {
+0211:       return;
+0212:     }
+0213: 
+0214:     if (manuallyPaused) {
+0215:       setManuallyPaused(false);
+0216:       player.play();
+0217:       return;
+0218:     }
+0219: 
+0220:     setManuallyPaused(true);
+0221:     player.pause();
+0222:   };
+0223: 
+0224:   return (
+0225:     <View style={[styles.container, { height }]}>
+0226:       {/* SalemxLetterboxVideoRegion: top 15%, video 63%, bottom 22%. */}
+0227:       <View style={[styles.videoRegion, keyboardHeight > 0 && {
+0228:         bottom: keyboardHeight + height * 0.08,
+0229:       }]}>
+0230:         {item.reel.poster_url ? (
+0231:           <Image
+0232:             source={{ uri: item.reel.poster_url }}
+0233:             resizeMode="contain"
+0234:             style={StyleSheet.absoluteFill}
+0235:           />
+0236:         ) : null}
+0237: 
+0238:         <VideoView
+0239:           player={player}
+0240:           nativeControls={false}
+0241:           contentFit="contain"
+0242:           style={[
+0243:             StyleSheet.absoluteFill,
+0244:             {
+0245:               opacity: videoReady ? 1 : 0,
+0246:             },
+0247:           ]}
+0248:           onFirstFrameRender={() => {
+0249:             setVideoReady(true);
+0250:           }}
+0251:         />
+0252: 
+0253:         {/* SalemxTapToPauseOverlay: above native video, below interactive controls. */}
+0254:         <Pressable
+0255:           accessibilityLabel={manuallyPaused ? "Play Reel" : "Pause Reel"}
+0256:           accessibilityRole="button"
+0257:           onPress={togglePlayback}
+0258:           style={StyleSheet.absoluteFill}
+0259:         />
+0260: 
+0261:         {!videoReady && active ? (
+0262:           <View pointerEvents="none" style={styles.loading}>
+0263:             <ActivityIndicator size="small" color="#FFFFFF" />
+0264:           </View>
+0265:         ) : null}
+0266: 
+0267:         {manuallyPaused && active ? (
+0268:           <View pointerEvents="none" style={styles.pauseIndicator}>
+0269:             <View style={styles.playCircle}>
+0270:               <Text style={styles.playIcon}>▶</Text>
+0271:             </View>
+0272:           </View>
+0273:         ) : null}
+0274:       </View>
+0275: 
+0276:       <View pointerEvents="none" style={styles.topShade} />
+0277:       <View pointerEvents="none" style={styles.bottomShade} />
+0278: 
+0279:       <View pointerEvents="box-none" style={[
+0280:         styles.content,
+0281:         keyboardHeight > 0 && { bottom: keyboardHeight + 12 },
+0282:       ]}>
+0283:         <View pointerEvents="box-none" style={styles.details}>
+0284:           <Pressable
+0285:             disabled={!item.reel.creator_user_id}
+0286:             onPress={openArtist}
+0287:             style={({ pressed }) => [
+0288:               styles.creatorRow,
+0289:               pressed && styles.pressed,
+0290:             ]}
+0291:           >
+0292:             {avatar ? (
+0293:               <Image source={{ uri: avatar }} style={styles.avatar} />
+0294:             ) : (
+0295:               <View style={styles.avatarFallback}>
+0296:                 <Text style={styles.avatarFallbackText}>
+0297:                   {displayName.slice(0, 1).toUpperCase()}
+0298:                 </Text>
+0299:               </View>
+0300:             )}
+0301: 
+0302:             <Text numberOfLines={1} style={styles.creatorName}>
+0303:               {displayName}
+0304:             </Text>
+0305: 
+0306:             <ReelSocialFollowButton
+0307:               userID={item.reel.creator_user_id}
+0308:               ownUserID={ownUserID}
+0309:               signedIn={signedIn}
+0310:               onLogin={() => onSocialLogin?.()}
+0311:             />
+0312: 
+0313:             {artist?.id ? <Text style={styles.artistArrow}>›</Text> : null}
+0314:           </Pressable>
+0315: 
+0316:           {item.reel.caption ? (
+0317:             <View pointerEvents="none">
+0318:               <Text numberOfLines={3} style={styles.caption}>
+0319:                 {item.reel.caption}
+0320:               </Text>
+0321:             </View>
+0322:           ) : null}
+0323: 
+0324:           {item.music ? (
+0325:             <Pressable
+0326:               accessibilityRole="button"
+0327:               accessibilityLabel={`Play full song ${item.music.title}`}
+0328:               onPress={() => {
+0329:                 /*
+0330:                  * Explicitly stop the Reel before handing playback
+0331:                  * to Salem-X's normal music player.
+0332:                  */
+0333:                 if (active && screenFocused) {
+0334:                   setManuallyPaused(true);
+0335: 
+0336:                   try {
+0337:                     player.pause();
+0338:                   } catch {
+0339:                     // expo-video may release during navigation.
+0340:                   }
+0341:                 }
+0342: 
+0343:                 onMusicPress?.(item);
+0344:               }}
+0345:               style={({ pressed }) => [
+0346:                 styles.musicPill,
+0347:                 pressed && styles.musicPillPressed,
+0348:               ]}
+0349:             >
+0350:               <Ionicons name="musical-note" size={12} color="#FFFFFF" />
+
+[Remaining lines omitted]

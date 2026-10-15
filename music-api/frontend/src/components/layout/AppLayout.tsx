@@ -213,6 +213,13 @@ function AppLayout() {
 <svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
 <span className="compact-nav-label">Podcasts</span>
 </NavLink>
+<NavLink
+            to="/advertise"
+            className={navClass}
+          >
+<svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+<span className="compact-nav-label">Advertise</span>
+</NavLink>
           </div>
 
           {isAuthenticated && (
@@ -308,6 +315,18 @@ function AppLayout() {
 <svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg>
 <span className="compact-nav-label">Admin</span>
 </NavLink>
+            </div>
+          )}
+
+          {isAuthenticated && (
+            <div className="compact-admin-links">
+              <NavLink
+                to="/advertiser/dashboard"
+                className={navClass}
+              >
+                <svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                <span className="compact-nav-label">Advertiser Portal</span>
+              </NavLink>
             </div>
           )}
 
@@ -503,6 +522,27 @@ function AppLayout() {
                   </span>
                 </NavLink>
               )}
+
+              <NavLink
+                to="/advertise"
+                className="mobile-more-item"
+                role="menuitem"
+                onClick={() =>
+                  setIsMobileMenuOpen(false)
+                }
+              >
+                <span className="mobile-more-item-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                  </svg>
+                </span>
+                <span>
+                  <strong>Salemx Ads</strong>
+                  <small>
+                    Promote music & video reels
+                  </small>
+                </span>
+              </NavLink>
             </div>
           )}
         </div>

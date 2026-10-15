@@ -1,0 +1,469 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"music-api/internal/models"
+)
+
+type AdCampaignRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewAdCampaignRepository(pool *pgxpool.Pool) *AdCampaignRepository {
+	return &AdCampaignRepository{pool: pool}
+}
+
+const adCampaignColumns = `
+	id,
+	advertiser_id,
+	plan_id,
+	name,
+	objective,
+	budget_amount,
+	currency,
+	start_date,
+	end_date,
+	status,
+	rejection_reason,
+	plan_snapshot,
+	created_at,
+	updated_at,
+	deleted_at
+`
+
+func scanAdCampaign(scanner interface{ Scan(dest ...any) error }) (models.AdCampaign, error) {
+	var c models.AdCampaign
+	var rawSnapshot []byte
+	err := scanner.Scan(
+		&c.ID,
+		&c.AdvertiserID,
+		&c.PlanID,
+		&c.Name,
+		&c.Objective,
+		&c.BudgetAmount,
+		&c.Currency,
+		&c.StartDate,
+		&c.EndDate,
+		&c.Status,
+		&c.RejectionReason,
+		&rawSnapshot,
+		&c.CreatedAt,
+		&c.UpdatedAt,
+		&c.DeletedAt,
+	)
+	if err != nil {
+		return c, err
+	}
+
+	if len(rawSnapshot) > 0 && string(rawSnapshot) != "{}" && string(rawSnapshot) != "null" {
+		var snapshot models.PlanSnapshot
+		if jsonErr := json.Unmarshal(rawSnapshot, &snapshot); jsonErr == nil {
+			c.PlanSnapshot = &snapshot
+		}
+	}
+	return c, nil
+}
+
+// Create inserts a new campaign and associates requested placements inside a transaction.
+func (r *AdCampaignRepository) Create(ctx context.Context, campaign *models.AdCampaign, placementIDs []int64) (*models.AdCampaign, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if campaign.BudgetAmount <= 0 {
+		return nil, fmt.Errorf("%w: budget amount must be positive", ErrInvalidInput)
+	}
+	if campaign.StartDate != nil && campaign.EndDate != nil && !campaign.EndDate.After(*campaign.StartDate) {
+		return nil, fmt.Errorf("%w: end date must be after start date", ErrInvalidDateRange)
+	}
+
+	var snapshotBytes []byte
+	if campaign.PlanSnapshot != nil {
+		snapshotBytes, err = json.Marshal(campaign.PlanSnapshot)
+		if err != nil {
+			return nil, fmt.Errorf("failed to serialize plan snapshot: %w", err)
+		}
+	} else {
+		snapshotBytes = []byte("{}")
+	}
+
+	query := `
+		INSERT INTO ad_campaigns (
+			advertiser_id, plan_id, name, objective,
+			budget_amount, currency, start_date, end_date,
+			status, plan_snapshot
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING ` + adCampaignColumns
+
+	status := campaign.Status
+	if status == "" {
+		status = models.CampaignStatusDraft
+	}
+	currency := campaign.Currency
+	if currency == "" {
+		currency = "NGN"
+	}
+
+	row := tx.QueryRow(
+		ctx,
+		query,
+		campaign.AdvertiserID,
+		campaign.PlanID,
+		campaign.Name,
+		campaign.Objective,
+		campaign.BudgetAmount,
+		currency,
+		campaign.StartDate,
+		campaign.EndDate,
+		status,
+		snapshotBytes,
+	)
+
+	created, err := scanAdCampaign(row)
+	if err != nil {
+		return nil, err
+	}
+
+	// Insert campaign placement associations
+	if len(placementIDs) > 0 {
+		for _, pID := range placementIDs {
+			_, err = tx.Exec(
+				ctx,
+				`INSERT INTO ad_campaign_placements (campaign_id, placement_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+				created.ID,
+				pID,
+			)
+			if err != nil {
+				return nil, fmt.Errorf("failed to attach placement %d: %w", pID, err)
+			}
+		}
+	}
+
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return &created, nil
+}
+
+// GetByID retrieves a campaign along with its associated placements and creatives.
+func (r *AdCampaignRepository) GetByID(ctx context.Context, id int64) (*models.AdCampaignWithDetails, error) {
+	query := `
+		SELECT ` + adCampaignColumns + `
+		FROM ad_campaigns
+		WHERE id = $1 AND deleted_at IS NULL
+	`
+	row := r.pool.QueryRow(ctx, query, id)
+	campaign, err := scanAdCampaign(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrAdCampaignNotFound
+		}
+		return nil, err
+	}
+
+	// Fetch placements
+	placementQuery := `
+		SELECT p.id, p.name, p.identifier, p.description, p.location,
+		       p.supported_formats, p.is_active, p.created_at, p.updated_at
+		FROM ad_placements p
+		JOIN ad_campaign_placements cp ON cp.placement_id = p.id
+		WHERE cp.campaign_id = $1
+		ORDER BY p.name ASC
+	`
+	pRows, err := r.pool.Query(ctx, placementQuery, id)
+	if err != nil {
+		return nil, err
+	}
+	defer pRows.Close()
+
+	var placements []models.AdPlacement
+	for pRows.Next() {
+		p, err := scanAdPlacement(pRows)
+		if err != nil {
+			return nil, err
+		}
+		placements = append(placements, p)
+	}
+	if err = pRows.Err(); err != nil {
+		return nil, err
+	}
+	if placements == nil {
+		placements = []models.AdPlacement{}
+	}
+
+	// Fetch creatives
+	creativeQuery := `
+		SELECT id, campaign_id, name, media_type, mime_type, r2_key,
+		       r2_bucket, public_url, file_size_bytes, width, height,
+		       duration_seconds, destination_url, moderation_status,
+		       moderation_reason, moderated_at, moderated_by_user_id,
+		       created_at, updated_at
+		FROM ad_creatives
+		WHERE campaign_id = $1
+		ORDER BY created_at ASC
+	`
+	cRows, err := r.pool.Query(ctx, creativeQuery, id)
+	if err != nil {
+		return nil, err
+	}
+	defer cRows.Close()
+
+	var creatives []models.AdCreative
+	for cRows.Next() {
+		c, err := scanAdCreative(cRows)
+		if err != nil {
+			return nil, err
+		}
+		creatives = append(creatives, c)
+	}
+	if err = cRows.Err(); err != nil {
+		return nil, err
+	}
+	if creatives == nil {
+		creatives = []models.AdCreative{}
+	}
+
+	return &models.AdCampaignWithDetails{
+		AdCampaign: campaign,
+		Placements: placements,
+		Creatives:  creatives,
+	}, nil
+}
+
+// ListByAdvertiserID retrieves non-deleted campaigns for a given advertiser.
+func (r *AdCampaignRepository) ListByAdvertiserID(ctx context.Context, advertiserID int64) ([]models.AdCampaign, error) {
+	query := `
+		SELECT ` + adCampaignColumns + `
+		FROM ad_campaigns
+		WHERE advertiser_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+	`
+	rows, err := r.pool.Query(ctx, query, advertiserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var campaigns []models.AdCampaign
+	for rows.Next() {
+		c, err := scanAdCampaign(rows)
+		if err != nil {
+			return nil, err
+		}
+		campaigns = append(campaigns, c)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if campaigns == nil {
+		campaigns = []models.AdCampaign{}
+	}
+	return campaigns, nil
+}
+
+// UpdatePermitted updates allowed fields of an eligible campaign under concurrency locks.
+func (r *AdCampaignRepository) UpdatePermitted(
+	ctx context.Context,
+	id int64,
+	advertiserID int64,
+	input models.UpdateCampaignInput,
+) (*models.AdCampaign, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	// Lock the campaign row for update
+	lockQuery := `
+		SELECT ` + adCampaignColumns + `
+		FROM ad_campaigns
+		WHERE id = $1 AND advertiser_id = $2 AND deleted_at IS NULL
+		FOR UPDATE
+	`
+	row := tx.QueryRow(ctx, lockQuery, id, advertiserID)
+	current, err := scanAdCampaign(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrAdCampaignNotFound
+		}
+		return nil, err
+	}
+
+	if !current.CanBeUpdated() {
+		return nil, ErrCampaignNotEligibleUpdate
+	}
+
+	// Validate status transition if requested
+	newStatus := current.Status
+	if input.Status != nil && *input.Status != "" {
+		if !current.CanAdvertiserTransitionTo(*input.Status) {
+			return nil, fmt.Errorf("%w: advertiser cannot transition from %s to %s",
+				ErrCampaignNotEligibleUpdate, current.Status, *input.Status)
+		}
+		newStatus = *input.Status
+	}
+
+	newName := current.Name
+	if input.Name != nil && len(*input.Name) > 0 {
+		newName = *input.Name
+	}
+
+	newObjective := current.Objective
+	if input.Objective != nil && models.IsValidCampaignObjective(*input.Objective) {
+		newObjective = *input.Objective
+	}
+
+	newStartDate := current.StartDate
+	if input.StartDate != nil {
+		newStartDate = input.StartDate
+	}
+
+	newEndDate := current.EndDate
+	if input.EndDate != nil {
+		newEndDate = input.EndDate
+	}
+
+	if newStartDate != nil && newEndDate != nil && !newEndDate.After(*newStartDate) {
+		return nil, ErrInvalidDateRange
+	}
+
+	updateQuery := `
+		UPDATE ad_campaigns
+		SET name = $1,
+		    objective = $2,
+		    start_date = $3,
+		    end_date = $4,
+		    status = $5,
+		    updated_at = NOW()
+		WHERE id = $6
+		RETURNING ` + adCampaignColumns
+
+	updateRow := tx.QueryRow(
+		ctx,
+		updateQuery,
+		newName,
+		newObjective,
+		newStartDate,
+		newEndDate,
+		newStatus,
+		id,
+	)
+
+	updated, err := scanAdCampaign(updateRow)
+	if err != nil {
+		return nil, err
+	}
+
+	// Update placements if provided and campaign is in draft
+	if input.PlacementIDs != nil && current.Status == models.CampaignStatusDraft {
+		_, err = tx.Exec(ctx, `DELETE FROM ad_campaign_placements WHERE campaign_id = $1`, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, pID := range input.PlacementIDs {
+			_, err = tx.Exec(
+				ctx,
+				`INSERT INTO ad_campaign_placements (campaign_id, placement_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+				id,
+				pID,
+			)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return &updated, nil
+}
+
+// DeleteDraftOrSoftDelete implements the campaign deletion policy:
+// 1. If campaign is in 'draft' and has no payments, it is hard-deleted.
+// 2. Otherwise (has payments or is non-draft), it is soft-deleted (deleted_at = NOW(), status = 'archived').
+func (r *AdCampaignRepository) DeleteDraftOrSoftDelete(
+	ctx context.Context,
+	id int64,
+	advertiserID int64,
+) (deleted bool, softDeleted bool, err error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	defer tx.Rollback(ctx)
+
+	lockQuery := `
+		SELECT ` + adCampaignColumns + `
+		FROM ad_campaigns
+		WHERE id = $1 AND advertiser_id = $2 AND deleted_at IS NULL
+		FOR UPDATE
+	`
+	row := tx.QueryRow(ctx, lockQuery, id, advertiserID)
+	current, err := scanAdCampaign(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, false, ErrAdCampaignNotFound
+		}
+		return false, false, err
+	}
+
+	var paymentCount int
+	err = tx.QueryRow(ctx, `SELECT COUNT(*) FROM ad_payments WHERE campaign_id = $1`, id).Scan(&paymentCount)
+	if err != nil {
+		return false, false, err
+	}
+
+	if current.CanBeDraftDeleted() && paymentCount == 0 {
+		// Hard delete draft campaign and related associations
+		_, err = tx.Exec(ctx, `DELETE FROM ad_campaign_placements WHERE campaign_id = $1`, id)
+		if err != nil {
+			return false, false, err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM ad_creatives WHERE campaign_id = $1`, id)
+		if err != nil {
+			return false, false, err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM ad_campaigns WHERE id = $1`, id)
+		if err != nil {
+			return false, false, err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return false, false, err
+		}
+		return true, false, nil
+	}
+
+	// Soft delete: set deleted_at and transition to archived
+	softDeleteQuery := `
+		UPDATE ad_campaigns
+		SET deleted_at = NOW(),
+		    status = $1,
+		    updated_at = NOW()
+		WHERE id = $2
+	`
+	_, err = tx.Exec(ctx, softDeleteQuery, models.CampaignStatusArchived, id)
+	if err != nil {
+		return false, false, err
+	}
+
+	if err = tx.Commit(ctx); err != nil {
+		return false, false, err
+	}
+
+	return false, true, nil
+}

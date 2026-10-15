@@ -3240,6 +3240,58 @@ func main() {
 	)
 
 	// =========================
+	// SALEMX ADS (MILESTONE 02)
+	// =========================
+
+	advertiserRepo := repository.NewAdvertiserRepository(db.Pool)
+	adPlanRepo := repository.NewAdvertisingPlanRepository(db.Pool)
+	adPlacementRepo := repository.NewAdPlacementRepository(db.Pool)
+	adCampaignRepo := repository.NewAdCampaignRepository(db.Pool)
+	adCreativeRepo := repository.NewAdCreativeRepository(db.Pool)
+	adPaymentRepo := repository.NewAdPaymentRepository(db.Pool)
+
+	adsService := services.NewAdsServiceWithStorage(
+		advertiserRepo,
+		adPlanRepo,
+		adPlacementRepo,
+		adCampaignRepo,
+		adCreativeRepo,
+		adPaymentRepo,
+		mediaStorage,
+	)
+
+	adsHandler := handler.NewAdsHandler(adsService)
+
+	adsAuth := func(fn http.HandlerFunc) http.Handler {
+		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
+	}
+
+	// Advertisers
+	mux.Handle("POST /api/v1/ads/advertisers", adsAuth(adsHandler.RegisterAdvertiser))
+	mux.Handle("GET /api/v1/ads/advertisers/me", adsAuth(adsHandler.GetMyAdvertiser))
+
+	// Plans & Placements
+	mux.HandleFunc("GET /api/v1/ads/plans", adsHandler.ListPlans)
+	mux.HandleFunc("GET /api/v1/ads/placements", adsHandler.ListPlacements)
+
+	// Campaigns
+	mux.Handle("POST /api/v1/ads/campaigns", adsAuth(adsHandler.CreateCampaign))
+	mux.Handle("GET /api/v1/ads/campaigns", adsAuth(adsHandler.ListMyCampaigns))
+	mux.Handle("GET /api/v1/ads/campaigns/{id}", adsAuth(adsHandler.GetMyCampaign))
+	mux.Handle("PATCH /api/v1/ads/campaigns/{id}", adsAuth(adsHandler.UpdateCampaign))
+	mux.Handle("DELETE /api/v1/ads/campaigns/{id}", adsAuth(adsHandler.DeleteCampaign))
+
+	// Creatives
+	mux.Handle("POST /api/v1/ads/campaigns/{id}/creatives", adsAuth(adsHandler.AddCreative))
+	mux.Handle("POST /api/v1/ads/campaigns/{id}/creatives/upload", adsAuth(adsHandler.UploadCreative))
+	mux.Handle("GET /api/v1/ads/campaigns/{id}/creatives", adsAuth(adsHandler.ListCreatives))
+	mux.Handle("DELETE /api/v1/ads/campaigns/{id}/creatives/{creative_id}", adsAuth(adsHandler.DeleteCreative))
+
+	// Payments
+	mux.Handle("GET /api/v1/ads/campaigns/{id}/payments", adsAuth(adsHandler.ListCampaignPayments))
+	mux.Handle("GET /api/v1/ads/payments", adsAuth(adsHandler.ListMyPayments))
+
+	// =========================
 	// CORS
 	// =========================
 

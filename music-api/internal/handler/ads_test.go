@@ -1,0 +1,532 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"music-api/internal/middleware"
+	"music-api/internal/models"
+	"music-api/internal/repository"
+	"music-api/internal/services"
+)
+
+type fakeAdsService struct {
+	registerAdvFn    func(ctx context.Context, userID int, input services.RegisterAdvertiserInput) (*models.Advertiser, error)
+	getAdvFn         func(ctx context.Context, userID int) (*models.Advertiser, error)
+	listPlansFn      func(ctx context.Context) ([]models.AdvertisingPlan, error)
+	listPlacementsFn func(ctx context.Context) ([]models.AdPlacement, error)
+	createCampaignFn func(ctx context.Context, userID int, input services.CreateCampaignInput) (*models.AdCampaignWithDetails, error)
+	listCampaignsFn  func(ctx context.Context, userID int) ([]models.AdCampaign, error)
+	getCampaignFn    func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaignWithDetails, error)
+	updateCampaignFn func(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error)
+	deleteCampaignFn func(ctx context.Context, userID int, campaignID int64) (bool, bool, error)
+	addCreativeFn    func(ctx context.Context, userID int, campaignID int64, input services.AddCreativeInput) (*models.AdCreative, error)
+	listCreativesFn  func(ctx context.Context, userID int, campaignID int64) ([]models.AdCreative, error)
+	deleteCreativeFn func(ctx context.Context, userID int, campaignID int64, creativeID int64) error
+	listPaymentsFn   func(ctx context.Context, userID int, campaignID int64) ([]models.AdPayment, error)
+}
+
+func (f *fakeAdsService) RegisterAdvertiser(ctx context.Context, userID int, input services.RegisterAdvertiserInput) (*models.Advertiser, error) {
+	if f.registerAdvFn != nil {
+		return f.registerAdvFn(ctx, userID, input)
+	}
+	return &models.Advertiser{ID: 1, UserID: int64(userID), DisplayName: input.DisplayName}, nil
+}
+
+func (f *fakeAdsService) GetAdvertiserForUser(ctx context.Context, userID int) (*models.Advertiser, error) {
+	if f.getAdvFn != nil {
+		return f.getAdvFn(ctx, userID)
+	}
+	return &models.Advertiser{ID: 1, UserID: int64(userID), DisplayName: "Salemx Music Labs"}, nil
+}
+
+func (f *fakeAdsService) ListActivePlans(ctx context.Context) ([]models.AdvertisingPlan, error) {
+	if f.listPlansFn != nil {
+		return f.listPlansFn(ctx)
+	}
+	return []models.AdvertisingPlan{
+		{ID: 1, Name: "Starter Spotlight", Slug: "starter-spotlight", PriceAmount: 2500000, Currency: "NGN", DurationDays: 7, IsActive: true},
+	}, nil
+}
+
+func (f *fakeAdsService) ListActivePlacements(ctx context.Context) ([]models.AdPlacement, error) {
+	if f.listPlacementsFn != nil {
+		return f.listPlacementsFn(ctx)
+	}
+	return []models.AdPlacement{
+		{ID: 1, Name: "Music Audio Interstitial", Identifier: "music_audio_interstitial", Location: "music", IsActive: true},
+	}, nil
+}
+
+func (f *fakeAdsService) CreateCampaign(ctx context.Context, userID int, input services.CreateCampaignInput) (*models.AdCampaignWithDetails, error) {
+	if f.createCampaignFn != nil {
+		return f.createCampaignFn(ctx, userID, input)
+	}
+	return &models.AdCampaignWithDetails{
+		AdCampaign: models.AdCampaign{ID: 10, AdvertiserID: 1, Name: input.Name, Objective: input.Objective, Status: models.CampaignStatusDraft},
+	}, nil
+}
+
+func (f *fakeAdsService) ListCampaigns(ctx context.Context, userID int) ([]models.AdCampaign, error) {
+	if f.listCampaignsFn != nil {
+		return f.listCampaignsFn(ctx, userID)
+	}
+	return []models.AdCampaign{
+		{ID: 10, AdvertiserID: 1, Name: "New Single Boost", Status: models.CampaignStatusDraft},
+	}, nil
+}
+
+func (f *fakeAdsService) GetCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaignWithDetails, error) {
+	if f.getCampaignFn != nil {
+		return f.getCampaignFn(ctx, userID, campaignID)
+	}
+	return &models.AdCampaignWithDetails{
+		AdCampaign: models.AdCampaign{ID: campaignID, AdvertiserID: 1, Name: "New Single Boost", Status: models.CampaignStatusDraft},
+	}, nil
+}
+
+func (f *fakeAdsService) UpdateCampaign(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error) {
+	if f.updateCampaignFn != nil {
+		return f.updateCampaignFn(ctx, userID, campaignID, input)
+	}
+	name := "Updated Name"
+	if input.Name != nil {
+		name = *input.Name
+	}
+	return &models.AdCampaign{ID: campaignID, AdvertiserID: 1, Name: name, Status: models.CampaignStatusDraft}, nil
+}
+
+func (f *fakeAdsService) DeleteCampaign(ctx context.Context, userID int, campaignID int64) (bool, bool, error) {
+	if f.deleteCampaignFn != nil {
+		return f.deleteCampaignFn(ctx, userID, campaignID)
+	}
+	return true, false, nil
+}
+
+func (f *fakeAdsService) AddCreative(ctx context.Context, userID int, campaignID int64, input services.AddCreativeInput) (*models.AdCreative, error) {
+	if f.addCreativeFn != nil {
+		return f.addCreativeFn(ctx, userID, campaignID, input)
+	}
+	return &models.AdCreative{ID: 50, CampaignID: campaignID, Name: input.Name, PublicURL: input.PublicURL}, nil
+}
+
+func (f *fakeAdsService) ListCreatives(ctx context.Context, userID int, campaignID int64) ([]models.AdCreative, error) {
+	if f.listCreativesFn != nil {
+		return f.listCreativesFn(ctx, userID, campaignID)
+	}
+	return []models.AdCreative{
+		{ID: 50, CampaignID: campaignID, Name: "Hero Banner"},
+	}, nil
+}
+
+func (f *fakeAdsService) DeleteCreative(ctx context.Context, userID int, campaignID int64, creativeID int64) error {
+	if f.deleteCreativeFn != nil {
+		return f.deleteCreativeFn(ctx, userID, campaignID, creativeID)
+	}
+	return nil
+}
+
+func (f *fakeAdsService) ListCampaignPayments(ctx context.Context, userID int, campaignID int64) ([]models.AdPayment, error) {
+	if f.listPaymentsFn != nil {
+		return f.listPaymentsFn(ctx, userID, campaignID)
+	}
+	return []models.AdPayment{
+		{ID: 99, CampaignID: campaignID, Reference: "salemx-pay-123", Amount: 2500000, Status: models.PaymentStatusPaid},
+	}, nil
+}
+
+func (f *fakeAdsService) UploadCreative(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error) {
+	return &models.AdCreative{
+		ID:             51,
+		CampaignID:     campaignID,
+		Name:           name,
+		MediaType:      "image",
+		MIMEType:       contentType,
+		PublicURL:      "https://pub-salemx.r2.dev/test.jpg",
+		DestinationURL: destinationURL,
+	}, nil
+}
+
+func (f *fakeAdsService) ListMyPayments(ctx context.Context, userID int) ([]models.AdPayment, error) {
+	return []models.AdPayment{
+		{ID: 100, AdvertiserID: 1, Reference: "salemx-pay-all", Amount: 5000000, Status: models.PaymentStatusPaid},
+	}, nil
+}
+
+func TestRegisterAdvertiser(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	// 1. Missing authentication
+	req := httptest.NewRequest("POST", "/api/v1/ads/advertisers", strings.NewReader(`{"display_name":"Salemx Records"}`))
+	rec := httptest.NewRecorder()
+	h.RegisterAdvertiser(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauthorized, got %d", rec.Code)
+	}
+
+	// 2. Invalid request body
+	req = httptest.NewRequest("POST", "/api/v1/ads/advertisers", strings.NewReader(`{invalid}`))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 5))
+	rec = httptest.NewRecorder()
+	h.RegisterAdvertiser(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 bad request, got %d", rec.Code)
+	}
+
+	// 3. Successful registration
+	body := `{"display_name":"Salemx Records","contact_email":"ads@salemx.com","account_type":"company"}`
+	req = httptest.NewRequest("POST", "/api/v1/ads/advertisers", strings.NewReader(body))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 5))
+	rec = httptest.NewRecorder()
+	h.RegisterAdvertiser(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 created, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Duplicate advertiser conflict
+	service.registerAdvFn = func(ctx context.Context, userID int, input services.RegisterAdvertiserInput) (*models.Advertiser, error) {
+		return nil, repository.ErrAdvertiserAlreadyExists
+	}
+	req = httptest.NewRequest("POST", "/api/v1/ads/advertisers", strings.NewReader(body))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 5))
+	rec = httptest.NewRecorder()
+	h.RegisterAdvertiser(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 conflict, got %d", rec.Code)
+	}
+}
+
+func TestGetMyAdvertiser(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	// 1. Missing auth
+	req := httptest.NewRequest("GET", "/api/v1/ads/advertisers/me", nil)
+	rec := httptest.NewRecorder()
+	h.GetMyAdvertiser(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+
+	// 2. Not found
+	service.getAdvFn = func(ctx context.Context, userID int) (*models.Advertiser, error) {
+		return nil, repository.ErrAdvertiserNotFound
+	}
+	req = httptest.NewRequest("GET", "/api/v1/ads/advertisers/me", nil)
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec = httptest.NewRecorder()
+	h.GetMyAdvertiser(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+
+	// 3. Success
+	service.getAdvFn = nil
+	req = httptest.NewRequest("GET", "/api/v1/ads/advertisers/me", nil)
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec = httptest.NewRecorder()
+	h.GetMyAdvertiser(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+}
+
+func TestListPlansAndPlacements(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	// List plans
+	req := httptest.NewRequest("GET", "/api/v1/ads/plans", nil)
+	rec := httptest.NewRecorder()
+	h.ListPlans(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for plans, got %d", rec.Code)
+	}
+
+	var plans []models.AdvertisingPlan
+	if err := json.Unmarshal(rec.Body.Bytes(), &plans); err != nil || len(plans) != 1 {
+		t.Fatalf("unexpected plans response: %v", err)
+	}
+
+	// List placements
+	req = httptest.NewRequest("GET", "/api/v1/ads/placements", nil)
+	rec = httptest.NewRecorder()
+	h.ListPlacements(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for placements, got %d", rec.Code)
+	}
+
+	var placements []models.AdPlacement
+	if err := json.Unmarshal(rec.Body.Bytes(), &placements); err != nil || len(placements) != 1 {
+		t.Fatalf("unexpected placements response: %v", err)
+	}
+}
+
+func TestCampaignLifecycleEndpoints(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	// Create campaign
+	campaignBody := `{"name":"Fall Album Tour","objective":"brand_awareness","budget_amount":5000000,"currency":"NGN"}`
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns", strings.NewReader(campaignBody))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 12))
+	rec := httptest.NewRecorder()
+	h.CreateCampaign(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 created, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// List campaigns
+	req = httptest.NewRequest("GET", "/api/v1/ads/campaigns", nil)
+	req = req.WithContext(middleware.WithUserID(req.Context(), 12))
+	rec = httptest.NewRecorder()
+	h.ListMyCampaigns(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	// Get campaign by ID
+	req = httptest.NewRequest("GET", "/api/v1/ads/campaigns/10", nil)
+	req.SetPathValue("id", "10")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 12))
+	rec = httptest.NewRecorder()
+	h.GetMyCampaign(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	// Update campaign
+	updateBody := `{"name":"Spring Tour Revamped"}`
+	req = httptest.NewRequest("PATCH", "/api/v1/ads/campaigns/10", strings.NewReader(updateBody))
+	req.SetPathValue("id", "10")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 12))
+	rec = httptest.NewRecorder()
+	h.UpdateCampaign(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	// Delete campaign (draft delete)
+	req = httptest.NewRequest("DELETE", "/api/v1/ads/campaigns/10", nil)
+	req.SetPathValue("id", "10")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 12))
+	rec = httptest.NewRecorder()
+	h.DeleteCampaign(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	var delResult map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &delResult); err != nil || delResult["deleted"] != true {
+		t.Fatalf("unexpected delete response: %v", delResult)
+	}
+}
+
+func TestCreativeAndPaymentEndpoints(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	// Add creative
+	creativeBody := `{
+		"name": "Feed Banner",
+		"media_type": "image",
+		"mime_type": "image/jpeg",
+		"r2_key": "ads/creatives/banner.jpg",
+		"r2_bucket": "salemx-ads",
+		"public_url": "https://cdn.salemx.com/ads/banner.jpg",
+		"file_size_bytes": 1048576,
+		"destination_url": "https://salemx.com/album/42"
+	}`
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/10/creatives", strings.NewReader(creativeBody))
+	req.SetPathValue("id", "10")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 15))
+	rec := httptest.NewRecorder()
+	h.AddCreative(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 created, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// List creatives
+	req = httptest.NewRequest("GET", "/api/v1/ads/campaigns/10/creatives", nil)
+	req.SetPathValue("id", "10")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 15))
+	rec = httptest.NewRecorder()
+	h.ListCreatives(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	// Delete creative
+	req = httptest.NewRequest("DELETE", "/api/v1/ads/campaigns/10/creatives/50", nil)
+	req.SetPathValue("id", "10")
+	req.SetPathValue("creative_id", "50")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 15))
+	rec = httptest.NewRecorder()
+	h.DeleteCreative(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	// List payments
+	req = httptest.NewRequest("GET", "/api/v1/ads/campaigns/10/payments", nil)
+	req.SetPathValue("id", "10")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 15))
+	rec = httptest.NewRecorder()
+	h.ListCampaignPayments(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+}
+
+func TestValidationErrorsAndForbiddenResponses(t *testing.T) {
+	service := &fakeAdsService{
+		getCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaignWithDetails, error) {
+			return nil, services.ErrUnauthorizedAccess
+		},
+		updateCampaignFn: func(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error) {
+			return nil, repository.ErrCampaignNotEligibleUpdate
+		},
+	}
+	h := NewAdsHandler(service)
+
+	// Unauthorized access to someone else's campaign -> 403
+	req := httptest.NewRequest("GET", "/api/v1/ads/campaigns/99", nil)
+	req.SetPathValue("id", "99")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 15))
+	rec := httptest.NewRecorder()
+	h.GetMyCampaign(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 forbidden, got %d", rec.Code)
+	}
+
+	// Ineligible campaign update -> 409
+	req = httptest.NewRequest("PATCH", "/api/v1/ads/campaigns/99", strings.NewReader(`{"name":"New"}`))
+	req.SetPathValue("id", "99")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 15))
+	rec = httptest.NewRecorder()
+	h.UpdateCampaign(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 conflict, got %d", rec.Code)
+	}
+}
+
+func TestHardenedNegativeCases(t *testing.T) {
+	// 1. Privileged status transition forbidden
+	service := &fakeAdsService{
+		updateCampaignFn: func(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error) {
+			return nil, repository.ErrPrivilegedTransition
+		},
+	}
+	h := NewAdsHandler(service)
+	req := httptest.NewRequest("PATCH", "/api/v1/ads/campaigns/1", strings.NewReader(`{"status":"approved"}`))
+	req.SetPathValue("id", "1")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec := httptest.NewRecorder()
+	h.UpdateCampaign(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 forbidden for privileged transition, got %d", rec.Code)
+	}
+
+	// 2. Read-only member access blocked
+	service.createCampaignFn = func(ctx context.Context, userID int, input services.CreateCampaignInput) (*models.AdCampaignWithDetails, error) {
+		return nil, repository.ErrAdvertiserReadOnly
+	}
+	req = httptest.NewRequest("POST", "/api/v1/ads/campaigns", strings.NewReader(`{"name":"Test","objective":"traffic","budget_amount":100}`))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec = httptest.NewRecorder()
+	h.CreateCampaign(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 forbidden for read-only member, got %d", rec.Code)
+	}
+
+	// 3. Campaign deliverability check failure (unfunded or unapproved creatives)
+	service.updateCampaignFn = func(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error) {
+		return nil, repository.ErrCampaignUnfunded
+	}
+	req = httptest.NewRequest("PATCH", "/api/v1/ads/campaigns/1", strings.NewReader(`{"status":"active"}`))
+	req.SetPathValue("id", "1")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec = httptest.NewRecorder()
+	h.UpdateCampaign(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 conflict for unfunded campaign deliverability failure, got %d", rec.Code)
+	}
+
+	// 4. Untrusted media origin
+	service.addCreativeFn = func(ctx context.Context, userID int, campaignID int64, input services.AddCreativeInput) (*models.AdCreative, error) {
+		return nil, repository.ErrUntrustedMediaOrigin
+	}
+	creativeBody := `{"name":"Malicious","media_type":"image","mime_type":"image/png","r2_key":"ads/1/m.png","r2_bucket":"b","public_url":"https://evil.com/m.png","file_size_bytes":100,"destination_url":"https://salemx.com"}`
+	req = httptest.NewRequest("POST", "/api/v1/ads/campaigns/1/creatives", strings.NewReader(creativeBody))
+	req.SetPathValue("id", "1")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec = httptest.NewRecorder()
+	h.AddCreative(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 bad request for untrusted media origin, got %d", rec.Code)
+	}
+
+	// 5. Inactive plan selection rejected
+	service.createCampaignFn = func(ctx context.Context, userID int, input services.CreateCampaignInput) (*models.AdCampaignWithDetails, error) {
+		return nil, services.ErrPlanNotActive
+	}
+	planBody := `{"name":"Campaign With Inactive Plan","objective":"traffic","plan_id":1,"budget_amount":2500000}`
+	req = httptest.NewRequest("POST", "/api/v1/ads/campaigns", strings.NewReader(planBody))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec = httptest.NewRecorder()
+	h.CreateCampaign(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 bad request for inactive plan, got %d", rec.Code)
+	}
+}
+
+func TestUploadCreativeHandler(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	body := &strings.Builder{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("file", "banner.png")
+	if err != nil {
+		t.Fatalf("failed to create form file: %v", err)
+	}
+	part.Write([]byte("fake png binary data"))
+	writer.WriteField("name", "Summer Banner")
+	writer.WriteField("destination_url", "https://salemx.com/summer")
+	writer.Close()
+
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/1/creatives/upload", strings.NewReader(body.String()))
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.SetPathValue("id", "1")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+
+	rec := httptest.NewRecorder()
+	h.UploadCreative(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 created, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestListMyPaymentsHandler(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	req := httptest.NewRequest("GET", "/api/v1/ads/payments", nil)
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+
+	rec := httptest.NewRecorder()
+	h.ListMyPayments(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 ok, got %d", rec.Code)
+	}
+}
+

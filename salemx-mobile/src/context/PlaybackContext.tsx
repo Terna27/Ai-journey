@@ -51,6 +51,7 @@ type PlaybackContextValue = {
   upcomingQueue: {track: MusicTrack; index: number}[];
   enqueueTrack: (track: MusicTrack, next?: boolean) => void;
   removeQueuedTrack: (index: number) => void;
+  clearUpcomingQueue: () => void;
   moveQueuedTrack: (index: number, direction: -1 | 1) => void;
   moveQueuedTrackTo: (index: number, upcomingPosition: number) => void;
   playQueuedTrack: (index: number) => void;
@@ -1363,6 +1364,13 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
     editUpcoming((items, current) => {items.splice(next ? current + 1 : items.length, 0, track); return true;});
   }, [editUpcoming, play]);
+  const clearUpcomingQueue = useCallback(() => {
+    editUpcoming((items, current) => {
+      if (current >= items.length - 1) return false;
+      items.splice(current + 1);
+      return true;
+    });
+  }, [editUpcoming]);
   const removeQueuedTrack = useCallback((index: number) => editUpcoming((items, current, order) => {
     const position = order.indexOf(index); if (position <= current) return false;
     items.splice(position, 1); return true;
@@ -1385,7 +1393,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<PlaybackContextValue>(
     () => ({
-      upcomingQueue, enqueueTrack, removeQueuedTrack, moveQueuedTrack, moveQueuedTrackTo, playQueuedTrack,
+      upcomingQueue, enqueueTrack, removeQueuedTrack, clearUpcomingQueue, moveQueuedTrack, moveQueuedTrackTo, playQueuedTrack,
       sleepMode,sleepRemainingSeconds,setSleepTimer,
       crossfadeSeconds,crossfadeActive,setCrossfadeSeconds,
       audioPlayer: player,
@@ -1433,7 +1441,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       clear: partyMode ? () => {} : clear,
     }),
     [
-      upcomingQueue, enqueueTrack, removeQueuedTrack, moveQueuedTrack, moveQueuedTrackTo, playQueuedTrack,
+      upcomingQueue, enqueueTrack, removeQueuedTrack, clearUpcomingQueue, moveQueuedTrack, moveQueuedTrackTo, playQueuedTrack,
       sleepMode,sleepRemainingSeconds,setSleepTimer,
       crossfadeSeconds,crossfadeActive,setCrossfadeSeconds,player,
       partyMode, playerStatus.didJustFinish, enterParty, exitParty, suspendParty, syncParty,

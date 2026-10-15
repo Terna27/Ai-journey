@@ -53,9 +53,16 @@ import SearchPage from "./pages/SearchPage";
 import UploadPage from "./pages/UploadPage";
 import VerifyEmailPage from "./pages/VerifyEmailPage";
 
-import "./App.css";
-
 import LibraryPage from "./pages/LibraryPage";
+
+import AdvertiseLandingPage from "./pages/ads/AdvertiseLandingPage";
+import AdvertisePricingPage from "./pages/ads/AdvertisePricingPage";
+import AdvertiserLayout from "./components/ads/AdvertiserLayout";
+import AdvertiserDashboardPage from "./pages/ads/AdvertiserDashboardPage";
+import AdvertiserCampaignsPage from "./pages/ads/AdvertiserCampaignsPage";
+import AdvertiserNewCampaignPage from "./pages/ads/AdvertiserNewCampaignPage";
+import AdvertiserCampaignDetailsPage from "./pages/ads/AdvertiserCampaignDetailsPage";
+import AdvertiserBillingPage from "./pages/ads/AdvertiserBillingPage";
 function App() {
   return (
     <Routes>
@@ -80,6 +87,20 @@ function App() {
         <Route path="/artists/:id" element={<ArtistPage />} />
 
         <Route path="/releases/:id" element={<ReleasePage />} />
+
+        {/* Public advertising pages */}
+        <Route path="/advertise" element={<AdvertiseLandingPage />} />
+        <Route path="/advertise/pricing" element={<AdvertisePricingPage />} />
+
+        {/* Protected advertiser management portal */}
+        <Route path="/advertiser" element={<AdvertiserLayout />}>
+          <Route index element={<Navigate to="/advertiser/dashboard" replace />} />
+          <Route path="dashboard" element={<AdvertiserDashboardPage />} />
+          <Route path="campaigns" element={<AdvertiserCampaignsPage />} />
+          <Route path="campaigns/new" element={<AdvertiserNewCampaignPage />} />
+          <Route path="campaigns/:id" element={<AdvertiserCampaignDetailsPage />} />
+          <Route path="billing" element={<AdvertiserBillingPage />} />
+        </Route>
 
         <Route path="/login" element={<LoginPage />} />
 

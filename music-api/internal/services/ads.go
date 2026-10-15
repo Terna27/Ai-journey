@@ -1,0 +1,718 @@
+package services
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/mail"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"music-api/internal/models"
+	"music-api/internal/repository"
+)
+
+var (
+	ErrInvalidInput       = repository.ErrInvalidInput
+	ErrUnauthorizedAccess = repository.ErrAdvertiserUnauthorized
+	ErrPlanNotActive      = errors.New("selected advertising plan is not active")
+	ErrInvalidDateRange   = repository.ErrInvalidDateRange
+	ErrInvalidDestination = errors.New("invalid destination URL")
+	ErrInvalidStorageKey  = errors.New("invalid storage object key")
+)
+
+type RegisterAdvertiserInput struct {
+	AccountType     string `json:"account_type"`
+	DisplayName     string `json:"display_name"`
+	CompanyName     string `json:"company_name"`
+	ContactEmail    string `json:"contact_email"`
+	ContactPhone    string `json:"contact_phone"`
+	WebsiteURL      string `json:"website_url"`
+	TaxID           string `json:"tax_id"`
+	BusinessAddress string `json:"business_address"`
+}
+
+type CreateCampaignInput struct {
+	Name         string     `json:"name"`
+	Objective    string     `json:"objective"`
+	PlanID       *int64     `json:"plan_id,omitempty"`
+	BudgetAmount int64      `json:"budget_amount"`
+	Currency     string     `json:"currency"`
+	StartDate    *time.Time `json:"start_date,omitempty"`
+	EndDate      *time.Time `json:"end_date,omitempty"`
+	PlacementIDs []int64    `json:"placement_ids"`
+}
+
+type AddCreativeInput struct {
+	Name            string   `json:"name"`
+	MediaType       string   `json:"media_type"`
+	MIMEType        string   `json:"mime_type"`
+	R2Key           string   `json:"r2_key"`
+	R2Bucket        string   `json:"r2_bucket"`
+	PublicURL       string   `json:"public_url"`
+	FileSizeBytes   int64    `json:"file_size_bytes"`
+	Width           *int     `json:"width,omitempty"`
+	Height          *int     `json:"height,omitempty"`
+	DurationSeconds *float64 `json:"duration_seconds,omitempty"`
+	DestinationURL  string   `json:"destination_url"`
+}
+
+// AdsService defines all advertising management operations.
+type AdsService interface {
+	RegisterAdvertiser(ctx context.Context, userID int, input RegisterAdvertiserInput) (*models.Advertiser, error)
+	GetAdvertiserForUser(ctx context.Context, userID int) (*models.Advertiser, error)
+
+	ListActivePlans(ctx context.Context) ([]models.AdvertisingPlan, error)
+	ListActivePlacements(ctx context.Context) ([]models.AdPlacement, error)
+
+	CreateCampaign(ctx context.Context, userID int, input CreateCampaignInput) (*models.AdCampaignWithDetails, error)
+	ListCampaigns(ctx context.Context, userID int) ([]models.AdCampaign, error)
+	GetCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaignWithDetails, error)
+	UpdateCampaign(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error)
+	DeleteCampaign(ctx context.Context, userID int, campaignID int64) (deleted bool, softDeleted bool, err error)
+
+	AddCreative(ctx context.Context, userID int, campaignID int64, input AddCreativeInput) (*models.AdCreative, error)
+	UploadCreative(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error)
+	ListCreatives(ctx context.Context, userID int, campaignID int64) ([]models.AdCreative, error)
+	DeleteCreative(ctx context.Context, userID int, campaignID int64, creativeID int64) error
+
+	ListCampaignPayments(ctx context.Context, userID int, campaignID int64) ([]models.AdPayment, error)
+	ListMyPayments(ctx context.Context, userID int) ([]models.AdPayment, error)
+}
+
+type adsService struct {
+	advertiserRepo *repository.AdvertiserRepository
+	planRepo       *repository.AdvertisingPlanRepository
+	placementRepo  *repository.AdPlacementRepository
+	campaignRepo   *repository.AdCampaignRepository
+	creativeRepo   *repository.AdCreativeRepository
+	paymentRepo    *repository.AdPaymentRepository
+	mediaStorage   MediaStorage
+}
+
+func NewAdsService(
+	advertiserRepo *repository.AdvertiserRepository,
+	planRepo *repository.AdvertisingPlanRepository,
+	placementRepo *repository.AdPlacementRepository,
+	campaignRepo *repository.AdCampaignRepository,
+	creativeRepo *repository.AdCreativeRepository,
+	paymentRepo *repository.AdPaymentRepository,
+) AdsService {
+	return &adsService{
+		advertiserRepo: advertiserRepo,
+		planRepo:       planRepo,
+		placementRepo:  placementRepo,
+		campaignRepo:   campaignRepo,
+		creativeRepo:   creativeRepo,
+		paymentRepo:    paymentRepo,
+	}
+}
+
+func NewAdsServiceWithStorage(
+	advertiserRepo *repository.AdvertiserRepository,
+	planRepo *repository.AdvertisingPlanRepository,
+	placementRepo *repository.AdPlacementRepository,
+	campaignRepo *repository.AdCampaignRepository,
+	creativeRepo *repository.AdCreativeRepository,
+	paymentRepo *repository.AdPaymentRepository,
+	mediaStorage MediaStorage,
+) AdsService {
+	return &adsService{
+		advertiserRepo: advertiserRepo,
+		planRepo:       planRepo,
+		placementRepo:  placementRepo,
+		campaignRepo:   campaignRepo,
+		creativeRepo:   creativeRepo,
+		paymentRepo:    paymentRepo,
+		mediaStorage:   mediaStorage,
+	}
+}
+
+// ValidateDestinationURL ensures a destination URL is safe, valid, and free of SSRF risks.
+func ValidateDestinationURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return fmt.Errorf("%w: destination URL cannot be empty", ErrInvalidDestination)
+	}
+	if len(trimmed) > 2048 {
+		return fmt.Errorf("%w: destination URL exceeds maximum length of 2048 characters", ErrInvalidDestination)
+	}
+	parsed, err := url.ParseRequestURI(trimmed)
+	if err != nil {
+		return fmt.Errorf("%w: invalid URL format: %v", ErrInvalidDestination, err)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return fmt.Errorf("%w: destination URL must use http or https scheme", ErrInvalidDestination)
+	}
+	if parsed.Host == "" {
+		return fmt.Errorf("%w: destination URL must contain a valid domain or host", ErrInvalidDestination)
+	}
+	if parsed.User != nil {
+		return fmt.Errorf("%w: destination URL must not contain embedded user credentials", ErrInvalidDestination)
+	}
+
+	hostname := strings.ToLower(parsed.Hostname())
+	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") || strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".internal") {
+		return fmt.Errorf("%w: loopback or internal hostnames are prohibited", ErrInvalidDestination)
+	}
+
+	// Reject private, loopback, and link-local IP addresses
+	if ip := net.ParseIP(hostname); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+			return fmt.Errorf("%w: private, local, or loopback IP addresses are prohibited", ErrInvalidDestination)
+		}
+	}
+
+	return nil
+}
+
+// isTrustedMediaHost checks if the media hostname belongs to an authorized Salemx storage domain.
+func isTrustedMediaHost(hostname string) bool {
+	trustedSuffixes := []string{
+		".r2.cloudflarestorage.com",
+		".r2.dev",
+		"salemx.com",
+		".salemx.com",
+	}
+	for _, suffix := range trustedSuffixes {
+		if hostname == strings.TrimPrefix(suffix, ".") || strings.HasSuffix(hostname, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateCreativeMediaURL ensures creative media URLs originate from trusted HTTPS endpoints.
+func ValidateCreativeMediaURL(mediaURL string) error {
+	trimmed := strings.TrimSpace(mediaURL)
+	if trimmed == "" {
+		return fmt.Errorf("%w: creative media URL cannot be empty", ErrInvalidInput)
+	}
+	parsed, err := url.ParseRequestURI(trimmed)
+	if err != nil {
+		return fmt.Errorf("%w: invalid media URL format: %v", ErrInvalidInput, err)
+	}
+	if parsed.Scheme != "https" {
+		return fmt.Errorf("%w: creative media URL must use https scheme", ErrInvalidInput)
+	}
+	hostname := strings.ToLower(parsed.Hostname())
+	if !isTrustedMediaHost(hostname) {
+		return fmt.Errorf("%w: media host %q is not an authorized CDN or storage origin", repository.ErrUntrustedMediaOrigin, hostname)
+	}
+	return nil
+}
+
+// ValidateR2StorageKey ensures the key strictly belongs to the authorized advertiser folder.
+func ValidateR2StorageKey(key string, advertiserID int64, campaignID int64) error {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return fmt.Errorf("%w: storage object key cannot be empty", ErrInvalidStorageKey)
+	}
+	if strings.Contains(trimmed, "..") || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "\\") {
+		return fmt.Errorf("%w: illegal characters or path traversal in object key", ErrInvalidStorageKey)
+	}
+
+	// Key must reside under ads/{advertiser_id}/...
+	expectedPrefix := fmt.Sprintf("ads/%d/", advertiserID)
+	if !strings.HasPrefix(trimmed, expectedPrefix) {
+		return fmt.Errorf("%w: storage key must reside under the authorized namespace 'ads/%d/'", ErrInvalidStorageKey, advertiserID)
+	}
+	return nil
+}
+
+// checkAdvertiserWritePermission validates that the user is an owner or admin of the advertiser account.
+func (s *adsService) checkAdvertiserWritePermission(ctx context.Context, advertiserID int64, userID int) error {
+	auth, role, err := s.advertiserRepo.IsAuthorized(ctx, advertiserID, userID)
+	if err != nil {
+		return err
+	}
+	if !auth {
+		return ErrUnauthorizedAccess
+	}
+	if !models.CanRoleManageCampaigns(role) {
+		return repository.ErrAdvertiserReadOnly
+	}
+	return nil
+}
+
+func (s *adsService) RegisterAdvertiser(ctx context.Context, userID int, input RegisterAdvertiserInput) (*models.Advertiser, error) {
+	if userID <= 0 {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	displayName := strings.TrimSpace(input.DisplayName)
+	if displayName == "" {
+		return nil, fmt.Errorf("%w: display name is required", ErrInvalidInput)
+	}
+	if len(displayName) > 100 {
+		return nil, fmt.Errorf("%w: display name cannot exceed 100 characters", ErrInvalidInput)
+	}
+
+	email := strings.TrimSpace(input.ContactEmail)
+	if email == "" {
+		return nil, fmt.Errorf("%w: contact email is required", ErrInvalidInput)
+	}
+	if _, err := mail.ParseAddress(email); err != nil {
+		return nil, fmt.Errorf("%w: invalid contact email format", ErrInvalidInput)
+	}
+
+	accountType := strings.TrimSpace(input.AccountType)
+	if accountType == "" {
+		accountType = models.AccountTypeIndividual
+	}
+	if !models.IsValidAccountType(accountType) {
+		return nil, fmt.Errorf("%w: invalid account type: %s", ErrInvalidInput, accountType)
+	}
+
+	websiteURL := strings.TrimSpace(input.WebsiteURL)
+	if websiteURL != "" {
+		if err := ValidateDestinationURL(websiteURL); err != nil {
+			return nil, fmt.Errorf("%w: invalid website URL", ErrInvalidInput)
+		}
+	}
+
+	adv := &models.Advertiser{
+		UserID:             int64(userID),
+		AccountType:        accountType,
+		DisplayName:        displayName,
+		CompanyName:        strings.TrimSpace(input.CompanyName),
+		ContactEmail:       email,
+		ContactPhone:       strings.TrimSpace(input.ContactPhone),
+		WebsiteURL:         websiteURL,
+		TaxID:              strings.TrimSpace(input.TaxID),
+		BusinessAddress:    strings.TrimSpace(input.BusinessAddress),
+		VerificationStatus: models.AdvertiserVerificationUnverified,
+		Status:             models.AdvertiserStatusActive,
+	}
+
+	return s.advertiserRepo.Create(ctx, adv)
+}
+
+func (s *adsService) GetAdvertiserForUser(ctx context.Context, userID int) (*models.Advertiser, error) {
+	if userID <= 0 {
+		return nil, ErrUnauthorizedAccess
+	}
+	return s.advertiserRepo.GetByUserID(ctx, userID)
+}
+
+func (s *adsService) ListActivePlans(ctx context.Context) ([]models.AdvertisingPlan, error) {
+	return s.planRepo.ListActive(ctx)
+}
+
+func (s *adsService) ListActivePlacements(ctx context.Context) ([]models.AdPlacement, error) {
+	return s.placementRepo.ListActive(ctx)
+}
+
+func (s *adsService) CreateCampaign(ctx context.Context, userID int, input CreateCampaignInput) (*models.AdCampaignWithDetails, error) {
+	adv, err := s.advertiserRepo.GetByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.checkAdvertiserWritePermission(ctx, adv.ID, userID); err != nil {
+		return nil, err
+	}
+
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return nil, fmt.Errorf("%w: campaign name is required", ErrInvalidInput)
+	}
+	if len(name) > 200 {
+		return nil, fmt.Errorf("%w: campaign name cannot exceed 200 characters", ErrInvalidInput)
+	}
+
+	objective := strings.TrimSpace(input.Objective)
+	if !models.IsValidCampaignObjective(objective) {
+		return nil, fmt.Errorf("%w: invalid campaign objective", ErrInvalidInput)
+	}
+
+	now := time.Now().UTC()
+	if input.StartDate != nil && input.EndDate != nil {
+		if !input.EndDate.After(*input.StartDate) {
+			return nil, ErrInvalidDateRange
+		}
+	}
+	if input.EndDate != nil && !input.EndDate.After(now) {
+		return nil, fmt.Errorf("%w: campaign end date cannot be in the past", ErrInvalidDateRange)
+	}
+
+	var planSnapshot *models.PlanSnapshot
+	budgetAmount := input.BudgetAmount
+	currency := strings.ToUpper(strings.TrimSpace(input.Currency))
+	if currency == "" {
+		currency = "NGN"
+	}
+
+	if input.PlanID != nil && *input.PlanID > 0 {
+		plan, err := s.planRepo.GetByID(ctx, *input.PlanID)
+		if err != nil {
+			return nil, err
+		}
+		if !plan.IsActive {
+			return nil, ErrPlanNotActive
+		}
+
+		planSnapshot = models.SnapshotFromPlan(plan)
+		if budgetAmount <= 0 {
+			budgetAmount = plan.PriceAmount
+		}
+		currency = plan.Currency
+	}
+
+	if budgetAmount <= 0 {
+		return nil, fmt.Errorf("%w: budget amount must be greater than zero", ErrInvalidInput)
+	}
+
+	// Validate placements
+	if len(input.PlacementIDs) > 0 {
+		placements, err := s.placementRepo.GetByIDs(ctx, input.PlacementIDs)
+		if err != nil {
+			return nil, err
+		}
+		if len(placements) != len(input.PlacementIDs) {
+			return nil, fmt.Errorf("%w: one or more selected placements do not exist", ErrInvalidInput)
+		}
+		for _, p := range placements {
+			if !p.IsActive {
+				return nil, fmt.Errorf("%w: placement %s is not currently active", ErrInvalidInput, p.Name)
+			}
+		}
+	}
+
+	campaign := &models.AdCampaign{
+		AdvertiserID: adv.ID,
+		PlanID:       input.PlanID,
+		Name:         name,
+		Objective:    objective,
+		BudgetAmount: budgetAmount,
+		Currency:     currency,
+		StartDate:    input.StartDate,
+		EndDate:      input.EndDate,
+		Status:       models.CampaignStatusDraft,
+		PlanSnapshot: planSnapshot,
+	}
+
+	created, err := s.campaignRepo.Create(ctx, campaign, input.PlacementIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.campaignRepo.GetByID(ctx, created.ID)
+}
+
+func (s *adsService) ListCampaigns(ctx context.Context, userID int) ([]models.AdCampaign, error) {
+	adv, err := s.advertiserRepo.GetByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.campaignRepo.ListByAdvertiserID(ctx, adv.ID)
+}
+
+func (s *adsService) GetCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaignWithDetails, error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+
+	auth, _, err := s.advertiserRepo.IsAuthorized(ctx, details.AdvertiserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !auth {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	return details, nil
+}
+
+func (s *adsService) UpdateCampaign(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.checkAdvertiserWritePermission(ctx, details.AdvertiserID, userID); err != nil {
+		return nil, err
+	}
+
+	// Reject privileged status transitions (self-approval or direct rejection by advertiser)
+	if input.Status != nil && (*input.Status == models.CampaignStatusApproved || *input.Status == models.CampaignStatusRejected) {
+		return nil, repository.ErrPrivilegedTransition
+	}
+
+	// Validate date range updates
+	if input.StartDate != nil && input.EndDate != nil {
+		if !input.EndDate.After(*input.StartDate) {
+			return nil, ErrInvalidDateRange
+		}
+	} else if input.StartDate != nil && details.EndDate != nil {
+		if !details.EndDate.After(*input.StartDate) {
+			return nil, ErrInvalidDateRange
+		}
+	} else if input.EndDate != nil && details.StartDate != nil {
+		if !input.EndDate.After(*details.StartDate) {
+			return nil, ErrInvalidDateRange
+		}
+	}
+
+	if input.Objective != nil && !models.IsValidCampaignObjective(*input.Objective) {
+		return nil, fmt.Errorf("%w: invalid campaign objective", ErrInvalidInput)
+	}
+
+	// Enforce deliverability prerequisites before campaign activation
+	if input.Status != nil && *input.Status == models.CampaignStatusActive {
+		totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID)
+		if err != nil {
+			return nil, err
+		}
+		approvedCreatives, err := s.creativeRepo.CountApprovedForCampaign(ctx, campaignID)
+		if err != nil {
+			return nil, err
+		}
+		activePlacements, err := s.placementRepo.CountActiveForCampaign(ctx, campaignID)
+		if err != nil {
+			return nil, err
+		}
+
+		deliverability := details.CheckDeliverability(totalPaid, approvedCreatives, activePlacements, time.Now().UTC())
+		if !deliverability.IsDeliverable {
+			return nil, fmt.Errorf("%w: %s", repository.ErrCampaignNotEligibleUpdate, strings.Join(deliverability.Reasons, "; "))
+		}
+	}
+
+	if len(input.PlacementIDs) > 0 {
+		placements, err := s.placementRepo.GetByIDs(ctx, input.PlacementIDs)
+		if err != nil {
+			return nil, err
+		}
+		if len(placements) != len(input.PlacementIDs) {
+			return nil, fmt.Errorf("%w: one or more selected placements do not exist", ErrInvalidInput)
+		}
+		for _, p := range placements {
+			if !p.IsActive {
+				return nil, fmt.Errorf("%w: placement %s is inactive", ErrInvalidInput, p.Name)
+			}
+		}
+	}
+
+	return s.campaignRepo.UpdatePermitted(ctx, campaignID, details.AdvertiserID, input)
+}
+
+func (s *adsService) DeleteCampaign(ctx context.Context, userID int, campaignID int64) (deleted bool, softDeleted bool, err error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return false, false, err
+	}
+
+	if err := s.checkAdvertiserWritePermission(ctx, details.AdvertiserID, userID); err != nil {
+		return false, false, err
+	}
+
+	return s.campaignRepo.DeleteDraftOrSoftDelete(ctx, campaignID, details.AdvertiserID)
+}
+
+func (s *adsService) AddCreative(ctx context.Context, userID int, campaignID int64, input AddCreativeInput) (*models.AdCreative, error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.checkAdvertiserWritePermission(ctx, details.AdvertiserID, userID); err != nil {
+		return nil, err
+	}
+
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return nil, fmt.Errorf("%w: creative name is required", ErrInvalidInput)
+	}
+
+	mediaType := strings.TrimSpace(input.MediaType)
+	if !models.IsValidCreativeMediaType(mediaType) {
+		return nil, fmt.Errorf("%w: invalid media type: %s", ErrInvalidInput, mediaType)
+	}
+
+	if err := ValidateDestinationURL(input.DestinationURL); err != nil {
+		return nil, err
+	}
+
+	if err := ValidateCreativeMediaURL(input.PublicURL); err != nil {
+		return nil, err
+	}
+
+	if err := ValidateR2StorageKey(input.R2Key, details.AdvertiserID, campaignID); err != nil {
+		return nil, err
+	}
+
+	bucket := strings.TrimSpace(input.R2Bucket)
+	if bucket == "" {
+		return nil, fmt.Errorf("%w: storage bucket is required", ErrInvalidInput)
+	}
+
+	creative := &models.AdCreative{
+		CampaignID:       campaignID,
+		Name:             name,
+		MediaType:        mediaType,
+		MIMEType:         strings.TrimSpace(input.MIMEType),
+		R2Key:            strings.TrimSpace(input.R2Key),
+		R2Bucket:         bucket,
+		PublicURL:        strings.TrimSpace(input.PublicURL),
+		FileSizeBytes:    input.FileSizeBytes,
+		Width:            input.Width,
+		Height:           input.Height,
+		DurationSeconds:  input.DurationSeconds,
+		DestinationURL:   strings.TrimSpace(input.DestinationURL),
+		ModerationStatus: models.ModerationPending,
+	}
+
+	return s.creativeRepo.Create(ctx, creative)
+}
+
+func (s *adsService) ListCreatives(ctx context.Context, userID int, campaignID int64) ([]models.AdCreative, error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+
+	auth, _, err := s.advertiserRepo.IsAuthorized(ctx, details.AdvertiserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !auth {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	return s.creativeRepo.ListByCampaignID(ctx, campaignID)
+}
+
+func (s *adsService) DeleteCreative(ctx context.Context, userID int, campaignID int64, creativeID int64) error {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.checkAdvertiserWritePermission(ctx, details.AdvertiserID, userID); err != nil {
+		return err
+	}
+
+	return s.creativeRepo.Delete(ctx, creativeID, campaignID)
+}
+
+func (s *adsService) ListCampaignPayments(ctx context.Context, userID int, campaignID int64) ([]models.AdPayment, error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+
+	auth, _, err := s.advertiserRepo.IsAuthorized(ctx, details.AdvertiserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !auth {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	return s.paymentRepo.ListByCampaignID(ctx, campaignID)
+}
+
+func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error) {
+	if file == nil {
+		return nil, errors.New("file is required")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("%w: creative name is required", ErrInvalidInput)
+	}
+	if err := ValidateDestinationURL(destinationURL); err != nil {
+		return nil, err
+	}
+
+	campaign, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkAdvertiserWritePermission(ctx, campaign.AdvertiserID, userID); err != nil {
+		return nil, err
+	}
+
+	cleanCT := strings.ToLower(strings.TrimSpace(contentType))
+	var mediaType string
+	switch {
+	case strings.HasPrefix(cleanCT, "image/"):
+		mediaType = "image"
+	case strings.HasPrefix(cleanCT, "video/"):
+		mediaType = "video"
+	default:
+		ext := strings.ToLower(filepath.Ext(filename))
+		if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" {
+			mediaType = "image"
+			cleanCT = "image/" + strings.TrimPrefix(ext, ".")
+		} else if ext == ".mp4" || ext == ".webm" || ext == ".mov" {
+			mediaType = "video"
+			cleanCT = "video/mp4"
+		} else {
+			return nil, fmt.Errorf("%w: creative must be an image (jpg, png, webp) or video (mp4, webm)", ErrInvalidInput)
+		}
+	}
+
+	folder := fmt.Sprintf("ads/campaigns/%d", campaignID)
+	var publicURL, r2Key, r2Bucket string
+	var sizeBytes int64
+
+	if s.mediaStorage != nil {
+		var uploadRes MediaUploadResult
+		if mediaType == "video" {
+			uploadRes, err = s.mediaStorage.UploadVideo(ctx, file, filename, folder)
+		} else {
+			uploadRes, err = s.mediaStorage.UploadImage(ctx, file, filename, folder)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("storage upload failed: %w", err)
+		}
+		publicURL = uploadRes.URL
+		r2Key = uploadRes.Key
+		if r2Key == "" {
+			r2Key = uploadRes.PublicID
+		}
+		r2Bucket = "salemx-r2"
+		sizeBytes = uploadRes.SizeBytes
+	} else {
+		tokenBytes := make([]byte, 8)
+		_, _ = rand.Read(tokenBytes)
+		randToken := hex.EncodeToString(tokenBytes)
+		cleanBase := sanitizeFilenamePart(strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename)))
+		ext := filepath.Ext(filename)
+		r2Key = fmt.Sprintf("%s/%s-%s%s", folder, randToken, cleanBase, ext)
+		r2Bucket = "salemx-r2"
+		publicURL = fmt.Sprintf("https://pub-salemx.r2.dev/%s", r2Key)
+		sizeBytes = 1024
+	}
+
+	creative := &models.AdCreative{
+		CampaignID:       campaignID,
+		Name:             name,
+		MediaType:        mediaType,
+		MIMEType:         cleanCT,
+		R2Key:            r2Key,
+		R2Bucket:         r2Bucket,
+		PublicURL:        publicURL,
+		FileSizeBytes:    sizeBytes,
+		DestinationURL:   destinationURL,
+		ModerationStatus: models.ModerationPending,
+	}
+
+	return s.creativeRepo.Create(ctx, creative)
+}
+
+func (s *adsService) ListMyPayments(ctx context.Context, userID int) ([]models.AdPayment, error) {
+	adv, err := s.advertiserRepo.GetByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.paymentRepo.ListByAdvertiserID(ctx, adv.ID)
+}
