@@ -10,6 +10,7 @@ import { PlatformSettingsProvider } from './context/PlatformSettingsContext'
 import { PlaylistProvider } from './context/PlaylistContext'
 import { AdvertiserProvider } from './context/AdvertiserContext'
 import './index.css'
+import './App.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

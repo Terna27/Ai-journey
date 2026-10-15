@@ -53,6 +53,8 @@ import SearchPage from "./pages/SearchPage";
 import UploadPage from "./pages/UploadPage";
 import VerifyEmailPage from "./pages/VerifyEmailPage";
 
+import "./App.css";
+
 import LibraryPage from "./pages/LibraryPage";
 
 import AdvertiseLandingPage from "./pages/ads/AdvertiseLandingPage";

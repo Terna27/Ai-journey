@@ -166,6 +166,7 @@ function AppLayout() {
                 src={logoURL}
                 alt=""
                 className="brand-logo"
+                style={{ width: '100%', height: '100%', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
               />
             ) : (
               <span className="brand-fallback-letter">
@@ -563,6 +564,7 @@ function AppLayout() {
               <img
                 src={logoURL}
                 alt=""
+                style={{ width: '100%', height: '100%', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }}
               />
             ) : (
               platformName

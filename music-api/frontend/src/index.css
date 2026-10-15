@@ -3188,3 +3188,48 @@ video {
     font-size: 9px;
   }
 }
+
+/* =========================================================
+   CORE BRAND LOGO SIZE SAFEGUARDS
+   Ensures brand logos never exceed their containing badges.
+   ========================================================= */
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  max-width: 32px;
+  max-height: 32px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brand-logo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 32px;
+  max-height: 32px;
+  object-fit: contain;
+}
+
+.mobile-header-logo {
+  width: 32px;
+  height: 32px;
+  max-width: 32px;
+  max-height: 32px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mobile-header-logo img {
+  width: 100%;
+  height: 100%;
+  max-width: 32px;
+  max-height: 32px;
+  object-fit: contain;
+}
