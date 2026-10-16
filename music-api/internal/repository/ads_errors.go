@@ -23,4 +23,8 @@ var (
 	ErrUntrustedMediaOrigin          = errors.New("creative media URL is not from a trusted origin")
 	ErrInvalidInput                  = errors.New("invalid input parameter")
 	ErrInvalidDateRange              = errors.New("end date must be after start date")
+	ErrPlanHasCampaigns              = errors.New("cannot delete plan referenced by existing campaigns; deactivate it instead")
+	ErrPlanSlugConflict              = errors.New("a plan with this slug already exists")
+	ErrInvalidStatusTransition       = errors.New("invalid status transition")
 )
+

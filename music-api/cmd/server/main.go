@@ -3274,6 +3274,14 @@ func main() {
 	adsHandler := handler.NewAdsHandler(adsService)
 	adsPaymentHandler := handler.NewAdsPaymentHandler(paystackAdsService)
 
+	adminAdsRepo := repository.NewAdminAdsRepository(db.Pool)
+	adminAdsService := services.NewAdminAdsService(adminAdsRepo, adPlanRepo, adPlacementRepo)
+	adminAdsHandler := handler.NewAdminAdsHandler(adminAdsService)
+
+	adminAdsAuth := func(fn http.HandlerFunc) http.Handler {
+		return middleware.JWTAuth(jwtService, middleware.RequireAdmin(userRepo, fn))
+	}
+
 	adsAuth := func(fn http.HandlerFunc) http.Handler {
 		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
 	}
@@ -3306,6 +3314,31 @@ func main() {
 	mux.HandleFunc("POST /api/v1/ads/payments/paystack/webhook", adsPaymentHandler.PaystackWebhook)
 	mux.Handle("GET /api/v1/ads/campaigns/{id}/payments", adsAuth(adsHandler.ListCampaignPayments))
 	mux.Handle("GET /api/v1/ads/payments", adsAuth(adsHandler.ListMyPayments))
+
+	// Admin Advertising Management
+	mux.Handle("GET /api/v1/admin/advertising/overview", adminAdsAuth(adminAdsHandler.GetOverview))
+
+	mux.Handle("GET /api/v1/admin/advertising/plans", adminAdsAuth(adminAdsHandler.ListPlans))
+	mux.Handle("POST /api/v1/admin/advertising/plans", adminAdsAuth(adminAdsHandler.CreatePlan))
+	mux.Handle("GET /api/v1/admin/advertising/plans/{id}", adminAdsAuth(adminAdsHandler.GetPlan))
+	mux.Handle("PATCH /api/v1/admin/advertising/plans/{id}", adminAdsAuth(adminAdsHandler.UpdatePlan))
+	mux.Handle("POST /api/v1/admin/advertising/plans/{id}/activate", adminAdsAuth(adminAdsHandler.ActivatePlan))
+	mux.Handle("POST /api/v1/admin/advertising/plans/{id}/deactivate", adminAdsAuth(adminAdsHandler.DeactivatePlan))
+	mux.Handle("DELETE /api/v1/admin/advertising/plans/{id}", adminAdsAuth(adminAdsHandler.DeletePlan))
+
+	mux.Handle("GET /api/v1/admin/advertising/campaigns", adminAdsAuth(adminAdsHandler.ListCampaigns))
+	mux.Handle("POST /api/v1/admin/advertising/campaigns/{id}/approve", adminAdsAuth(adminAdsHandler.ApproveCampaign))
+	mux.Handle("POST /api/v1/admin/advertising/campaigns/{id}/reject", adminAdsAuth(adminAdsHandler.RejectCampaign))
+	mux.Handle("POST /api/v1/admin/advertising/campaigns/{id}/pause", adminAdsAuth(adminAdsHandler.PauseCampaign))
+
+	mux.Handle("GET /api/v1/admin/advertising/creatives", adminAdsAuth(adminAdsHandler.ListCreatives))
+	mux.Handle("POST /api/v1/admin/advertising/creatives/{id}/approve", adminAdsAuth(adminAdsHandler.ApproveCreative))
+	mux.Handle("POST /api/v1/admin/advertising/creatives/{id}/reject", adminAdsAuth(adminAdsHandler.RejectCreative))
+
+	mux.Handle("GET /api/v1/admin/advertising/placements", adminAdsAuth(adminAdsHandler.ListPlacements))
+	mux.Handle("PATCH /api/v1/admin/advertising/placements/{id}", adminAdsAuth(adminAdsHandler.TogglePlacement))
+
+	mux.Handle("GET /api/v1/admin/advertising/payments", adminAdsAuth(adminAdsHandler.ListPayments))
 
 	// =========================
 	// CORS

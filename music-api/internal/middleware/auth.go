@@ -478,6 +478,18 @@ func WithUserID(
 	)
 }
 
+// WithPlatformRole returns a context carrying a platform role.
+func WithPlatformRole(
+	ctx context.Context,
+	role string,
+) context.Context {
+	return context.WithValue(
+		ctx,
+		platformRoleKey,
+		role,
+	)
+}
+
 func UserIDFromContext(
 	ctx context.Context,
 ) (int, bool) {

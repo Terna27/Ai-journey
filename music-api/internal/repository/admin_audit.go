@@ -46,6 +46,17 @@ const (
 	AuditActionCatalogImportPreflight      = "catalog.import.preflight"
 	AuditActionCatalogImportExecutionBegin = "catalog.import.execution.begin"
 	AuditActionCatalogImportExecutionEnd   = "catalog.import.execution.end"
+	AuditActionAdPlanCreate                = "ad_plan.create"
+	AuditActionAdPlanUpdate                = "ad_plan.update"
+	AuditActionAdPlanActivate              = "ad_plan.activate"
+	AuditActionAdPlanDeactivate            = "ad_plan.deactivate"
+	AuditActionAdPlanDelete                = "ad_plan.delete"
+	AuditActionAdCampaignApprove           = "ad_campaign.approve"
+	AuditActionAdCampaignReject            = "ad_campaign.reject"
+	AuditActionAdCampaignPause             = "ad_campaign.pause"
+	AuditActionAdCreativeApprove           = "ad_creative.approve"
+	AuditActionAdCreativeReject            = "ad_creative.reject"
+	AuditActionAdPlacementToggle           = "ad_placement.toggle"
 )
 
 // AuditTarget types name what an action was applied to. They
@@ -61,6 +72,10 @@ const (
 	AuditTargetLiveBroadcast    = "LIVE_BROADCAST"
 	AuditTargetReport           = "REPORT"
 	AuditTargetCatalogImport    = "CATALOG_IMPORT"
+	AuditTargetAdPlan           = "AD_PLAN"
+	AuditTargetAdCampaign       = "AD_CAMPAIGN"
+	AuditTargetAdCreative       = "AD_CREATIVE"
+	AuditTargetAdPlacement      = "AD_PLACEMENT"
 )
 
 // AuditEntry is the write-side audit record. It is inserted

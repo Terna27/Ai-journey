@@ -134,6 +134,8 @@ type AdvertisingPlan struct {
 	DurationDays int       `json:"duration_days"`
 	Features     []string  `json:"features"`
 	IsActive     bool      `json:"is_active"`
+	IsFeatured   bool      `json:"is_featured"`
+	SortOrder    int       `json:"sort_order"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -451,3 +453,69 @@ func ParseFeaturesJSON(raw []byte) ([]string, error) {
 	}
 	return features, nil
 }
+
+// AdminAdOverview summarizes platform-wide advertising activity and verified revenue.
+type AdminAdOverview struct {
+	TotalAdvertisers  int       `json:"total_advertisers"`
+	TotalCampaigns    int       `json:"total_campaigns"`
+	PendingCampaigns  int       `json:"pending_campaigns"`
+	ActiveCampaigns   int       `json:"active_campaigns"`
+	TotalRevenueMinor int64     `json:"total_revenue_minor"`
+	PendingPayments   int       `json:"pending_payments"`
+	ApprovedCreatives int       `json:"approved_creatives"`
+	RejectedCreatives int       `json:"rejected_creatives"`
+	GeneratedAt       time.Time `json:"generated_at"`
+}
+
+// AdminCampaignSummary provides extended campaign info for moderation and oversight.
+type AdminCampaignSummary struct {
+	AdCampaign
+	AdvertiserName  string `json:"advertiser_name"`
+	AdvertiserEmail string `json:"advertiser_email"`
+	AccountType     string `json:"account_type"`
+	TotalPaidAmount int64  `json:"total_paid_amount"`
+	CreativesCount  int    `json:"creatives_count"`
+	PlacementsCount int    `json:"placements_count"`
+}
+
+// AdminCreativeSummary embeds creative asset info with campaign and advertiser names.
+type AdminCreativeSummary struct {
+	AdCreative
+	CampaignName   string `json:"campaign_name"`
+	AdvertiserName string `json:"advertiser_name"`
+}
+
+// AdminPaymentSummary provides transaction records with campaign and advertiser metadata.
+type AdminPaymentSummary struct {
+	AdPayment
+	CampaignName    string `json:"campaign_name"`
+	AdvertiserName  string `json:"advertiser_name"`
+	AdvertiserEmail string `json:"advertiser_email"`
+}
+
+// CreateAdvertisingPlanInput defines payloads for creating an advertising package.
+type CreateAdvertisingPlanInput struct {
+	Name         string   `json:"name"`
+	Slug         string   `json:"slug"`
+	Description  string   `json:"description"`
+	PriceAmount  int64    `json:"price_amount"` // minor currency units (e.g. kobo)
+	Currency     string   `json:"currency"`
+	DurationDays int      `json:"duration_days"`
+	Features     []string `json:"features"`
+	IsActive     bool     `json:"is_active"`
+	IsFeatured   bool     `json:"is_featured"`
+	SortOrder    int      `json:"sort_order"`
+}
+
+// UpdateAdvertisingPlanInput defines partial updates for an advertising package.
+type UpdateAdvertisingPlanInput struct {
+	Name         *string   `json:"name,omitempty"`
+	Description  *string   `json:"description,omitempty"`
+	PriceAmount  *int64    `json:"price_amount,omitempty"`
+	DurationDays *int      `json:"duration_days,omitempty"`
+	Features     *[]string `json:"features,omitempty"`
+	IsActive     *bool     `json:"is_active,omitempty"`
+	IsFeatured   *bool     `json:"is_featured,omitempty"`
+	SortOrder    *int      `json:"sort_order,omitempty"`
+}
+

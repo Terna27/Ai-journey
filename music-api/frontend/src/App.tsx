@@ -17,6 +17,12 @@ import AdminPodcastsPage from "./pages/admin/AdminPodcastsPage";
 import AdminPromotionsPage from "./pages/admin/AdminPromotionsPage";
 import AdminReportsPage from "./pages/admin/AdminReportsPage";
 import AdminUsersPage from "./pages/admin/AdminUsersPage";
+import AdminAdsOverviewPage from "./pages/admin/advertising/AdminAdsOverviewPage";
+import AdminAdsPlansPage from "./pages/admin/advertising/AdminAdsPlansPage";
+import AdminAdsCampaignsPage from "./pages/admin/advertising/AdminAdsCampaignsPage";
+import AdminAdsCreativesPage from "./pages/admin/advertising/AdminAdsCreativesPage";
+import AdminAdsPlacementsPage from "./pages/admin/advertising/AdminAdsPlacementsPage";
+import AdminAdsPaymentsPage from "./pages/admin/advertising/AdminAdsPaymentsPage";
 
 import CreatorAudiencePage from "./pages/creator/CreatorAudiencePage";
 import CreatorLivePage from "./pages/creator/CreatorLivePage";
@@ -191,6 +197,13 @@ function App() {
             path="/admin/settings/branding"
             element={<AdminBrandingPage />}
           />
+
+          <Route path="/admin/advertising" element={<AdminAdsOverviewPage />} />
+          <Route path="/admin/advertising/plans" element={<AdminAdsPlansPage />} />
+          <Route path="/admin/advertising/campaigns" element={<AdminAdsCampaignsPage />} />
+          <Route path="/admin/advertising/creatives" element={<AdminAdsCreativesPage />} />
+          <Route path="/admin/advertising/placements" element={<AdminAdsPlacementsPage />} />
+          <Route path="/admin/advertising/payments" element={<AdminAdsPaymentsPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

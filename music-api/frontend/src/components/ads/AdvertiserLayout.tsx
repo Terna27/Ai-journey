@@ -36,7 +36,7 @@ export function AdvertiserLayout() {
         to="/login"
         replace
         state={{
-          from: location.pathname,
+          from: location.pathname + location.search,
           message: 'Please log in to access the Salemx Advertiser Portal.',
         }}
       />

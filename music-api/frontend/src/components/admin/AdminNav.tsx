@@ -127,6 +127,13 @@ function AdminNav() {
         Audit Log
       </NavLink>
 
+      <NavLink
+        to="/admin/advertising"
+        className={tabClass}
+      >
+        Advertising
+      </NavLink>
+
       {isSuperAdmin && (
         <NavLink
           to="/admin/promotions"

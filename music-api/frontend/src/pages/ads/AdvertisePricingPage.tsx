@@ -24,6 +24,7 @@ export default function AdvertisePricingPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [selectedPlanForOnboarding, setSelectedPlanForOnboarding] = useState<AdvertisingPlan | null>(null);
 
   useEffect(() => {
     const prevBg = document.body.style.backgroundColor;
@@ -71,6 +72,7 @@ export default function AdvertisePricingPage() {
     }
 
     if (!hasAdvertiserAccount) {
+      setSelectedPlanForOnboarding(plan);
       setIsOnboardingOpen(true);
       return;
     }
@@ -184,24 +186,25 @@ export default function AdvertisePricingPage() {
           </div>
         ) : (
           <div className="ad-pricing-grid" style={{ maxWidth: 1100, margin: '0 auto 50px' }}>
-            {plans.map((plan, index) => {
+            {plans.map((plan) => {
               const isInactive = !plan.is_active;
-              const isMiddle = index === 1;
+              const isFeatured = Boolean(plan.is_featured);
 
               return (
                 <div
                   key={plan.id}
-                  className={`ad-plan-card ${isMiddle ? 'featured' : ''}`}
+                  className={`ad-plan-card ${isFeatured ? 'featured' : ''} ${isInactive ? 'inactive' : ''}`}
                   style={{
                     opacity: isInactive ? 0.88 : 1,
+                    position: 'relative',
                   }}
                 >
                   {isInactive ? (
                     <span className="ad-badge ad-badge-draft" style={{ position: 'absolute', top: 18, right: 18 }}>
-                      Pricing In Review
+                      Currently Unavailable
                     </span>
-                  ) : isMiddle ? (
-                    <span className="ad-plan-badge">Popular</span>
+                  ) : isFeatured ? (
+                    <span className="ad-plan-badge">Featured</span>
                   ) : null}
 
                   <h3 className="ad-plan-name">{plan.name}</h3>
@@ -252,13 +255,21 @@ export default function AdvertisePricingPage() {
 
                   <button
                     type="button"
-                    className={`ad-btn ${isInactive ? 'ad-btn-secondary' : isMiddle ? 'ad-btn-primary' : 'ad-btn-outline'} ad-btn-lg`}
+                    className={`ad-btn ${isInactive ? 'ad-btn-secondary' : isFeatured ? 'ad-btn-primary' : 'ad-btn-outline'} ad-btn-lg`}
                     disabled={isInactive}
+                    aria-disabled={isInactive}
+                    aria-label={isInactive ? `${plan.name} is currently unavailable` : `Select ${plan.name} package`}
                     onClick={() => handleSelectPlan(plan)}
-                    style={{ width: '100%' }}
+                    style={{ width: '100%', cursor: isInactive ? 'not-allowed' : 'pointer' }}
                   >
-                    {isInactive ? 'Plan Currently Unavailable' : 'Select Package'}
+                    {isInactive ? 'Currently Unavailable' : isFeatured ? 'Advertise Now' : 'Get Started'}
                   </button>
+
+                  {isInactive && (
+                    <p style={{ margin: '8px 0 0', fontSize: '0.78rem', color: 'var(--ad-text-muted)', textAlign: 'center' }}>
+                      This package is awaiting administrator activation and is not available for purchase.
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -287,8 +298,18 @@ export default function AdvertisePricingPage() {
 
       <AdvertiserOnboardingModal
         isOpen={isOnboardingOpen}
-        onClose={() => setIsOnboardingOpen(false)}
-        onSuccess={() => setIsOnboardingOpen(false)}
+        onClose={() => {
+          setIsOnboardingOpen(false);
+          setSelectedPlanForOnboarding(null);
+        }}
+        onSuccess={() => {
+          setIsOnboardingOpen(false);
+          if (selectedPlanForOnboarding) {
+            navigate(`/advertiser/campaigns/new?plan_id=${selectedPlanForOnboarding.id}`);
+          } else {
+            navigate('/advertiser/dashboard');
+          }
+        }}
       />
     </div>
   );

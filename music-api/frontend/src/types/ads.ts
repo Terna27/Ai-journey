@@ -31,6 +31,8 @@ export type AdvertisingPlan = {
   duration_days: number;
   features: string[];
   is_active: boolean;
+  is_featured?: boolean;
+  sort_order?: number;
   created_at: string;
   updated_at: string;
 };
@@ -223,5 +225,61 @@ export type VerifyPaymentResult = {
   payment: AdPayment;
   campaign: AdCampaign;
   funding: CampaignFundingSummary;
+};
+
+export type AdminAdOverview = {
+  total_advertisers: number;
+  total_campaigns: number;
+  pending_campaigns: number;
+  active_campaigns: number;
+  total_revenue_minor: number;
+  pending_payments: number;
+  approved_creatives: number;
+  rejected_creatives: number;
+  generated_at: string;
+};
+
+export type AdminCampaignSummary = AdCampaign & {
+  advertiser_name: string;
+  advertiser_email: string;
+  account_type: AdvertiserAccountType;
+  total_paid_amount: number;
+  creatives_count: number;
+  placements_count: number;
+};
+
+export type AdminCreativeSummary = AdCreative & {
+  campaign_name: string;
+  advertiser_name: string;
+};
+
+export type AdminPaymentSummary = AdPayment & {
+  campaign_name: string;
+  advertiser_name: string;
+  advertiser_email: string;
+};
+
+export type CreateAdvertisingPlanInput = {
+  name: string;
+  slug?: string;
+  description: string;
+  price_amount: number;
+  currency: string;
+  duration_days: number;
+  features: string[];
+  is_active: boolean;
+  is_featured: boolean;
+  sort_order: number;
+};
+
+export type UpdateAdvertisingPlanInput = {
+  name?: string;
+  description?: string;
+  price_amount?: number;
+  duration_days?: number;
+  features?: string[];
+  is_active?: boolean;
+  is_featured?: boolean;
+  sort_order?: number;
 };
 
