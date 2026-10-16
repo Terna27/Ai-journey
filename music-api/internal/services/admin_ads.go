@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 
@@ -27,8 +28,8 @@ type AdminAdsService interface {
 	// Plans
 	ListPlans(ctx context.Context) ([]models.AdvertisingPlan, error)
 	GetPlan(ctx context.Context, id int64) (*models.AdvertisingPlan, error)
-	CreatePlan(ctx context.Context, actorUserID int, input models.CreateAdvertisingPlanInput) (*models.AdvertisingPlan, error)
-	UpdatePlan(ctx context.Context, actorUserID int, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error)
+	CreatePlan(ctx context.Context, actor AdminActor, input models.CreateAdvertisingPlanInput) (*models.AdvertisingPlan, error)
+	UpdatePlan(ctx context.Context, actor AdminActor, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error)
 	SetPlanActive(ctx context.Context, actorUserID int, id int64, isActive bool) (*models.AdvertisingPlan, error)
 	DeletePlan(ctx context.Context, actorUserID int, id int64) error
 
@@ -49,6 +50,33 @@ type AdminAdsService interface {
 
 	// Payments
 	ListPayments(ctx context.Context, status string, limit, offset int) ([]models.AdminPaymentSummary, int, error)
+}
+
+func resolveAndValidatePrice(priceAmount *int64, priceNaira *float64) (*int64, error) {
+	if priceNaira != nil {
+		if *priceNaira <= 0 {
+			return nil, fmt.Errorf("%w: price amount must be greater than zero", ErrInvalidInput)
+		}
+		koboFloat := *priceNaira * 100
+		roundedKobo := math.Round(koboFloat)
+		if math.Abs(koboFloat-roundedKobo) > 1e-4 {
+			return nil, fmt.Errorf("%w: price cannot have more than two decimal places", ErrInvalidInput)
+		}
+		kobo := int64(roundedKobo)
+		if kobo <= 0 {
+			return nil, fmt.Errorf("%w: price amount must be greater than zero", ErrInvalidInput)
+		}
+		return &kobo, nil
+	}
+
+	if priceAmount != nil {
+		if *priceAmount <= 0 {
+			return nil, fmt.Errorf("%w: price amount must be greater than zero", ErrInvalidInput)
+		}
+		return priceAmount, nil
+	}
+
+	return nil, nil
 }
 
 type adminAdsService struct {
@@ -81,14 +109,28 @@ func (s *adminAdsService) GetPlan(ctx context.Context, id int64) (*models.Advert
 	return s.planRepo.GetByID(ctx, id)
 }
 
-func (s *adminAdsService) CreatePlan(ctx context.Context, actorUserID int, input models.CreateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
+func (s *adminAdsService) CreatePlan(ctx context.Context, actor AdminActor, input models.CreateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
 		return nil, fmt.Errorf("%w: plan name is required", ErrInvalidInput)
 	}
-	if input.PriceAmount < 0 {
-		return nil, fmt.Errorf("%w: price amount cannot be negative", ErrInvalidInput)
+
+	var priceInput *int64
+	if input.PriceAmount != 0 {
+		priceInput = &input.PriceAmount
 	}
+	resolvedPrice, err := resolveAndValidatePrice(priceInput, input.PriceNaira)
+	if err != nil {
+		return nil, err
+	}
+	if resolvedPrice == nil || *resolvedPrice <= 0 {
+		return nil, fmt.Errorf("%w: price amount must be greater than zero", ErrInvalidInput)
+	}
+
+	if actor.PlatformRole != models.PlatformRoleSuperAdmin {
+		return nil, ErrAdminInsufficientPrivilege
+	}
+
 	if input.DurationDays <= 0 {
 		return nil, fmt.Errorf("%w: duration days must be greater than zero", ErrInvalidInput)
 	}
@@ -118,7 +160,7 @@ func (s *adminAdsService) CreatePlan(ctx context.Context, actorUserID int, input
 		Name:         name,
 		Slug:         slug,
 		Description:  strings.TrimSpace(input.Description),
-		PriceAmount:  input.PriceAmount,
+		PriceAmount:  *resolvedPrice,
 		Currency:     currency,
 		DurationDays: input.DurationDays,
 		Features:     features,
@@ -127,13 +169,25 @@ func (s *adminAdsService) CreatePlan(ctx context.Context, actorUserID int, input
 		SortOrder:    input.SortOrder,
 	}
 
-	return s.planRepo.Create(ctx, plan, actorUserID)
+	return s.planRepo.Create(ctx, plan, actor.UserID)
 }
 
-func (s *adminAdsService) UpdatePlan(ctx context.Context, actorUserID int, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
+func (s *adminAdsService) UpdatePlan(ctx context.Context, actor AdminActor, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
 	existing, err := s.planRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+
+	resolvedPrice, err := resolveAndValidatePrice(input.PriceAmount, input.PriceNaira)
+	if err != nil {
+		return nil, err
+	}
+
+	if resolvedPrice != nil && *resolvedPrice != existing.PriceAmount {
+		if actor.PlatformRole != models.PlatformRoleSuperAdmin {
+			return nil, ErrAdminInsufficientPrivilege
+		}
+		existing.PriceAmount = *resolvedPrice
 	}
 
 	if input.Name != nil {
@@ -145,12 +199,6 @@ func (s *adminAdsService) UpdatePlan(ctx context.Context, actorUserID int, id in
 	}
 	if input.Description != nil {
 		existing.Description = strings.TrimSpace(*input.Description)
-	}
-	if input.PriceAmount != nil {
-		if *input.PriceAmount < 0 {
-			return nil, fmt.Errorf("%w: price amount cannot be negative", ErrInvalidInput)
-		}
-		existing.PriceAmount = *input.PriceAmount
 	}
 	if input.DurationDays != nil {
 		if *input.DurationDays <= 0 {
@@ -171,7 +219,7 @@ func (s *adminAdsService) UpdatePlan(ctx context.Context, actorUserID int, id in
 		existing.SortOrder = *input.SortOrder
 	}
 
-	return s.planRepo.Update(ctx, existing, actorUserID)
+	return s.planRepo.Update(ctx, existing, actor.UserID)
 }
 
 func (s *adminAdsService) SetPlanActive(ctx context.Context, actorUserID int, id int64, isActive bool) (*models.AdvertisingPlan, error) {

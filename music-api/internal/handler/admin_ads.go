@@ -23,6 +23,8 @@ func NewAdminAdsHandler(service services.AdminAdsService) *AdminAdsHandler {
 
 func writeAdminAdsError(w http.ResponseWriter, operation string, err error) {
 	switch {
+	case errors.Is(err, services.ErrAdminInsufficientPrivilege):
+		WriteError(w, http.StatusForbidden, "SUPER_ADMIN_REQUIRED", "this action requires super administrator privileges")
 	case errors.Is(err, repository.ErrPlanHasCampaigns):
 		WriteError(w, http.StatusConflict, "PLAN_HAS_CAMPAIGNS", err.Error())
 	case errors.Is(err, repository.ErrAdvertisingPlanNotFound):
@@ -90,7 +92,7 @@ func (h *AdminAdsHandler) CreatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, err := h.Service.CreatePlan(r.Context(), actor.UserID, input)
+	plan, err := h.Service.CreatePlan(r.Context(), actor, input)
 	if err != nil {
 		writeAdminAdsError(w, "CreatePlan", err)
 		return
@@ -114,7 +116,7 @@ func (h *AdminAdsHandler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plan, err := h.Service.UpdatePlan(r.Context(), actor.UserID, id, input)
+	plan, err := h.Service.UpdatePlan(r.Context(), actor, id, input)
 	if err != nil {
 		writeAdminAdsError(w, "UpdatePlan", err)
 		return

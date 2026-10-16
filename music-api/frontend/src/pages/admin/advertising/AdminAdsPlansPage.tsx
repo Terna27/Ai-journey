@@ -26,7 +26,7 @@ function formatMoney(amountMinor: number, currency = 'NGN'): string {
 }
 
 export default function AdminAdsPlansPage() {
-  const { token } = useAuth();
+  const { token, isSuperAdmin } = useAuth();
   const [plans, setPlans] = useState<AdvertisingPlan[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -116,9 +116,15 @@ export default function AdminAdsPlansPage() {
       return;
     }
 
-    const priceNgn = parseFloat(formPriceNgn);
-    if (isNaN(priceNgn) || priceNgn < 0) {
-      setFormError('Price must be a valid positive amount.');
+    const priceStr = formPriceNgn.trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(priceStr)) {
+      setFormError('Price must be a valid positive amount in Naira with at most two decimal places (e.g. 50 or 50.00).');
+      return;
+    }
+
+    const priceNgn = parseFloat(priceStr);
+    if (isNaN(priceNgn) || priceNgn <= 0) {
+      setFormError('Price must be greater than zero.');
       return;
     }
     const priceAmountKobo = Math.round(priceNgn * 100);
@@ -136,6 +142,16 @@ export default function AdminAdsPlansPage() {
       .map((f) => f.trim())
       .filter((f) => f.length > 0);
 
+    if (editingPlan && editingPlan.price_amount !== priceAmountKobo && !isSuperAdmin) {
+      setFormError('Only Super Administrators can modify plan pricing.');
+      return;
+    }
+
+    if (!editingPlan && !isSuperAdmin) {
+      setFormError('Only Super Administrators can create new advertising plans.');
+      return;
+    }
+
     setIsSaving(true);
     setFormError('');
 
@@ -144,13 +160,15 @@ export default function AdminAdsPlansPage() {
         const updateInput: UpdateAdvertisingPlanInput = {
           name: trimmedName,
           description: formDesc.trim(),
-          price_amount: priceAmountKobo,
           duration_days: durationDays,
           features: featuresList,
           is_active: formIsActive,
           is_featured: formIsFeatured,
           sort_order: sortOrder,
         };
+        if (isSuperAdmin) {
+          updateInput.price_amount = priceAmountKobo;
+        }
         await updateAdminAdsPlan(token, editingPlan.id, updateInput);
         setActionMessage(`Plan "${trimmedName}" updated successfully.`);
       } else {
@@ -234,13 +252,15 @@ export default function AdminAdsPlansPage() {
           <h2>Advertising Plans & Pricing</h2>
         </div>
 
-        <button
-          type="button"
-          className="admin-btn primary"
-          onClick={openCreateModal}
-        >
-          + Create New Plan
-        </button>
+        {isSuperAdmin && (
+          <button
+            type="button"
+            className="admin-btn primary"
+            onClick={openCreateModal}
+          >
+            + Create New Plan
+          </button>
+        )}
       </header>
 
       <AdminNav />
@@ -501,19 +521,30 @@ export default function AdminAdsPlansPage() {
                       Price in NGN (₦) *
                     </label>
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="decimal"
                       required
-                      min="0"
-                      step="any"
+                      disabled={Boolean(editingPlan && !isSuperAdmin)}
+                      readOnly={Boolean(editingPlan && !isSuperAdmin)}
                       className="admin-search"
-                      style={{ width: '100%' }}
-                      placeholder="25000"
+                      style={{
+                        width: '100%',
+                        opacity: editingPlan && !isSuperAdmin ? 0.6 : 1,
+                        cursor: editingPlan && !isSuperAdmin ? 'not-allowed' : 'text',
+                      }}
+                      placeholder="50.00"
                       value={formPriceNgn}
                       onChange={(e) => setFormPriceNgn(e.target.value)}
                     />
-                    <small style={{ color: 'var(--admin-text-muted, #94a3b8)', fontSize: '0.75rem' }}>
-                      Stored safely in integer kobo server-side.
-                    </small>
+                    {editingPlan && !isSuperAdmin ? (
+                      <small style={{ color: '#f59e0b', fontSize: '0.75rem', display: 'block', marginTop: 4 }}>
+                        Locked: Only Super Administrators can modify plan pricing.
+                      </small>
+                    ) : (
+                      <small style={{ color: 'var(--admin-text-muted, #94a3b8)', fontSize: '0.75rem', display: 'block', marginTop: 4 }}>
+                        Stored in integer kobo server-side (₦50.00 = 5000 kobo). Up to 2 decimal places.
+                      </small>
+                    )}
                   </div>
 
                   <div>

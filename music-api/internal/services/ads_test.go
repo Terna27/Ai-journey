@@ -1,6 +1,7 @@
 package services
 
 import (
+	"os"
 	"testing"
 )
 
@@ -49,8 +50,16 @@ func TestValidateDestinationURL(t *testing.T) {
 
 func TestValidateCreativeMediaURL(t *testing.T) {
 	validURLs := []string{
+		// Legitimate upload-generated production URLs
+		"https://media.salemx.com.ng/ads/1/banner.jpg",
+		"https://media.salemx.com.ng/ads/42/100/creative.png",
+		"https://media.salemx.com.ng:443/ads/1/banner.jpg", // explicit standard port 443
+
+		// Cloudflare R2 direct public endpoints
 		"https://salemx.r2.cloudflarestorage.com/ads/1/banner.jpg",
 		"https://pub-abc123xyz.r2.dev/ads/1/video.mp4",
+
+		// Established Salemx media origins
 		"https://cdn.salemx.com/ads/1/creative.png",
 		"https://media.salemx.com/ads/1/audio.mp3",
 	}
@@ -59,11 +68,45 @@ func TestValidateCreativeMediaURL(t *testing.T) {
 		if err := ValidateCreativeMediaURL(u); err != nil {
 			t.Fatalf("expected media URL %q to be valid, got: %v", u, err)
 		}
+		if err := ValidateCreativeMediaOrigin(u); err != nil {
+			t.Fatalf("expected ValidateCreativeMediaOrigin for %q to be valid, got: %v", u, err)
+		}
 	}
 
 	invalidURLs := []string{
 		"",
-		"http://cdn.salemx.com/ads/1/image.jpg", // HTTP rejected (must be HTTPS)
+		"   ",
+		// Unsupported scheme
+		"http://media.salemx.com.ng/ads/1/image.jpg",
+		"http://cdn.salemx.com/ads/1/image.jpg",
+		"ftp://media.salemx.com.ng/ads/1/banner.jpg",
+		"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA",
+		"javascript:alert(1)",
+
+		// Deceptive suffix & subdomain attacks
+		"https://media.salemx.com.ng.evil.example/ads/1/banner.jpg",
+		"https://media.salemx.com.ng.attacker.com/ads/1/banner.jpg",
+		"https://evil-media.salemx.com.ng/ads/1/banner.jpg",
+		"https://evil-salemx.com/ads/1/banner.jpg",
+		"https://attacker-r2.dev/ads/1/video.mp4",
+		"https://attacker.r2.dev.evil.example/ads/1/video.mp4",
+
+		// Wildcard *.salemx.com.ng rejection (only authorized media host allowed)
+		"https://random.salemx.com.ng/ads/1/banner.jpg",
+		"https://user-content.salemx.com.ng/ads/1/banner.jpg",
+		"https://api.salemx.com.ng/ads/1/banner.jpg",
+
+		// Userinfo tricks
+		"https://media.salemx.com.ng@evil.example/ads/1/banner.jpg",
+		"https://user:password@media.salemx.com.ng/ads/1/banner.jpg",
+		"https://admin@media.salemx.com.ng/ads/1/banner.jpg",
+
+		// Non-standard port attacks
+		"https://media.salemx.com.ng:8080/ads/1/banner.jpg",
+		"https://media.salemx.com.ng:1337/ads/1/banner.jpg",
+		"https://media.salemx.com.ng:80/ads/1/banner.jpg",
+
+		// Untrusted 3rd party domains
 		"https://evil-attacker.com/malicious.jpg",
 		"https://untrusted-storage.blob.core.windows.net/ads/img.png",
 		"https://s3.amazonaws.com/untrusted-bucket/img.jpg",
@@ -73,6 +116,29 @@ func TestValidateCreativeMediaURL(t *testing.T) {
 		if err := ValidateCreativeMediaURL(u); err == nil {
 			t.Fatalf("expected media URL %q to be rejected, but validation passed", u)
 		}
+		if err := ValidateCreativeMediaOrigin(u); err == nil {
+			t.Fatalf("expected ValidateCreativeMediaOrigin to reject %q, but validation passed", u)
+		}
+	}
+}
+
+func TestValidateCreativeMediaURL_DynamicConfiguredOrigin(t *testing.T) {
+	orig := os.Getenv("R2_PUBLIC_URL")
+	defer os.Setenv("R2_PUBLIC_URL", orig)
+
+	// Configure a custom R2 public domain
+	customOrigin := "https://custom-cdn.salemx.org"
+	os.Setenv("R2_PUBLIC_URL", customOrigin)
+
+	validCustom := "https://custom-cdn.salemx.org/ads/42/1/promo.jpg"
+	if err := ValidateCreativeMediaOrigin(validCustom); err != nil {
+		t.Fatalf("expected dynamically configured R2_PUBLIC_URL %q to be valid, got: %v", validCustom, err)
+	}
+
+	// Deceptive lookalike of the custom origin must still fail
+	deceptiveCustom := "https://custom-cdn.salemx.org.evil.example/ads/42/1/promo.jpg"
+	if err := ValidateCreativeMediaOrigin(deceptiveCustom); err == nil {
+		t.Fatalf("expected deceptive lookalike %q to be rejected, but passed", deceptiveCustom)
 	}
 }
 

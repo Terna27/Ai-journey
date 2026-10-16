@@ -175,40 +175,120 @@ func ValidateDestinationURL(rawURL string) error {
 	return nil
 }
 
-// isTrustedMediaHost checks if the media hostname belongs to an authorized Salemx storage domain.
-func isTrustedMediaHost(hostname string) bool {
-	trustedSuffixes := []string{
-		".r2.cloudflarestorage.com",
-		".r2.dev",
-		"salemx.com",
-		".salemx.com",
+// isTrustedMediaHost checks if the media hostname belongs to an authorized Salemx storage or CDN domain.
+func isTrustedMediaHost(hostname string, extraHosts ...string) bool {
+	hostname = strings.ToLower(strings.TrimSpace(hostname))
+	if hostname == "" {
+		return false
 	}
-	for _, suffix := range trustedSuffixes {
-		if hostname == strings.TrimPrefix(suffix, ".") || strings.HasSuffix(hostname, suffix) {
+
+	// 1. Extra hosts passed explicitly from service configuration
+	for _, eh := range extraHosts {
+		eh = strings.ToLower(strings.TrimSpace(eh))
+		if eh != "" && hostname == eh {
 			return true
 		}
 	}
+
+	// 2. Explicitly authorized Salemx media delivery hostnames
+	authorizedHosts := []string{
+		"media.salemx.com.ng",
+		"media.salemx.com",
+		"cdn.salemx.com",
+	}
+	for _, h := range authorizedHosts {
+		if hostname == h {
+			return true
+		}
+	}
+
+	// 3. Canonical configured R2 public URL hostname from environment
+	if configuredURL := strings.TrimSpace(os.Getenv("R2_PUBLIC_URL")); configuredURL != "" {
+		if parsedCfg, err := url.Parse(configuredURL); err == nil && parsedCfg.Hostname() != "" {
+			if strings.EqualFold(hostname, parsedCfg.Hostname()) {
+				return true
+			}
+		}
+	}
+
+	// 4. Authorized Cloudflare R2 direct storage domains (requires valid subdomain)
+	authorizedR2Suffixes := []string{
+		".r2.cloudflarestorage.com",
+		".r2.dev",
+	}
+	for _, suffix := range authorizedR2Suffixes {
+		if strings.HasSuffix(hostname, suffix) {
+			prefix := strings.TrimSuffix(hostname, suffix)
+			if prefix != "" && !strings.Contains(prefix, " ") && !strings.Contains(prefix, "/") {
+				return true
+			}
+		}
+	}
+
 	return false
 }
 
-// ValidateCreativeMediaURL ensures creative media URLs originate from trusted HTTPS endpoints.
-func ValidateCreativeMediaURL(mediaURL string) error {
+func validateCreativeMediaOriginWithExtra(mediaURL string, extraHosts ...string) error {
 	trimmed := strings.TrimSpace(mediaURL)
 	if trimmed == "" {
 		return fmt.Errorf("%w: creative media URL cannot be empty", ErrInvalidInput)
 	}
+
 	parsed, err := url.ParseRequestURI(trimmed)
 	if err != nil {
 		return fmt.Errorf("%w: invalid media URL format: %v", ErrInvalidInput, err)
 	}
+
+	// 1. Enforce HTTPS scheme
 	if parsed.Scheme != "https" {
 		return fmt.Errorf("%w: creative media URL must use https scheme", ErrInvalidInput)
 	}
+
+	// 2. Prohibit userinfo (prevents userinfo bypass tricks like https://media.salemx.com.ng@evil.example)
+	if parsed.User != nil {
+		return fmt.Errorf("%w: userinfo in creative media URL is prohibited", ErrInvalidInput)
+	}
+
+	// 3. Port validation (only standard HTTPS port 443 or default/empty is allowed)
+	if port := parsed.Port(); port != "" && port != "443" {
+		return fmt.Errorf("%w: non-standard port %q is prohibited for media delivery", ErrInvalidInput, port)
+	}
+
+	// 4. Hostname validation
 	hostname := strings.ToLower(parsed.Hostname())
-	if !isTrustedMediaHost(hostname) {
+	if hostname == "" {
+		return fmt.Errorf("%w: creative media URL must specify a valid hostname", ErrInvalidInput)
+	}
+
+	if !isTrustedMediaHost(hostname, extraHosts...) {
 		return fmt.Errorf("%w: media host %q is not an authorized CDN or storage origin", repository.ErrUntrustedMediaOrigin, hostname)
 	}
+
 	return nil
+}
+
+// ValidateCreativeMediaOrigin ensures creative media URLs originate from trusted HTTPS endpoints.
+func ValidateCreativeMediaOrigin(mediaURL string) error {
+	return validateCreativeMediaOriginWithExtra(mediaURL)
+}
+
+// ValidateCreativeMediaURL ensures creative media URLs originate from trusted HTTPS endpoints.
+func ValidateCreativeMediaURL(mediaURL string) error {
+	return ValidateCreativeMediaOrigin(mediaURL)
+}
+
+func (s *adsService) validateCreativeMediaURL(mediaURL string) error {
+	var extraHost string
+	if s != nil && s.mediaStorage != nil {
+		probeURL := s.mediaStorage.PublicURL("probe")
+		if parsed, err := url.Parse(probeURL); err == nil && parsed.Hostname() != "" {
+			extraHost = parsed.Hostname()
+		}
+	}
+	if extraHost != "" {
+		return validateCreativeMediaOriginWithExtra(mediaURL, extraHost)
+	}
+	return ValidateCreativeMediaOrigin(mediaURL)
 }
 
 // ValidateR2StorageKey ensures the key strictly belongs to the authorized advertiser folder.
@@ -560,7 +640,7 @@ func (s *adsService) AddCreative(ctx context.Context, userID int, campaignID int
 		return nil, err
 	}
 
-	if err := ValidateCreativeMediaURL(input.PublicURL); err != nil {
+	if err := s.validateCreativeMediaURL(input.PublicURL); err != nil {
 		return nil, err
 	}
 
@@ -727,7 +807,7 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 	if err := ValidateR2StorageKey(r2Key, campaign.AdvertiserID, campaignID); err != nil {
 		return nil, err
 	}
-	if err := ValidateCreativeMediaURL(publicURL); err != nil {
+	if err := s.validateCreativeMediaURL(publicURL); err != nil {
 		return nil, err
 	}
 

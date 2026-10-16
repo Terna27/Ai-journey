@@ -500,6 +500,7 @@ type CreateAdvertisingPlanInput struct {
 	Slug         string   `json:"slug"`
 	Description  string   `json:"description"`
 	PriceAmount  int64    `json:"price_amount"` // minor currency units (e.g. kobo)
+	PriceNaira   *float64 `json:"price_naira,omitempty"`
 	Currency     string   `json:"currency"`
 	DurationDays int      `json:"duration_days"`
 	Features     []string `json:"features"`
@@ -513,6 +514,7 @@ type UpdateAdvertisingPlanInput struct {
 	Name         *string   `json:"name,omitempty"`
 	Description  *string   `json:"description,omitempty"`
 	PriceAmount  *int64    `json:"price_amount,omitempty"`
+	PriceNaira   *float64  `json:"price_naira,omitempty"`
 	DurationDays *int      `json:"duration_days,omitempty"`
 	Features     *[]string `json:"features,omitempty"`
 	IsActive     *bool     `json:"is_active,omitempty"`

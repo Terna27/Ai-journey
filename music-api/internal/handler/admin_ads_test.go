@@ -20,8 +20,8 @@ type fakeAdminAdsService struct {
 	getOverviewFn      func(ctx context.Context) (*models.AdminAdOverview, error)
 	listPlansFn        func(ctx context.Context) ([]models.AdvertisingPlan, error)
 	getPlanFn          func(ctx context.Context, id int64) (*models.AdvertisingPlan, error)
-	createPlanFn       func(ctx context.Context, actorUserID int, input models.CreateAdvertisingPlanInput) (*models.AdvertisingPlan, error)
-	updatePlanFn       func(ctx context.Context, actorUserID int, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error)
+	createPlanFn       func(ctx context.Context, actor services.AdminActor, input models.CreateAdvertisingPlanInput) (*models.AdvertisingPlan, error)
+	updatePlanFn       func(ctx context.Context, actor services.AdminActor, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error)
 	setPlanActiveFn    func(ctx context.Context, actorUserID int, id int64, isActive bool) (*models.AdvertisingPlan, error)
 	deletePlanFn       func(ctx context.Context, actorUserID int, id int64) error
 	listCampaignsFn    func(ctx context.Context, status string, search string, limit, offset int) ([]models.AdminCampaignSummary, int, error)
@@ -70,9 +70,9 @@ func (f *fakeAdminAdsService) GetPlan(ctx context.Context, id int64) (*models.Ad
 	return &models.AdvertisingPlan{ID: id, Name: "Plan " + string(rune(id)), PriceAmount: 2500000, Currency: "NGN"}, nil
 }
 
-func (f *fakeAdminAdsService) CreatePlan(ctx context.Context, actorUserID int, input models.CreateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
+func (f *fakeAdminAdsService) CreatePlan(ctx context.Context, actor services.AdminActor, input models.CreateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
 	if f.createPlanFn != nil {
-		return f.createPlanFn(ctx, actorUserID, input)
+		return f.createPlanFn(ctx, actor, input)
 	}
 	return &models.AdvertisingPlan{
 		ID:           99,
@@ -87,9 +87,9 @@ func (f *fakeAdminAdsService) CreatePlan(ctx context.Context, actorUserID int, i
 	}, nil
 }
 
-func (f *fakeAdminAdsService) UpdatePlan(ctx context.Context, actorUserID int, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
+func (f *fakeAdminAdsService) UpdatePlan(ctx context.Context, actor services.AdminActor, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
 	if f.updatePlanFn != nil {
-		return f.updatePlanFn(ctx, actorUserID, id, input)
+		return f.updatePlanFn(ctx, actor, id, input)
 	}
 	name := "Updated Plan"
 	if input.Name != nil {
@@ -257,7 +257,7 @@ func TestAdminAdsHandler_PlansCRUD(t *testing.T) {
 		SortOrder:    4,
 	})
 	createReq := httptest.NewRequest("POST", "/api/v1/admin/advertising/plans", bytes.NewReader(createBody))
-	createReq = withAdminContext(createReq, 1, "ADMIN")
+	createReq = withAdminContext(createReq, 1, models.PlatformRoleSuperAdmin)
 	rec = httptest.NewRecorder()
 	h.CreatePlan(rec, createReq)
 	if rec.Code != http.StatusCreated {
@@ -541,4 +541,65 @@ func TestAdminAdsHandler_AuthorizationSecurity(t *testing.T) {
 		t.Errorf("expected 200 OK for active admin user, got %d: %s", rec4.Code, rec4.Body.String())
 	}
 }
+
+func TestAdminAdsHandler_PriceEditAuthorization(t *testing.T) {
+	svc := &fakeAdminAdsService{}
+	h := NewAdminAdsHandler(svc)
+
+	var lastActor services.AdminActor
+	var lastInput models.UpdateAdvertisingPlanInput
+	svc.updatePlanFn = func(ctx context.Context, actor services.AdminActor, id int64, input models.UpdateAdvertisingPlanInput) (*models.AdvertisingPlan, error) {
+		lastActor = actor
+		lastInput = input
+		if input.PriceAmount != nil && *input.PriceAmount != 2500000 {
+			if actor.PlatformRole != models.PlatformRoleSuperAdmin {
+				return nil, services.ErrAdminInsufficientPrivilege
+			}
+		}
+		return &models.AdvertisingPlan{ID: id, Name: "Updated", PriceAmount: *input.PriceAmount}, nil
+	}
+
+	// 1. Regular ADMIN tries to change price -> 403 Forbidden with SUPER_ADMIN_REQUIRED
+	newPrice := int64(5000) // ₦50.00
+	body, _ := json.Marshal(models.UpdateAdvertisingPlanInput{
+		PriceAmount: &newPrice,
+	})
+	req := httptest.NewRequest("PATCH", "/api/v1/admin/advertising/plans/1", bytes.NewReader(body))
+	req.SetPathValue("id", "1")
+	req = withAdminContext(req, 10, "ADMIN")
+	rec := httptest.NewRecorder()
+	h.UpdatePlan(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for regular admin price edit, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var errResp struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&errResp)
+	if errResp.Error.Code != "SUPER_ADMIN_REQUIRED" {
+		t.Errorf("expected error code SUPER_ADMIN_REQUIRED, got %s", errResp.Error.Code)
+	}
+
+	// 2. SUPER_ADMIN changes price -> 200 OK
+	req = httptest.NewRequest("PATCH", "/api/v1/admin/advertising/plans/1", bytes.NewReader(body))
+	req.SetPathValue("id", "1")
+	req = withAdminContext(req, 1, models.PlatformRoleSuperAdmin)
+	rec = httptest.NewRecorder()
+	h.UpdatePlan(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for super admin price edit, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if lastActor.PlatformRole != models.PlatformRoleSuperAdmin {
+		t.Errorf("expected actor platform role SUPER_ADMIN, got %s", lastActor.PlatformRole)
+	}
+	if *lastInput.PriceAmount != 5000 {
+		t.Errorf("expected price_amount 5000, got %d", *lastInput.PriceAmount)
+	}
+}
+
 
