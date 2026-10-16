@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
+  type AppStateStatus,
   Keyboard,
   Platform,
   Alert,
@@ -12,6 +14,8 @@ import {
   View,
   Linking,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useEventListener } from "expo";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { Ionicons } from "@expo/vector-icons";
 import { createReelComment } from "../../api/reels";
@@ -40,6 +44,10 @@ type Props = {
   onCommentCreated?: (reelID: number) => void;
   onSharePress?: (item: ReelFeedItem) => void;
   ownArtistID?: number | null;
+  initialElapsedSeconds?: number;
+  onAdProgressUpdate?: (campaignID: number, elapsedSeconds: number) => void;
+  onAdSkip?: () => void;
+  onAdLockChange?: (locked: boolean) => void;
 };
 
 function countLabel(value: number) {
@@ -73,9 +81,49 @@ export function ReelCard({
   onCommentCreated,
   onSharePress,
   ownArtistID,
+  initialElapsedSeconds,
+  onAdProgressUpdate,
+  onAdSkip,
+  onAdLockChange,
 }: Props) {
+  const insets = useSafeAreaInsets();
+  const isSponsored = Boolean(item.is_sponsored && item.ad);
+  const campaignID = item.ad?.campaign_id;
+
   const [manuallyPaused, setManuallyPaused] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [appState, setAppState] = useState<AppStateStatus>(AppState.currentState);
+
+  const initialUnlocked = Boolean(isSponsored && (initialElapsedSeconds ?? 0) >= 5);
+  const [isUnlocked, setIsUnlocked] = useState(initialUnlocked);
+  const [elapsedPlaybackMs, setElapsedPlaybackMs] = useState(
+    isSponsored ? Math.min(5000, Math.round((initialElapsedSeconds ?? 0) * 1000)) : 0
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      setAppState(nextState);
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isSponsored && (initialElapsedSeconds ?? 0) >= 5 && !isUnlocked) {
+      setIsUnlocked(true);
+      setElapsedPlaybackMs(5000);
+    }
+  }, [initialElapsedSeconds, isSponsored, isUnlocked]);
+
+  useEffect(() => {
+    if (!isSponsored) {
+      return;
+    }
+    if (active) {
+      onAdLockChange?.(!isUnlocked);
+    }
+  }, [active, isSponsored, isUnlocked, onAdLockChange]);
   // SalemxInlineCommentComposerV1
   const [commentText, setCommentText] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -116,6 +164,155 @@ export function ReelCard({
     instance.loop = true;
     instance.muted = false;
   });
+
+  useEventListener(player, "playToEnd", () => {
+    if (isSponsored && !isUnlocked) {
+      setIsUnlocked(true);
+      setElapsedPlaybackMs(5000);
+      if (campaignID) {
+        onAdProgressUpdate?.(campaignID, 5);
+      }
+      onAdLockChange?.(false);
+    }
+  });
+
+  useEventListener(player, "statusChange", ({ status }) => {
+    if (status === "error" && isSponsored && !isUnlocked) {
+      setIsUnlocked(true);
+      setElapsedPlaybackMs(5000);
+      if (campaignID) {
+        onAdProgressUpdate?.(campaignID, 5);
+      }
+      onAdLockChange?.(false);
+    }
+  });
+
+  useEffect(() => {
+    if (!isSponsored || !active || !screenFocused || isUnlocked) {
+      return;
+    }
+
+    const watchdog = setTimeout(() => {
+      setIsUnlocked(true);
+      setElapsedPlaybackMs(5000);
+      if (campaignID) {
+        onAdProgressUpdate?.(campaignID, 5);
+      }
+      onAdLockChange?.(false);
+    }, 6000);
+
+    return () => {
+      clearTimeout(watchdog);
+    };
+  }, [active, campaignID, isSponsored, isUnlocked, onAdLockChange, onAdProgressUpdate, screenFocused]);
+
+  const lastPlaybackTickRef = useRef(Date.now());
+  const lastObservedTimeRef = useRef<number | null>(null);
+  const lastTimeAdvanceTimestampRef = useRef(Date.now());
+
+  useEffect(() => {
+    if (
+      !isSponsored ||
+      !active ||
+      !screenFocused ||
+      manuallyPaused ||
+      isUnlocked ||
+      appState !== "active"
+    ) {
+      return;
+    }
+
+    lastPlaybackTickRef.current = Date.now();
+    lastTimeAdvanceTimestampRef.current = Date.now();
+
+    const interval = setInterval(() => {
+      const now = Date.now();
+      const delta = now - lastPlaybackTickRef.current;
+      lastPlaybackTickRef.current = now;
+
+      if (delta <= 0 || delta > 1000) {
+        return;
+      }
+
+      try {
+        const isPlaying = player.playing;
+        const status = player.status;
+        const currentSeconds = Number(player.currentTime);
+        const durationSeconds = Number(player.duration);
+
+        if (
+          Number.isFinite(durationSeconds) &&
+          durationSeconds > 0 &&
+          durationSeconds < 5 &&
+          Number.isFinite(currentSeconds) &&
+          currentSeconds >= durationSeconds - 0.2
+        ) {
+          setIsUnlocked(true);
+          setElapsedPlaybackMs(5000);
+          if (campaignID) {
+            onAdProgressUpdate?.(campaignID, 5);
+          }
+          onAdLockChange?.(false);
+          return;
+        }
+
+        if (isPlaying && status === "readyToPlay") {
+          if (Number.isFinite(currentSeconds)) {
+            if (
+              lastObservedTimeRef.current === null ||
+              currentSeconds !== lastObservedTimeRef.current
+            ) {
+              lastObservedTimeRef.current = currentSeconds;
+              lastTimeAdvanceTimestampRef.current = now;
+            }
+          }
+
+          const stalled = now - lastTimeAdvanceTimestampRef.current > 600;
+
+          if (!stalled) {
+            setElapsedPlaybackMs((prev) => {
+              const next = Math.min(5000, prev + delta);
+              if (campaignID) {
+                onAdProgressUpdate?.(campaignID, next / 1000);
+              }
+              if (next >= 5000) {
+                setIsUnlocked(true);
+                onAdLockChange?.(false);
+              }
+              return next;
+            });
+          }
+        }
+      } catch {
+        // Player object may be unmounting
+      }
+    }, 100);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [
+    active,
+    appState,
+    campaignID,
+    isSponsored,
+    isUnlocked,
+    manuallyPaused,
+    onAdLockChange,
+    onAdProgressUpdate,
+    player,
+    screenFocused,
+  ]);
+
+  const handleSkipPress = () => {
+    if (!isUnlocked) return;
+    try {
+      player.pause();
+    } catch {
+      // Ignore release errors
+    }
+    onAdSkip?.();
+  };
 
   const shouldPlay = active && screenFocused && !manuallyPaused;
 
@@ -637,6 +834,52 @@ export function ReelCard({
           )}
         </View>
       </View>
+
+      {isSponsored ? (
+        <View
+          pointerEvents="box-none"
+          style={[styles.skipOverlay, { top: insets.top + 54 }]}
+        >
+          {isUnlocked ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Skip ad"
+              accessibilityHint="Skips to next video"
+              hitSlop={8}
+              onPress={handleSkipPress}
+              style={({ pressed }) => [
+                styles.skipButtonEnabled,
+                pressed && styles.skipButtonPressed,
+              ]}
+            >
+              <Text style={styles.skipTextEnabled}>Skip ad</Text>
+              <Ionicons
+                name="play-skip-forward"
+                size={13}
+                color="#FFFFFF"
+                style={{ marginLeft: 6 }}
+              />
+            </Pressable>
+          ) : (
+            <View
+              accessible={true}
+              accessibilityRole="text"
+              accessibilityLabel={`Skip ad in ${Math.max(1, Math.min(5, Math.ceil((5000 - elapsedPlaybackMs) / 1000)))} seconds`}
+              style={styles.skipButtonDisabled}
+            >
+              <Ionicons
+                name="timer-outline"
+                size={14}
+                color="rgba(255,255,255,0.7)"
+                style={{ marginRight: 5 }}
+              />
+              <Text style={styles.skipTextDisabled}>
+                {`Skip in ${Math.max(1, Math.min(5, Math.ceil((5000 - elapsedPlaybackMs) / 1000)))}`}
+              </Text>
+            </View>
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -917,5 +1160,59 @@ const styles = StyleSheet.create({
   adActionButton: {
     backgroundColor: "#6366F1",
     borderRadius: 6,
+  },
+  skipOverlay: {
+    position: "absolute",
+    right: 14,
+    zIndex: 50,
+    elevation: 10,
+    alignItems: "flex-end",
+  },
+  skipButtonDisabled: {
+    minHeight: 44,
+    minWidth: 90,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 22,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.65)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+  },
+  skipTextDisabled: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+  },
+  skipButtonEnabled: {
+    minHeight: 44,
+    minWidth: 96,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 22,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#6366F1",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.3)",
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    elevation: 6,
+  },
+  skipButtonPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.97 }],
+  },
+  skipTextEnabled: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 0.3,
   },
 });

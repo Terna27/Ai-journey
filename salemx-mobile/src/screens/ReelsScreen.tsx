@@ -188,6 +188,17 @@ export function ReelsScreen() {
   const [items, setItems] = useState<ReelFeedItem[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
 
+  const flatListRef = useRef<FlatList<ReelFeedItem>>(null);
+  const [isSwipeLocked, setIsSwipeLocked] = useState(false);
+  const adSessionProgressRef = useRef<Map<number, number>>(new Map());
+  const unlockedCampaignsRef = useRef<Set<number>>(new Set());
+  const pendingSkipAfterLoadRef = useRef(false);
+  const itemsRef = useRef(items);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
 
@@ -243,6 +254,9 @@ export function ReelsScreen() {
       );
 
       seenAdCampaignIDs.current = new Set(newlyInsertedCampaignIDs);
+      unlockedCampaignsRef.current.clear();
+      adSessionProgressRef.current.clear();
+      setIsSwipeLocked(false);
       setItems(interleaved);
       setNextCursor(response.next_cursor ?? null);
       setHasMore(response.has_more);
@@ -331,6 +345,9 @@ export function ReelsScreen() {
       }
 
       seenAdCampaignIDs.current.clear();
+      unlockedCampaignsRef.current.clear();
+      adSessionProgressRef.current.clear();
+      setIsSwipeLocked(false);
       setCommentsReelID(null);
       setItems([]);
       setActiveIndex(0);
@@ -630,10 +647,114 @@ export function ReelsScreen() {
       );
 
       if (typeof visible?.index === "number") {
-        setActiveIndex(visible.index);
+        const nextIndex = visible.index;
+        setActiveIndex(nextIndex);
+        const nextItem = itemsRef.current[nextIndex];
+        if (nextItem?.is_sponsored && nextItem.ad) {
+          const campaignID = nextItem.ad.campaign_id;
+          const isUnlocked =
+            unlockedCampaignsRef.current.has(campaignID) ||
+            (adSessionProgressRef.current.get(campaignID) ?? 0) >= 5;
+          setIsSwipeLocked(!isUnlocked);
+        } else {
+          setIsSwipeLocked(false);
+        }
       }
     },
   ).current;
+
+  useEffect(() => {
+    const currentItem = items[activeIndex];
+    if (!currentItem?.is_sponsored || !currentItem.ad) {
+      setIsSwipeLocked(false);
+      return;
+    }
+
+    const campaignID = currentItem.ad.campaign_id;
+    const isUnlocked =
+      unlockedCampaignsRef.current.has(campaignID) ||
+      (adSessionProgressRef.current.get(campaignID) ?? 0) >= 5;
+
+    setIsSwipeLocked(!isUnlocked);
+  }, [activeIndex, items]);
+
+  const handleAdLockChange = useCallback(
+    (locked: boolean) => {
+      setIsSwipeLocked(locked);
+      if (!locked) {
+        const currentItem = itemsRef.current[activeIndex];
+        if (currentItem?.is_sponsored && currentItem.ad) {
+          unlockedCampaignsRef.current.add(currentItem.ad.campaign_id);
+        }
+      }
+    },
+    [activeIndex],
+  );
+
+  const handleAdProgressUpdate = useCallback(
+    (campaignID: number, elapsedSeconds: number) => {
+      adSessionProgressRef.current.set(campaignID, elapsedSeconds);
+      if (elapsedSeconds >= 5) {
+        unlockedCampaignsRef.current.add(campaignID);
+      }
+    },
+    [],
+  );
+
+  const handleSkipAd = useCallback(
+    (skippedIndex: number) => {
+      setIsSwipeLocked(false);
+      const currentItem = itemsRef.current[skippedIndex];
+      if (currentItem?.is_sponsored && currentItem.ad) {
+        unlockedCampaignsRef.current.add(currentItem.ad.campaign_id);
+      }
+
+      const nextIndex = skippedIndex + 1;
+      if (nextIndex < itemsRef.current.length) {
+        try {
+          flatListRef.current?.scrollToIndex({
+            index: nextIndex,
+            animated: true,
+          });
+          setActiveIndex(nextIndex);
+        } catch {
+          flatListRef.current?.scrollToOffset({
+            offset: nextIndex * height,
+            animated: true,
+          });
+          setActiveIndex(nextIndex);
+        }
+      } else {
+        if (hasMore && !loadingMore) {
+          pendingSkipAfterLoadRef.current = true;
+          void loadMore();
+        }
+      }
+    },
+    [hasMore, height, loadMore, loadingMore],
+  );
+
+  useEffect(() => {
+    if (pendingSkipAfterLoadRef.current && items.length > activeIndex + 1) {
+      pendingSkipAfterLoadRef.current = false;
+      const nextIndex = activeIndex + 1;
+      setTimeout(() => {
+        try {
+          flatListRef.current?.scrollToIndex({
+            index: nextIndex,
+            animated: true,
+          });
+          setActiveIndex(nextIndex);
+        } catch {
+          flatListRef.current?.scrollToOffset({
+            offset: nextIndex * height,
+            animated: true,
+          });
+          setActiveIndex(nextIndex);
+        }
+      }, 50);
+    }
+  }, [activeIndex, height, items.length]);
 
   if (loading) {
     return (
@@ -667,11 +788,22 @@ export function ReelsScreen() {
     );
   }
 
+  const currentItem = items[activeIndex];
+  const effectiveSwipeLocked = Boolean(currentItem?.is_sponsored && isSwipeLocked);
+
   return (
     <View {...reelsToMusicSwipeResponder.panHandlers} style={styles.screen}>
       <FlatList
+        ref={flatListRef}
         key={`reels-${feedMode}`}
         data={items}
+        scrollEnabled={!effectiveSwipeLocked}
+        onScrollToIndexFailed={(info) => {
+          flatListRef.current?.scrollToOffset({
+            offset: info.index * height,
+            animated: true,
+          });
+        }}
         keyExtractor={(item) =>
           item.is_sponsored && item.ad
             ? `ad_${item.ad.campaign_id}_${item.ad.creative_id}`
@@ -702,6 +834,14 @@ export function ReelsScreen() {
             active={index === activeIndex}
             screenFocused={isFocused}
             height={height}
+            initialElapsedSeconds={
+              item.ad
+                ? (adSessionProgressRef.current.get(item.ad.campaign_id) ?? 0)
+                : 0
+            }
+            onAdProgressUpdate={handleAdProgressUpdate}
+            onAdLockChange={handleAdLockChange}
+            onAdSkip={() => handleSkipAd(index)}
             ownUserID={currentUser?.id ?? null}
             signedIn={authStatus === "authenticated"}
             onSocialLogin={() => navigation.navigate("LoginGate", {message:"Sign in to follow Reels creators."})}
