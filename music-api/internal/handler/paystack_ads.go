@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -55,7 +56,8 @@ func writeAdsPaymentError(w http.ResponseWriter, err error) {
 	case errors.Is(err, services.ErrCampaignNotEligiblePayment):
 		WriteError(w, http.StatusBadRequest, "CAMPAIGN_NOT_PAYABLE", err.Error())
 	default:
-		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "an unexpected server error occurred: "+err.Error())
+		log.Printf("[Ads Payment Handler] unexpected server error: %v", err)
+		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "an unexpected server error occurred")
 	}
 }
 

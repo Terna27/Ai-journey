@@ -107,14 +107,16 @@ export async function registerAdvertiser(
   return normalizeAdvertiser(data);
 }
 
-export async function getAdvertisingPlans(): Promise<AdvertisingPlan[]> {
-  return request<AdvertisingPlan[]>('/ads/plans', {
+export async function getAdvertisingPlans(activeOnly?: boolean): Promise<AdvertisingPlan[]> {
+  const query = activeOnly ? '?active_only=true' : '';
+  return request<AdvertisingPlan[]>(`/ads/plans${query}`, {
     method: 'GET',
   });
 }
 
-export async function getAdvertisingPlacements(): Promise<AdPlacement[]> {
-  return request<AdPlacement[]>('/ads/placements', {
+export async function getAdvertisingPlacements(activeOnly?: boolean): Promise<AdPlacement[]> {
+  const query = activeOnly ? '?active_only=true' : '';
+  return request<AdPlacement[]>(`/ads/placements${query}`, {
     method: 'GET',
   });
 }

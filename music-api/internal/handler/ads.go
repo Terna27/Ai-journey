@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -101,6 +102,7 @@ func writeAdsError(w http.ResponseWriter, err error) {
 		errors.Is(err, services.ErrInvalidStorageKey):
 		WriteError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	default:
+		log.Printf("[Ads Handler] unexpected server error: %v", err)
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "an unexpected server error occurred")
 	}
 }
@@ -144,7 +146,8 @@ func (h *AdsHandler) GetMyAdvertiser(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/ads/plans - List plans (all plans by default; active only if active_only=true)
 func (h *AdsHandler) ListPlans(w http.ResponseWriter, r *http.Request) {
-	activeOnly := r.URL.Query().Get("active_only") == "true"
+	activeParam := r.URL.Query().Get("active_only")
+	activeOnly := activeParam == "true" || activeParam == "1"
 	var plans []models.AdvertisingPlan
 	var err error
 	if activeOnly {
@@ -162,7 +165,8 @@ func (h *AdsHandler) ListPlans(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/ads/placements - List placements (all placements by default; active only if active_only=true)
 func (h *AdsHandler) ListPlacements(w http.ResponseWriter, r *http.Request) {
-	activeOnly := r.URL.Query().Get("active_only") == "true"
+	activeParam := r.URL.Query().Get("active_only")
+	activeOnly := activeParam == "true" || activeParam == "1"
 	var placements []models.AdPlacement
 	var err error
 	if activeOnly {

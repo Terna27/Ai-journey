@@ -366,3 +366,37 @@ func TestPremiumWebhookRegression(t *testing.T) {
 		t.Fatalf("expected 401 for unsigned premium webhook, got %d", wUnsigned.Code)
 	}
 }
+
+func TestAdsPaymentUnexpectedErrorSanitized(t *testing.T) {
+	fakeSvc := &fakePaystackAdsService{
+		initCheckoutFn: func(ctx context.Context, userID int, campaignID int64, clientCallbackURL string) (*services.InitializeCheckoutResult, error) {
+			return nil, errors.New(`ERROR: relation "ad_payments" does not exist (SQLSTATE 42P01)`)
+		},
+	}
+	h := NewAdsPaymentHandler(fakeSvc)
+
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/1/checkout", nil)
+	req.SetPathValue("id", "1")
+	req = withUserContext(req, 42)
+	w := httptest.NewRecorder()
+
+	h.InitializeCheckout(w, req)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 Internal Server Error, got %d", w.Code)
+	}
+
+	var errResp ErrorResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &errResp); err != nil {
+		t.Fatalf("failed to decode error response: %v", err)
+	}
+
+	if errResp.Error.Code != "INTERNAL_ERROR" {
+		t.Fatalf("expected INTERNAL_ERROR code, got %q", errResp.Error.Code)
+	}
+	if errResp.Error.Message != "an unexpected server error occurred" {
+		t.Fatalf("expected sanitized message 'an unexpected server error occurred', got %q", errResp.Error.Message)
+	}
+	if strings.Contains(w.Body.String(), "ad_payments") || strings.Contains(w.Body.String(), "SQLSTATE") {
+		t.Fatalf("sensitive database error leaked to response body: %s", w.Body.String())
+	}
+}

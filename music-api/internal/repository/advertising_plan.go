@@ -52,6 +52,9 @@ func scanAdvertisingPlan(scanner interface{ Scan(dest ...any) error }) (models.A
 		return p, err
 	}
 	p.Features, _ = models.ParseFeaturesJSON(rawFeatures)
+	if p.Features == nil {
+		p.Features = []string{}
+	}
 	return p, nil
 }
 

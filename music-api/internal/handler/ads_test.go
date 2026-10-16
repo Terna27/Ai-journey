@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -19,8 +20,8 @@ import (
 type fakeAdsService struct {
 	registerAdvFn    func(ctx context.Context, userID int, input services.RegisterAdvertiserInput) (*models.Advertiser, error)
 	getAdvFn         func(ctx context.Context, userID int) (*models.Advertiser, error)
-	listPlansFn      func(ctx context.Context) ([]models.AdvertisingPlan, error)
-	listPlacementsFn func(ctx context.Context) ([]models.AdPlacement, error)
+	listPlansFn      func(ctx context.Context, includeInactive bool) ([]models.AdvertisingPlan, error)
+	listPlacementsFn func(ctx context.Context, includeInactive bool) ([]models.AdPlacement, error)
 	createCampaignFn func(ctx context.Context, userID int, input services.CreateCampaignInput) (*models.AdCampaignWithDetails, error)
 	listCampaignsFn  func(ctx context.Context, userID int) ([]models.AdCampaign, error)
 	getCampaignFn    func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaignWithDetails, error)
@@ -48,7 +49,7 @@ func (f *fakeAdsService) GetAdvertiserForUser(ctx context.Context, userID int) (
 
 func (f *fakeAdsService) ListPlans(ctx context.Context, includeInactive bool) ([]models.AdvertisingPlan, error) {
 	if f.listPlansFn != nil {
-		return f.listPlansFn(ctx)
+		return f.listPlansFn(ctx, includeInactive)
 	}
 	plans := []models.AdvertisingPlan{
 		{ID: 1, Name: "Starter Spotlight", Slug: "starter-spotlight", PriceAmount: 2500000, Currency: "NGN", DurationDays: 7, IsActive: false},
@@ -71,16 +72,27 @@ func (f *fakeAdsService) ListActivePlans(ctx context.Context) ([]models.Advertis
 }
 
 func (f *fakeAdsService) ListPlacements(ctx context.Context, includeInactive bool) ([]models.AdPlacement, error) {
-	return f.ListActivePlacements(ctx)
+	if f.listPlacementsFn != nil {
+		return f.listPlacementsFn(ctx, includeInactive)
+	}
+	placements := []models.AdPlacement{
+		{ID: 1, Name: "Music Audio Interstitial", Identifier: "music_audio_interstitial", Location: "music", IsActive: false},
+		{ID: 2, Name: "Music Feed Banner", Identifier: "music_feed_banner", Location: "music", IsActive: true},
+	}
+	if !includeInactive {
+		var active []models.AdPlacement
+		for _, p := range placements {
+			if p.IsActive {
+				active = append(active, p)
+			}
+		}
+		return active, nil
+	}
+	return placements, nil
 }
 
 func (f *fakeAdsService) ListActivePlacements(ctx context.Context) ([]models.AdPlacement, error) {
-	if f.listPlacementsFn != nil {
-		return f.listPlacementsFn(ctx)
-	}
-	return []models.AdPlacement{
-		{ID: 1, Name: "Music Audio Interstitial", Identifier: "music_audio_interstitial", Location: "music", IsActive: true},
-	}, nil
+	return f.ListPlacements(ctx, false)
 }
 
 func (f *fakeAdsService) CreateCampaign(ctx context.Context, userID int, input services.CreateCampaignInput) (*models.AdCampaignWithDetails, error) {
@@ -622,6 +634,101 @@ func TestUpdateCampaign_BudgetAmount(t *testing.T) {
 	}
 	if receivedBudget == nil || *receivedBudget != 5000000 {
 		t.Fatalf("expected budget_amount 5000000 to be passed to service, got %v", receivedBudget)
+	}
+}
+
+func TestListPlans_ActiveOnlyNumeric(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	req := httptest.NewRequest("GET", "/api/v1/ads/plans?active_only=1", nil)
+	rec := httptest.NewRecorder()
+	h.ListPlans(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 ok, got %d", rec.Code)
+	}
+	var plans []models.AdvertisingPlan
+	if err := json.Unmarshal(rec.Body.Bytes(), &plans); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("expected 1 active plan for active_only=1, got %d", len(plans))
+	}
+	if !plans[0].IsActive {
+		t.Fatalf("expected active plan, got is_active=false")
+	}
+}
+
+func TestListPlacements_ActiveAndAll(t *testing.T) {
+	service := &fakeAdsService{}
+	h := NewAdsHandler(service)
+
+	// 1. Default request returns all placements (including inactive)
+	reqAll := httptest.NewRequest("GET", "/api/v1/ads/placements", nil)
+	recAll := httptest.NewRecorder()
+	h.ListPlacements(recAll, reqAll)
+
+	if recAll.Code != http.StatusOK {
+		t.Fatalf("expected 200 ok, got %d", recAll.Code)
+	}
+	var allPlacements []models.AdPlacement
+	if err := json.Unmarshal(recAll.Body.Bytes(), &allPlacements); err != nil {
+		t.Fatalf("failed to decode: %v", err)
+	}
+	if len(allPlacements) != 2 {
+		t.Fatalf("expected 2 placements (active and inactive), got %d", len(allPlacements))
+	}
+
+	// 2. Active only request returns active placements
+	reqActive := httptest.NewRequest("GET", "/api/v1/ads/placements?active_only=true", nil)
+	recActive := httptest.NewRecorder()
+	h.ListPlacements(recActive, reqActive)
+
+	if recActive.Code != http.StatusOK {
+		t.Fatalf("expected 200 ok, got %d", recActive.Code)
+	}
+	var activePlacements []models.AdPlacement
+	if err := json.Unmarshal(recActive.Body.Bytes(), &activePlacements); err != nil {
+		t.Fatalf("failed to decode: %v", err)
+	}
+	if len(activePlacements) != 1 {
+		t.Fatalf("expected 1 active placement, got %d", len(activePlacements))
+	}
+	if !activePlacements[0].IsActive {
+		t.Fatalf("expected active placement, got inactive")
+	}
+}
+
+func TestListPlans_UnexpectedDatabaseErrorSanitized(t *testing.T) {
+	service := &fakeAdsService{
+		listPlansFn: func(ctx context.Context, includeInactive bool) ([]models.AdvertisingPlan, error) {
+			return nil, errors.New(`ERROR: relation "advertising_plans" does not exist (SQLSTATE 42P01)`)
+		},
+	}
+	h := NewAdsHandler(service)
+
+	req := httptest.NewRequest("GET", "/api/v1/ads/plans", nil)
+	rec := httptest.NewRecorder()
+	h.ListPlans(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 Internal Server Error, got %d", rec.Code)
+	}
+
+	var errResp ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+		t.Fatalf("failed to parse error response: %v", err)
+	}
+
+	if errResp.Error.Code != "INTERNAL_ERROR" {
+		t.Fatalf("expected code INTERNAL_ERROR, got %q", errResp.Error.Code)
+	}
+	if errResp.Error.Message != "an unexpected server error occurred" {
+		t.Fatalf("expected sanitized message, got %q", errResp.Error.Message)
+	}
+	if strings.Contains(rec.Body.String(), "advertising_plans") || strings.Contains(rec.Body.String(), "SQLSTATE") {
+		t.Fatalf("sensitive database error leaked to response body: %s", rec.Body.String())
 	}
 }
 
