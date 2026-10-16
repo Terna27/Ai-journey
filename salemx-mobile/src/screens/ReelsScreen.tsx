@@ -43,15 +43,22 @@ import type { AdDeliveryItem } from "../types/ads";
 function interleaveAdsIntoFeed(
   organicItems: ReelFeedItem[],
   ads: AdDeliveryItem[],
-  seenCampaignIDs: Set<number>,
-): ReelFeedItem[] {
+  alreadySeenCampaignIDs: ReadonlySet<number>,
+  initialOrganicCount: number = 0,
+): {
+  items: ReelFeedItem[];
+  newlyInsertedCampaignIDs: number[];
+} {
   if (!ads || ads.length === 0) {
-    return organicItems;
+    return { items: organicItems, newlyInsertedCampaignIDs: [] };
   }
 
   const result: ReelFeedItem[] = [];
+  const newlyInsertedCampaignIDs: number[] = [];
+  const batchSeenIDs = new Set<number>(alreadySeenCampaignIDs);
+
   let adIndex = 0;
-  let organicCount = 0;
+  let organicCount = initialOrganicCount;
 
   for (let i = 0; i < organicItems.length; i++) {
     const item = organicItems[i];
@@ -63,8 +70,9 @@ function interleaveAdsIntoFeed(
     // At most one sponsored item per five organic reels
     if (organicCount >= 5 && adIndex < ads.length) {
       const ad = ads[adIndex];
-      if (ad && !seenCampaignIDs.has(ad.campaign_id)) {
-        seenCampaignIDs.add(ad.campaign_id);
+      if (ad && !batchSeenIDs.has(ad.campaign_id)) {
+        batchSeenIDs.add(ad.campaign_id);
+        newlyInsertedCampaignIDs.push(ad.campaign_id);
         const adFeedItem: ReelFeedItem = {
           is_sponsored: true,
           ad: ad,
@@ -108,7 +116,7 @@ function interleaveAdsIntoFeed(
     }
   }
 
-  return result;
+  return { items: result, newlyInsertedCampaignIDs };
 }
 
 export function ReelsScreen() {
@@ -227,13 +235,14 @@ export function ReelsScreen() {
         fetchAdDelivery("reels_feed_video", 2, []),
       ]);
 
-      seenAdCampaignIDs.current.clear();
-      const interleaved = interleaveAdsIntoFeed(
+      const { items: interleaved, newlyInsertedCampaignIDs } = interleaveAdsIntoFeed(
         response.items,
         ads,
-        seenAdCampaignIDs.current,
+        new Set(),
+        0,
       );
 
+      seenAdCampaignIDs.current = new Set(newlyInsertedCampaignIDs);
       setItems(interleaved);
       setNextCursor(response.next_cursor ?? null);
       setHasMore(response.has_more);
@@ -271,11 +280,29 @@ export function ReelsScreen() {
       setItems((current) => {
         const existingIDs = new Set(current.map((item) => item.reel.id));
         const newOrganic = response.items.filter((item) => !existingIDs.has(item.reel.id));
-        const interleaved = interleaveAdsIntoFeed(
+        if (newOrganic.length === 0) {
+          return current;
+        }
+
+        // Count trailing organic reels since last sponsored item to maintain 1:5 ratio across pages
+        let trailingOrganicCount = 0;
+        for (let i = current.length - 1; i >= 0; i--) {
+          if (current[i].is_sponsored) {
+            break;
+          }
+          trailingOrganicCount++;
+        }
+
+        const { items: interleaved, newlyInsertedCampaignIDs } = interleaveAdsIntoFeed(
           newOrganic,
           ads,
           seenAdCampaignIDs.current,
+          trailingOrganicCount,
         );
+
+        for (const id of newlyInsertedCampaignIDs) {
+          seenAdCampaignIDs.current.add(id);
+        }
 
         return [
           ...current,
@@ -645,7 +672,11 @@ export function ReelsScreen() {
       <FlatList
         key={`reels-${feedMode}`}
         data={items}
-        keyExtractor={(item) => String(item.reel.id)}
+        keyExtractor={(item) =>
+          item.is_sponsored && item.ad
+            ? `ad_${item.ad.campaign_id}_${item.ad.creative_id}`
+            : String(item.reel.id)
+        }
         pagingEnabled
         decelerationRate="fast"
         showsVerticalScrollIndicator={false}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -325,7 +326,18 @@ func (r *AdCampaignRepository) UpdatePermitted(
 		return nil, err
 	}
 
-	if !current.CanBeUpdated() {
+	// Status transitions (e.g. pause/resume) can be performed if permitted by CanAdvertiserTransitionTo.
+	// Metadata updates (name, objective, dates, budget) require CanBeUpdated.
+	isMetadataUpdate := (input.Name != nil && *input.Name != current.Name) ||
+		(input.Objective != nil && *input.Objective != current.Objective) ||
+		(input.BudgetAmount != nil && *input.BudgetAmount != current.BudgetAmount) ||
+		(input.StartDate != nil) || (input.EndDate != nil)
+
+	if isMetadataUpdate && !current.CanBeUpdated() {
+		return nil, ErrCampaignNotEligibleUpdate
+	}
+
+	if !isMetadataUpdate && (input.Status == nil || *input.Status == "") && !current.CanBeUpdated() {
 		return nil, ErrCampaignNotEligibleUpdate
 	}
 
@@ -334,7 +346,7 @@ func (r *AdCampaignRepository) UpdatePermitted(
 	if input.Status != nil && *input.Status != "" {
 		if !current.CanAdvertiserTransitionTo(*input.Status) {
 			return nil, fmt.Errorf("%w: advertiser cannot transition from %s to %s",
-				ErrCampaignNotEligibleUpdate, current.Status, *input.Status)
+				ErrInvalidStatusTransition, current.Status, *input.Status)
 		}
 		newStatus = *input.Status
 	}
@@ -496,4 +508,91 @@ func (r *AdCampaignRepository) DeleteDraftOrSoftDelete(
 	}
 
 	return false, true, nil
+}
+
+// Activate transitions an approved or paused campaign to active under transactional concurrency locks.
+// It handles idempotent calls safely (if already active, returns current campaign without error)
+// and records an audit log entry.
+func (r *AdCampaignRepository) Activate(
+	ctx context.Context,
+	id int64,
+	advertiserID int64,
+	actorUserID int,
+) (*models.AdCampaign, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	lockQuery := `
+		SELECT ` + adCampaignColumns + `
+		FROM ad_campaigns
+		WHERE id = $1 AND advertiser_id = $2 AND deleted_at IS NULL
+		FOR UPDATE
+	`
+	row := tx.QueryRow(ctx, lockQuery, id, advertiserID)
+	current, err := scanAdCampaign(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrAdCampaignNotFound
+		}
+		return nil, err
+	}
+
+	// Idempotent: if already active, return cleanly
+	if current.Status == models.CampaignStatusActive {
+		return &current, nil
+	}
+
+	// Validate status transition
+	switch current.Status {
+	case models.CampaignStatusDraft:
+		return nil, fmt.Errorf("%w: campaign is in draft status and must be submitted for review and approved before activation", ErrInvalidStatusTransition)
+	case models.CampaignStatusPendingReview:
+		return nil, fmt.Errorf("%w: campaign is pending review and must be approved by an administrator before activation", ErrInvalidStatusTransition)
+	case models.CampaignStatusRejected:
+		return nil, fmt.Errorf("%w: campaign was rejected and cannot be activated directly; please revise and resubmit for review", ErrInvalidStatusTransition)
+	case models.CampaignStatusApproved, models.CampaignStatusPaused:
+		// Eligible transitions
+	default:
+		return nil, fmt.Errorf("%w: cannot transition from status '%s' to active", ErrInvalidStatusTransition, current.Status)
+	}
+
+	updateQuery := `
+		UPDATE ad_campaigns
+		SET status = $3,
+		    rejection_reason = NULL,
+		    updated_at = NOW()
+		WHERE id = $1 AND advertiser_id = $2
+		RETURNING ` + adCampaignColumns
+	updateRow := tx.QueryRow(ctx, updateQuery, id, advertiserID, models.CampaignStatusActive)
+	updated, err := scanAdCampaign(updateRow)
+	if err != nil {
+		return nil, err
+	}
+
+	if actorUserID > 0 {
+		auditErr := insertAuditEntry(ctx, tx, AuditEntry{
+			ActorUserID: actorUserID,
+			Action:      AuditActionAdCampaignActivate,
+			TargetType:  AuditTargetAdCampaign,
+			TargetID:    strconv.FormatInt(id, 10),
+			Metadata: map[string]string{
+				"previous_status": current.Status,
+				"new_status":      models.CampaignStatusActive,
+				"name":            updated.Name,
+				"advertiser_id":   strconv.FormatInt(advertiserID, 10),
+			},
+		})
+		if auditErr != nil {
+			return nil, fmt.Errorf("failed to write audit log: %w", auditErr)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return &updated, nil
 }

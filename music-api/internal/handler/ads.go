@@ -83,11 +83,14 @@ func writeAdsError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusForbidden, "READ_ONLY_MEMBER", "you have read-only access to this advertiser account")
 	case errors.Is(err, repository.ErrPrivilegedTransition):
 		WriteError(w, http.StatusForbidden, "PRIVILEGED_TRANSITION_FORBIDDEN", "this campaign status change requires administrator privileges")
-	case errors.Is(err, repository.ErrCampaignUnfunded),
+	case errors.Is(err, repository.ErrCampaignNotDeliverable),
+		errors.Is(err, repository.ErrCampaignUnfunded),
 		errors.Is(err, repository.ErrCampaignNoApprovedCreatives),
 		errors.Is(err, repository.ErrCampaignNoActivePlacements),
 		errors.Is(err, repository.ErrCampaignExpired):
 		WriteError(w, http.StatusConflict, "CAMPAIGN_NOT_DELIVERABLE", err.Error())
+	case errors.Is(err, repository.ErrInvalidStatusTransition):
+		WriteError(w, http.StatusConflict, "INVALID_STATUS_TRANSITION", err.Error())
 	case errors.Is(err, repository.ErrUntrustedMediaOrigin):
 		WriteError(w, http.StatusBadRequest, "UNTRUSTED_MEDIA_ORIGIN", err.Error())
 	case errors.Is(err, repository.ErrInconsistentPaymentAdvertiser):

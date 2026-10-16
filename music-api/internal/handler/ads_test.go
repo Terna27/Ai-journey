@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -29,8 +30,10 @@ type fakeAdsService struct {
 	deleteCampaignFn func(ctx context.Context, userID int, campaignID int64) (bool, bool, error)
 	addCreativeFn    func(ctx context.Context, userID int, campaignID int64, input services.AddCreativeInput) (*models.AdCreative, error)
 	listCreativesFn  func(ctx context.Context, userID int, campaignID int64) ([]models.AdCreative, error)
-	deleteCreativeFn func(ctx context.Context, userID int, campaignID int64, creativeID int64) error
-	listPaymentsFn   func(ctx context.Context, userID int, campaignID int64) ([]models.AdPayment, error)
+	deleteCreativeFn   func(ctx context.Context, userID int, campaignID int64, creativeID int64) error
+	listPaymentsFn     func(ctx context.Context, userID int, campaignID int64) ([]models.AdPayment, error)
+	submitCampaignFn   func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error)
+	activateCampaignFn func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error)
 }
 
 func (f *fakeAdsService) RegisterAdvertiser(ctx context.Context, userID int, input services.RegisterAdvertiserInput) (*models.Advertiser, error) {
@@ -191,10 +194,16 @@ func (f *fakeAdsService) ListMyPayments(ctx context.Context, userID int) ([]mode
 }
 
 func (f *fakeAdsService) SubmitCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+	if f.submitCampaignFn != nil {
+		return f.submitCampaignFn(ctx, userID, campaignID)
+	}
 	return &models.AdCampaign{ID: campaignID, Status: models.CampaignStatusPendingReview}, nil
 }
 
 func (f *fakeAdsService) ActivateCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+	if f.activateCampaignFn != nil {
+		return f.activateCampaignFn(ctx, userID, campaignID)
+	}
 	return &models.AdCampaign{ID: campaignID, Status: models.CampaignStatusActive}, nil
 }
 
@@ -747,6 +756,238 @@ func TestListPlans_UnexpectedDatabaseErrorSanitized(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "advertising_plans") || strings.Contains(rec.Body.String(), "SQLSTATE") {
 		t.Fatalf("sensitive database error leaked to response body: %s", rec.Body.String())
+	}
+}
+
+func TestActivateCampaign_EligibleApprovedActivates(t *testing.T) {
+	service := &fakeAdsService{
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			if campaignID != 4 {
+				t.Fatalf("expected campaign ID 4, got %d", campaignID)
+			}
+			return &models.AdCampaign{
+				ID:            4,
+				AdvertiserID:  1,
+				Name:          "Xalems",
+				Status:        models.CampaignStatusActive,
+				PaymentExempt: true,
+			}, nil
+		},
+	}
+	h := NewAdsHandler(service)
+
+	// Direct endpoint
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/4/activate", nil)
+	req.SetPathValue("id", "4")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 4))
+	rec := httptest.NewRecorder()
+	h.ActivateCampaign(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp models.AdCampaign
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp.Status != models.CampaignStatusActive {
+		t.Fatalf("expected status 'active', got %q", resp.Status)
+	}
+}
+
+func TestActivateCampaign_SuperAdminPaymentExemptWithoutPayment(t *testing.T) {
+	called := false
+	service := &fakeAdsService{
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			called = true
+			return &models.AdCampaign{
+				ID:            campaignID,
+				AdvertiserID:  1,
+				Name:          "Xalems",
+				Status:        models.CampaignStatusActive,
+				PaymentExempt: true,
+			}, nil
+		},
+	}
+	h := NewAdsHandler(service)
+
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/4/activate", nil)
+	req.SetPathValue("id", "4")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 4))
+	rec := httptest.NewRecorder()
+	h.ActivateCampaign(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for super-admin payment-exempt campaign, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !called {
+		t.Fatal("expected activateCampaignFn to be invoked")
+	}
+}
+
+func TestActivateCampaign_UnfundedOrdinaryBlocked(t *testing.T) {
+	service := &fakeAdsService{
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			return nil, fmt.Errorf("%w: verified payments total 0 NGN, required budget is 2500000 NGN", repository.ErrCampaignUnfunded)
+		},
+	}
+	h := NewAdsHandler(service)
+
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/12/activate", nil)
+	req.SetPathValue("id", "12")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec := httptest.NewRecorder()
+	h.ActivateCampaign(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict for unfunded ordinary campaign, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var errResp ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+		t.Fatalf("failed to parse error response: %v", err)
+	}
+	if errResp.Error.Code != "CAMPAIGN_NOT_DELIVERABLE" {
+		t.Fatalf("expected CAMPAIGN_NOT_DELIVERABLE error code, got %q", errResp.Error.Code)
+	}
+	if !strings.Contains(errResp.Error.Message, "verified payments total 0 NGN") {
+		t.Fatalf("expected specific funding blocker in message, got: %q", errResp.Error.Message)
+	}
+}
+
+func TestActivateCampaign_DraftAndRejectedBlocked(t *testing.T) {
+	// 1. Draft campaign activation blocked
+	draftService := &fakeAdsService{
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			return nil, fmt.Errorf("%w: campaign is in draft status and must be submitted for review and approved before activation", repository.ErrInvalidStatusTransition)
+		},
+	}
+	h := NewAdsHandler(draftService)
+
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/10/activate", nil)
+	req.SetPathValue("id", "10")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+	rec := httptest.NewRecorder()
+	h.ActivateCampaign(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict for draft campaign activation, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var errResp ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+		t.Fatalf("failed to decode error: %v", err)
+	}
+	if errResp.Error.Code != "INVALID_STATUS_TRANSITION" {
+		t.Fatalf("expected INVALID_STATUS_TRANSITION, got %q", errResp.Error.Code)
+	}
+	if !strings.Contains(errResp.Error.Message, "campaign is in draft status") {
+		t.Fatalf("expected message to mention draft status, got: %q", errResp.Error.Message)
+	}
+
+	// 2. Rejected campaign activation blocked
+	rejectedService := &fakeAdsService{
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			return nil, fmt.Errorf("%w: campaign was rejected and cannot be activated directly; please revise and resubmit for review", repository.ErrInvalidStatusTransition)
+		},
+	}
+	h2 := NewAdsHandler(rejectedService)
+
+	req2 := httptest.NewRequest("POST", "/api/v1/ads/campaigns/11/activate", nil)
+	req2.SetPathValue("id", "11")
+	req2 = req2.WithContext(middleware.WithUserID(req2.Context(), 10))
+	rec2 := httptest.NewRecorder()
+	h2.ActivateCampaign(rec2, req2)
+
+	if rec2.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict for rejected campaign activation, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	var errResp2 ErrorResponse
+	if err := json.Unmarshal(rec2.Body.Bytes(), &errResp2); err != nil {
+		t.Fatalf("failed to decode error: %v", err)
+	}
+	if errResp2.Error.Code != "INVALID_STATUS_TRANSITION" {
+		t.Fatalf("expected INVALID_STATUS_TRANSITION, got %q", errResp2.Error.Code)
+	}
+	if !strings.Contains(errResp2.Error.Message, "campaign was rejected") {
+		t.Fatalf("expected message to mention rejected status, got: %q", errResp2.Error.Message)
+	}
+}
+
+func TestActivateCampaign_UnauthorizedAndReadOnlyBlocked(t *testing.T) {
+	// 1. Unauthorized user blocked -> 403 FORBIDDEN
+	unauthService := &fakeAdsService{
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			return nil, services.ErrUnauthorizedAccess
+		},
+	}
+	h := NewAdsHandler(unauthService)
+
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/4/activate", nil)
+	req.SetPathValue("id", "4")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 999))
+	rec := httptest.NewRecorder()
+	h.ActivateCampaign(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for unauthorized user, got %d", rec.Code)
+	}
+
+	// 2. Read-only member blocked -> 403 READ_ONLY_MEMBER
+	roService := &fakeAdsService{
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			return nil, repository.ErrAdvertiserReadOnly
+		},
+	}
+	h2 := NewAdsHandler(roService)
+
+	req2 := httptest.NewRequest("POST", "/api/v1/ads/campaigns/4/activate", nil)
+	req2.SetPathValue("id", "4")
+	req2 = req2.WithContext(middleware.WithUserID(req2.Context(), 50))
+	rec2 := httptest.NewRecorder()
+	h2.ActivateCampaign(rec2, req2)
+
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for read-only member, got %d", rec2.Code)
+	}
+	var errResp ErrorResponse
+	if err := json.Unmarshal(rec2.Body.Bytes(), &errResp); err != nil {
+		t.Fatalf("failed to decode error: %v", err)
+	}
+	if errResp.Error.Code != "READ_ONLY_MEMBER" {
+		t.Fatalf("expected READ_ONLY_MEMBER, got %q", errResp.Error.Code)
+	}
+}
+
+func TestActivateCampaign_StaleRepeatedClickIdempotent(t *testing.T) {
+	// Already active campaign returns 200 OK cleanly
+	service := &fakeAdsService{
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			return &models.AdCampaign{
+				ID:           campaignID,
+				AdvertiserID: 1,
+				Name:         "Xalems",
+				Status:       models.CampaignStatusActive,
+			}, nil
+		},
+	}
+	h := NewAdsHandler(service)
+
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/4/activate", nil)
+	req.SetPathValue("id", "4")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 4))
+	rec := httptest.NewRecorder()
+	h.ActivateCampaign(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for idempotent activation, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp models.AdCampaign
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode: %v", err)
+	}
+	if resp.Status != models.CampaignStatusActive {
+		t.Fatalf("expected status 'active', got %q", resp.Status)
 	}
 }
 

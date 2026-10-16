@@ -64,6 +64,8 @@ type PlacementCompatibilityReport struct {
 	SupportedFormats    []string `json:"supported_formats"`
 	IsActive            bool     `json:"is_active"`
 	HasCreative         bool     `json:"has_creative"`
+	HasApprovedCreative bool     `json:"has_approved_creative"`
+	IsCompatible        bool     `json:"is_compatible"`
 	MatchingCreativeIDs []int64  `json:"matching_creative_ids"`
 	AvailableFormats    []string `json:"available_formats"`
 	MissingReason       string   `json:"missing_reason,omitempty"`

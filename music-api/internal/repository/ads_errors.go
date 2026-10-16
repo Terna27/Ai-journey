@@ -26,5 +26,6 @@ var (
 	ErrPlanHasCampaigns              = errors.New("cannot delete plan referenced by existing campaigns; deactivate it instead")
 	ErrPlanSlugConflict              = errors.New("a plan with this slug already exists")
 	ErrInvalidStatusTransition       = errors.New("invalid status transition")
+	ErrCampaignNotDeliverable        = errors.New("campaign does not satisfy live delivery requirements")
 )
 

@@ -326,8 +326,13 @@ export type PlacementCompatibility = {
   placement_name: string;
   identifier: string;
   supported_formats: string[];
-  is_compatible: boolean;
-  has_approved_creative: boolean;
+  is_active?: boolean;
+  is_compatible?: boolean;
+  has_creative?: boolean;
+  has_approved_creative?: boolean;
+  matching_creative_ids?: number[];
+  available_formats?: string[];
+  missing_reason?: string;
   issues?: string[];
 };
 

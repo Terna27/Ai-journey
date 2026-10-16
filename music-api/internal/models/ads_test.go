@@ -2,6 +2,7 @@ package models
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -266,5 +267,79 @@ func TestAdCampaignWithDetailsJSON(t *testing.T) {
 	}
 	if len(parsed["creatives"].([]any)) != 1 {
 		t.Fatalf("expected 1 creative, got %v", parsed["creatives"])
+	}
+}
+
+func TestCampaignActivationTransitionAndDeliverabilityRules(t *testing.T) {
+	// 1. Status transition rules
+	approved := &AdCampaign{Status: CampaignStatusApproved}
+	if !approved.CanAdvertiserTransitionTo(CampaignStatusActive) {
+		t.Fatal("approved campaign must be able to transition to active")
+	}
+
+	paused := &AdCampaign{Status: CampaignStatusPaused}
+	if !paused.CanAdvertiserTransitionTo(CampaignStatusActive) {
+		t.Fatal("paused campaign must be able to transition to active")
+	}
+
+	draft := &AdCampaign{Status: CampaignStatusDraft}
+	if draft.CanAdvertiserTransitionTo(CampaignStatusActive) {
+		t.Fatal("draft campaign must NOT be able to activate directly")
+	}
+
+	rejected := &AdCampaign{Status: CampaignStatusRejected}
+	if rejected.CanAdvertiserTransitionTo(CampaignStatusActive) {
+		t.Fatal("rejected campaign must NOT be able to activate directly")
+	}
+
+	pending := &AdCampaign{Status: CampaignStatusPendingReview}
+	if pending.CanAdvertiserTransitionTo(CampaignStatusActive) {
+		t.Fatal("pending_review campaign must NOT be able to activate directly without approval")
+	}
+
+	// 2. Deliverability rules
+	now := time.Now().UTC()
+	future := now.Add(24 * time.Hour)
+
+	// Super-admin payment-exempt campaign with 0 funding is deliverable
+	exemptCampaign := &AdCampaign{
+		ID:            4,
+		Status:        CampaignStatusApproved,
+		BudgetAmount:  2500000,
+		PaymentExempt: true,
+		EndDate:       &future,
+	}
+	resExempt := exemptCampaign.CheckDeliverability(0, 1, 1, now)
+	if !resExempt.IsDeliverable {
+		t.Fatalf("expected payment-exempt campaign to be deliverable with 0 paid, got reasons: %v", resExempt.Reasons)
+	}
+
+	// Ordinary campaign without funding is blocked
+	ordinaryCampaign := &AdCampaign{
+		ID:            5,
+		Status:        CampaignStatusApproved,
+		BudgetAmount:  2500000,
+		PaymentExempt: false,
+		EndDate:       &future,
+	}
+	resUnfunded := ordinaryCampaign.CheckDeliverability(0, 1, 1, now)
+	if resUnfunded.IsDeliverable {
+		t.Fatal("expected unfunded ordinary campaign to be blocked from delivery")
+	}
+	hasFundingReason := false
+	for _, r := range resUnfunded.Reasons {
+		if strings.Contains(r, "insufficient verified funding") {
+			hasFundingReason = true
+			break
+		}
+	}
+	if !hasFundingReason {
+		t.Fatalf("expected insufficient verified funding reason, got: %v", resUnfunded.Reasons)
+	}
+
+	// Ordinary campaign with full funding is deliverable
+	resFunded := ordinaryCampaign.CheckDeliverability(2500000, 1, 1, now)
+	if !resFunded.IsDeliverable {
+		t.Fatalf("expected fully funded campaign to be deliverable, got: %v", resFunded.Reasons)
 	}
 }

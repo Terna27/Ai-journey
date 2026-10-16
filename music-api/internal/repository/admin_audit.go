@@ -54,6 +54,7 @@ const (
 	AuditActionAdCampaignApprove           = "ad_campaign.approve"
 	AuditActionAdCampaignReject            = "ad_campaign.reject"
 	AuditActionAdCampaignPause             = "ad_campaign.pause"
+	AuditActionAdCampaignActivate          = "ad_campaign.activate"
 	AuditActionAdCreativeApprove           = "ad_creative.approve"
 	AuditActionAdCreativeReject            = "ad_creative.reject"
 	AuditActionAdPlacementToggle           = "ad_placement.toggle"

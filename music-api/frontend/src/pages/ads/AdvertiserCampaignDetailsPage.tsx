@@ -151,7 +151,7 @@ export default function AdvertiserCampaignDetailsPage() {
   }, [id, token]);
 
   const handleSubmitForReview = async () => {
-    if (!id || !token) return;
+    if (!id || !token || workflowLoading) return;
     setWorkflowLoading(true);
     setWorkflowError(null);
     setWorkflowMessage(null);
@@ -161,13 +161,14 @@ export default function AdvertiserCampaignDetailsPage() {
       await loadData();
     } catch (err) {
       setWorkflowError(err instanceof Error ? err.message : 'Failed to submit campaign for review');
+      await loadData();
     } finally {
       setWorkflowLoading(false);
     }
   };
 
   const handleApproveCampaign = async () => {
-    if (!id || !token) return;
+    if (!id || !token || workflowLoading) return;
     setWorkflowLoading(true);
     setWorkflowError(null);
     setWorkflowMessage(null);
@@ -177,38 +178,53 @@ export default function AdvertiserCampaignDetailsPage() {
       await loadData();
     } catch (err) {
       setWorkflowError(err instanceof Error ? err.message : 'Failed to approve campaign');
+      await loadData();
     } finally {
       setWorkflowLoading(false);
     }
   };
 
   const handleActivateCampaign = async () => {
-    if (!id || !token) return;
+    if (!id || !token || workflowLoading) return;
     setWorkflowLoading(true);
     setWorkflowError(null);
     setWorkflowMessage(null);
     try {
-      await activateCampaign(id, token);
+      const updated = await activateCampaign(id, token);
       setWorkflowMessage('Campaign activated successfully and is now eligible for live delivery.');
+      if (campaignDetails) {
+        setCampaignDetails({
+          ...campaignDetails,
+          campaign: updated,
+        });
+      }
       await loadData();
     } catch (err) {
       setWorkflowError(err instanceof Error ? err.message : 'Activation failed');
+      await loadData();
     } finally {
       setWorkflowLoading(false);
     }
   };
 
   const handlePauseCampaign = async () => {
-    if (!id || !token) return;
+    if (!id || !token || workflowLoading) return;
     setWorkflowLoading(true);
     setWorkflowError(null);
     setWorkflowMessage(null);
     try {
-      await updateAdvertiserCampaign(id, { status: 'paused' }, token);
+      const updated = await updateAdvertiserCampaign(id, { status: 'paused' }, token);
       setWorkflowMessage('Campaign paused.');
+      if (campaignDetails) {
+        setCampaignDetails({
+          ...campaignDetails,
+          campaign: updated,
+        });
+      }
       await loadData();
     } catch (err) {
       setWorkflowError(err instanceof Error ? err.message : 'Failed to pause campaign');
+      await loadData();
     } finally {
       setWorkflowLoading(false);
     }
@@ -705,8 +721,12 @@ export default function AdvertiserCampaignDetailsPage() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {placements.map((plc) => {
-                const comp = compatibility?.placements?.find((p) => p.placement_id === plc.id);
-                const hasFormat = comp ? comp.has_approved_creative : false;
+                const comp = compatibility?.placements?.find(
+                  (p) => Number(p.placement_id) === Number(plc.id) || p.identifier === plc.identifier
+                );
+                const hasFormat = comp
+                  ? Boolean(comp.has_approved_creative ?? comp.has_creative ?? comp.is_compatible)
+                  : false;
 
                 return (
                   <div
@@ -746,7 +766,7 @@ export default function AdvertiserCampaignDetailsPage() {
                     </div>
                     {comp && !hasFormat && (
                       <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.1)', color: '#EF4444', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span>⚠️ No approved creative matches {plc.supported_formats.join('/')}. Upload and approve a {plc.supported_formats.join('/')} creative to enable delivery here.</span>
+                        <span>⚠️ {comp.missing_reason || `No approved creative matches ${plc.supported_formats.join('/')}. Upload and approve a ${plc.supported_formats.join('/')} creative to enable delivery here.`}</span>
                       </div>
                     )}
                   </div>

@@ -585,7 +585,7 @@ func (s *adsService) UpdateCampaign(ctx context.Context, userID int, campaignID 
 
 		deliverability := details.CheckDeliverability(totalPaid, approvedCreatives, activePlacements, time.Now().UTC())
 		if !deliverability.IsDeliverable {
-			return nil, fmt.Errorf("%w: %s", repository.ErrCampaignNotEligibleUpdate, strings.Join(deliverability.Reasons, "; "))
+			return nil, fmt.Errorf("%w: %s", repository.ErrCampaignNotDeliverable, strings.Join(deliverability.Reasons, "; "))
 		}
 	}
 
@@ -871,32 +871,102 @@ func (s *adsService) ActivateCampaign(ctx context.Context, userID int, campaignI
 	if err := s.checkAdvertiserWritePermission(ctx, details.AdvertiserID, userID); err != nil {
 		return nil, err
 	}
-	if details.Status != models.CampaignStatusApproved && details.Status != models.CampaignStatusPaused {
-		return nil, fmt.Errorf("%w: only approved or paused campaigns can be activated (current status: %s)", repository.ErrInvalidStatusTransition, details.Status)
+
+	// Stale / repeated click handling: if already active, return cleanly
+	if details.Status == models.CampaignStatusActive {
+		return &details.AdCampaign, nil
 	}
 
+	// Disallow draft or rejected campaigns to activate directly
+	switch details.Status {
+	case models.CampaignStatusDraft:
+		return nil, fmt.Errorf("%w: campaign is in draft status and must be submitted for review and approved before activation", repository.ErrInvalidStatusTransition)
+	case models.CampaignStatusPendingReview:
+		return nil, fmt.Errorf("%w: campaign is pending review and must be approved by an administrator before activation", repository.ErrInvalidStatusTransition)
+	case models.CampaignStatusRejected:
+		return nil, fmt.Errorf("%w: campaign was rejected and cannot be activated directly; please revise and resubmit for review", repository.ErrInvalidStatusTransition)
+	case models.CampaignStatusApproved, models.CampaignStatusPaused:
+		// Eligible for activation
+	default:
+		return nil, fmt.Errorf("%w: cannot activate campaign with status '%s'", repository.ErrInvalidStatusTransition, details.Status)
+	}
+
+	// Account eligibility: advertiser must not be suspended and must be active
+	adv, err := s.advertiserRepo.GetByID(ctx, details.AdvertiserID)
+	if err != nil {
+		return nil, err
+	}
+	if adv.Status == models.AdvertiserStatusSuspended {
+		return nil, fmt.Errorf("%w: advertiser account is suspended", repository.ErrAdvertiserUnauthorized)
+	}
+	if adv.Status != models.AdvertiserStatusActive {
+		return nil, fmt.Errorf("%w: advertiser account is not active (status: %s)", repository.ErrAdvertiserUnauthorized, adv.Status)
+	}
+
+	// Schedule check
+	now := time.Now().UTC()
+	if details.EndDate != nil && !details.EndDate.After(now) {
+		return nil, repository.ErrCampaignExpired
+	}
+
+	// Funding check (super-admin payment exemption preserves 0 funding requirement)
 	totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID, currentAdPaymentDomain())
 	if err != nil {
 		return nil, err
 	}
+	if !details.PaymentExempt && totalPaid < details.RequiredFunding() {
+		return nil, fmt.Errorf("%w: verified payments total %d %s, required budget is %d %s",
+			repository.ErrCampaignUnfunded, totalPaid, details.Currency, details.RequiredFunding(), details.Currency)
+	}
+
+	// Creative approval check
 	approvedCreatives, err := s.creativeRepo.CountApprovedForCampaign(ctx, campaignID)
 	if err != nil {
 		return nil, err
 	}
+	if approvedCreatives <= 0 {
+		return nil, repository.ErrCampaignNoApprovedCreatives
+	}
+
+	// Placement configuration check
 	activePlacements, err := s.placementRepo.CountActiveForCampaign(ctx, campaignID)
 	if err != nil {
 		return nil, err
 	}
-
-	deliverability := details.CheckDeliverability(totalPaid, approvedCreatives, activePlacements, time.Now().UTC())
-	if !deliverability.IsDeliverable {
-		return nil, fmt.Errorf("%w: %s", repository.ErrCampaignNotEligibleUpdate, strings.Join(deliverability.Reasons, "; "))
+	if activePlacements <= 0 {
+		return nil, repository.ErrCampaignNoActivePlacements
 	}
 
-	target := models.CampaignStatusActive
-	return s.campaignRepo.UpdatePermitted(ctx, campaignID, details.AdvertiserID, models.UpdateCampaignInput{
-		Status: &target,
-	})
+	// Placement / creative format compatibility check
+	// Verify that at least one active placement matches the format of an approved creative
+	hasCompatiblePlacement := false
+	for _, p := range details.Placements {
+		if !p.IsActive {
+			continue
+		}
+		for _, cr := range details.Creatives {
+			if cr.ModerationStatus != models.ModerationApproved {
+				continue
+			}
+			for _, sf := range p.SupportedFormats {
+				if strings.EqualFold(sf, cr.MediaType) {
+					hasCompatiblePlacement = true
+					break
+				}
+			}
+			if hasCompatiblePlacement {
+				break
+			}
+		}
+		if hasCompatiblePlacement {
+			break
+		}
+	}
+	if !hasCompatiblePlacement {
+		return nil, fmt.Errorf("%w: no active placement matches the format of approved creatives", repository.ErrCampaignNoApprovedCreatives)
+	}
+
+	return s.campaignRepo.Activate(ctx, campaignID, details.AdvertiserID, userID)
 }
 
 func (s *adsService) GetCampaignCompatibility(ctx context.Context, userID int, campaignID int64) (*models.CampaignWorkflowStatus, error) {
@@ -950,6 +1020,8 @@ func (s *adsService) GetCampaignCompatibility(ctx context.Context, userID int, c
 		report.AvailableFormats = availableFormats
 		report.MatchingCreativeIDs = matchingIDs
 		report.HasCreative = len(matchingIDs) > 0
+		report.HasApprovedCreative = len(matchingIDs) > 0
+		report.IsCompatible = len(matchingIDs) > 0
 
 		if !report.HasCreative {
 			if len(details.Creatives) == 0 {

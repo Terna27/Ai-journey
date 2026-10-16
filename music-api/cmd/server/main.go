@@ -3313,6 +3313,16 @@ func main() {
 	mux.Handle("POST /api/v1/ads/campaigns/{id}/activate", adsAuth(adsHandler.ActivateCampaign))
 	mux.Handle("GET /api/v1/ads/campaigns/{id}/compatibility", adsAuth(adsHandler.GetCampaignCompatibility))
 
+	// Advertiser Campaign Route Aliases (guarantee route consistency with /advertiser/ paths)
+	mux.Handle("POST /api/v1/advertiser/campaigns", adsAuth(adsHandler.CreateCampaign))
+	mux.Handle("GET /api/v1/advertiser/campaigns", adsAuth(adsHandler.ListMyCampaigns))
+	mux.Handle("GET /api/v1/advertiser/campaigns/{id}", adsAuth(adsHandler.GetMyCampaign))
+	mux.Handle("PATCH /api/v1/advertiser/campaigns/{id}", adsAuth(adsHandler.UpdateCampaign))
+	mux.Handle("DELETE /api/v1/advertiser/campaigns/{id}", adsAuth(adsHandler.DeleteCampaign))
+	mux.Handle("POST /api/v1/advertiser/campaigns/{id}/submit", adsAuth(adsHandler.SubmitCampaign))
+	mux.Handle("POST /api/v1/advertiser/campaigns/{id}/activate", adsAuth(adsHandler.ActivateCampaign))
+	mux.Handle("GET /api/v1/advertiser/campaigns/{id}/compatibility", adsAuth(adsHandler.GetCampaignCompatibility))
+
 	// Creatives
 	mux.Handle("POST /api/v1/ads/campaigns/{id}/creatives", adsAuth(adsHandler.AddCreative))
 	mux.Handle("POST /api/v1/ads/campaigns/{id}/creatives/upload", adsAuth(adsHandler.UploadCreative))
