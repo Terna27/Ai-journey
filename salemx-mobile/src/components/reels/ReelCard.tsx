@@ -24,6 +24,10 @@ import { recordAdEvent } from "../../api/ads";
 import { useReelViewTracking } from "../../hooks/useReelViewTracking";
 import type { ReelFeedItem } from "../../types/reel";
 import { ReelSocialFollowButton } from "./ReelSocialFollowButton";
+import {
+  evaluateOrganicPlayCompletion,
+  shouldTriggerRepeatedPlayAd,
+} from "../../utils/reelsAdCoordinator";
 
 type Props = {
   item: ReelFeedItem;
@@ -48,6 +52,8 @@ type Props = {
   onAdProgressUpdate?: (campaignID: number, elapsedSeconds: number) => void;
   onAdSkip?: () => void;
   onAdLockChange?: (locked: boolean) => void;
+  onRepeatedPlayTrigger?: (reelID: number) => void;
+  restartTrigger?: number;
 };
 
 function countLabel(value: number) {
@@ -85,6 +91,8 @@ export function ReelCard({
   onAdProgressUpdate,
   onAdSkip,
   onAdLockChange,
+  onRepeatedPlayTrigger,
+  restartTrigger,
 }: Props) {
   const insets = useSafeAreaInsets();
   const isSponsored = Boolean(item.is_sponsored && item.ad);
@@ -100,6 +108,13 @@ export function ReelCard({
     isSponsored ? Math.min(5000, Math.round((initialElapsedSeconds ?? 0) * 1000)) : 0
   );
 
+  // Organic full-play tracking refs
+  const consecutiveOrganicPlaysRef = useRef(0);
+  const organicLoopPlaybackMsRef = useRef(0);
+  const lastOrganicTickRef = useRef(Date.now());
+  const loopDisqualifiedRef = useRef(false);
+  const lastObservedOrganicPosRef = useRef<number | null>(null);
+
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
       setAppState(nextState);
@@ -108,6 +123,14 @@ export function ReelCard({
       sub.remove();
     };
   }, []);
+
+  // Reset consecutive play count when reel changes or becomes inactive
+  useEffect(() => {
+    consecutiveOrganicPlaysRef.current = 0;
+    organicLoopPlaybackMsRef.current = 0;
+    loopDisqualifiedRef.current = false;
+    lastObservedOrganicPosRef.current = null;
+  }, [active, item.reel.id]);
 
   useEffect(() => {
     if (isSponsored && (initialElapsedSeconds ?? 0) >= 5 && !isUnlocked) {
@@ -124,6 +147,7 @@ export function ReelCard({
       onAdLockChange?.(!isUnlocked);
     }
   }, [active, isSponsored, isUnlocked, onAdLockChange]);
+
   // SalemxInlineCommentComposerV1
   const [commentText, setCommentText] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -165,6 +189,72 @@ export function ReelCard({
     instance.muted = false;
   });
 
+  // Restart reel at beginning if requested by parent (after repeated-play ad completes/skips)
+  useEffect(() => {
+    if (restartTrigger && restartTrigger > 0 && active && screenFocused && !isSponsored) {
+      try {
+        player.currentTime = 0;
+        player.play();
+        setManuallyPaused(false);
+        consecutiveOrganicPlaysRef.current = 0;
+        organicLoopPlaybackMsRef.current = 0;
+        loopDisqualifiedRef.current = false;
+        lastObservedOrganicPosRef.current = 0;
+      } catch {
+        // Player object safety
+      }
+    }
+  }, [active, isSponsored, player, restartTrigger, screenFocused]);
+
+  // Track organic playback duration and disqualify seeking/backgrounding
+  useEffect(() => {
+    if (isSponsored || !active || !screenFocused || manuallyPaused || appState !== "active") {
+      if (appState !== "active") {
+        loopDisqualifiedRef.current = true;
+      }
+      return;
+    }
+
+    lastOrganicTickRef.current = Date.now();
+
+    const interval = setInterval(() => {
+      const now = Date.now();
+      const delta = now - lastOrganicTickRef.current;
+      lastOrganicTickRef.current = now;
+
+      if (delta <= 0 || delta > 1000) {
+        return;
+      }
+
+      try {
+        const isPlaying = player.playing;
+        const status = player.status;
+        const currentSeconds = Number(player.currentTime);
+
+        if (isPlaying && status === "readyToPlay" && Number.isFinite(currentSeconds)) {
+          if (lastObservedOrganicPosRef.current !== null) {
+            const posDelta = currentSeconds - lastObservedOrganicPosRef.current;
+            // Seeking forward by > 1.8s or backward by > 1.0s disqualifies this loop
+            if (posDelta > 1.8 || posDelta < -1.0) {
+              loopDisqualifiedRef.current = true;
+            }
+          }
+          lastObservedOrganicPosRef.current = currentSeconds;
+
+          if (!loopDisqualifiedRef.current) {
+            organicLoopPlaybackMsRef.current += delta;
+          }
+        }
+      } catch {
+        // Player object safety
+      }
+    }, 100);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [active, appState, isSponsored, manuallyPaused, player, screenFocused]);
+
   useEventListener(player, "playToEnd", () => {
     if (isSponsored && !isUnlocked) {
       setIsUnlocked(true);
@@ -173,6 +263,29 @@ export function ReelCard({
         onAdProgressUpdate?.(campaignID, 5);
       }
       onAdLockChange?.(false);
+      return;
+    }
+
+    if (!isSponsored && active && screenFocused && !manuallyPaused && appState === "active") {
+      const durationSeconds = Number(player.duration);
+      const isFullPlay = evaluateOrganicPlayCompletion({
+        durationSeconds,
+        loopPlaybackMs: organicLoopPlaybackMsRef.current,
+        isDisqualified: loopDisqualifiedRef.current,
+      });
+
+      // Reset loop tracker for next loop
+      organicLoopPlaybackMsRef.current = 0;
+      loopDisqualifiedRef.current = false;
+      lastObservedOrganicPosRef.current = 0;
+
+      if (isFullPlay) {
+        consecutiveOrganicPlaysRef.current += 1;
+        if (shouldTriggerRepeatedPlayAd(consecutiveOrganicPlaysRef.current)) {
+          consecutiveOrganicPlaysRef.current = 0;
+          onRepeatedPlayTrigger?.(item.reel.id);
+        }
+      }
     }
   });
 

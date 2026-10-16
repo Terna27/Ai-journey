@@ -16,6 +16,8 @@ import {
   useWindowDimensions,
   View,
   type ViewToken,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -39,6 +41,11 @@ import type { RootStackParamList } from "../navigation/types";
 import type { ReelFeedItem } from "../types/reel";
 import { fetchAdDelivery } from "../api/ads";
 import type { AdDeliveryItem } from "../types/ads";
+import {
+  coordinateAdTriggers,
+  pruneConsumedAdFromFeed,
+  buildAdFeedItem,
+} from "../utils/reelsAdCoordinator";
 
 function interleaveAdsIntoFeed(
   organicItems: ReelFeedItem[],
@@ -193,6 +200,9 @@ export function ReelsScreen() {
   const adSessionProgressRef = useRef<Map<number, number>>(new Map());
   const unlockedCampaignsRef = useRef<Set<number>>(new Set());
   const pendingSkipAfterLoadRef = useRef(false);
+  const [repeatedPlayAd, setRepeatedPlayAd] = useState<ReelFeedItem | null>(null);
+  const [organicRestartTrigger, setOrganicRestartTrigger] = useState(0);
+  const pendingPruneAdIndexRef = useRef<number | null>(null);
   const itemsRef = useRef(items);
 
   useEffect(() => {
@@ -257,6 +267,8 @@ export function ReelsScreen() {
       unlockedCampaignsRef.current.clear();
       adSessionProgressRef.current.clear();
       setIsSwipeLocked(false);
+      setRepeatedPlayAd(null);
+      pendingPruneAdIndexRef.current = null;
       setItems(interleaved);
       setNextCursor(response.next_cursor ?? null);
       setHasMore(response.has_more);
@@ -348,6 +360,8 @@ export function ReelsScreen() {
       unlockedCampaignsRef.current.clear();
       adSessionProgressRef.current.clear();
       setIsSwipeLocked(false);
+      setRepeatedPlayAd(null);
+      pendingPruneAdIndexRef.current = null;
       setCommentsReelID(null);
       setItems([]);
       setActiveIndex(0);
@@ -701,6 +715,29 @@ export function ReelsScreen() {
     [],
   );
 
+  const pruneConsumedAd = useCallback(
+    (adIndex: number) => {
+      setItems((current) => {
+        const { updatedItems, adjustedActiveIndex } = pruneConsumedAdFromFeed(
+          current,
+          adIndex,
+        );
+        if (updatedItems === current) {
+          return current;
+        }
+
+        setActiveIndex(adjustedActiveIndex);
+        flatListRef.current?.scrollToOffset({
+          offset: adjustedActiveIndex * height,
+          animated: false,
+        });
+
+        return updatedItems;
+      });
+    },
+    [height],
+  );
+
   const handleSkipAd = useCallback(
     (skippedIndex: number) => {
       setIsSwipeLocked(false);
@@ -711,6 +748,7 @@ export function ReelsScreen() {
 
       const nextIndex = skippedIndex + 1;
       if (nextIndex < itemsRef.current.length) {
+        pendingPruneAdIndexRef.current = skippedIndex;
         try {
           flatListRef.current?.scrollToIndex({
             index: nextIndex,
@@ -724,19 +762,49 @@ export function ReelsScreen() {
           });
           setActiveIndex(nextIndex);
         }
+
+        setTimeout(() => {
+          if (pendingPruneAdIndexRef.current === skippedIndex) {
+            pendingPruneAdIndexRef.current = null;
+            pruneConsumedAd(skippedIndex);
+          }
+        }, 320);
       } else {
         if (hasMore && !loadingMore) {
           pendingSkipAfterLoadRef.current = true;
+          pendingPruneAdIndexRef.current = skippedIndex;
           void loadMore();
         }
       }
     },
-    [hasMore, height, loadMore, loadingMore],
+    [hasMore, height, loadMore, loadingMore, pruneConsumedAd],
+  );
+
+  const handleMomentumScrollEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offsetY = event.nativeEvent.contentOffset.y;
+      const currentIndex = Math.round(offsetY / height);
+
+      if (pendingPruneAdIndexRef.current !== null) {
+        const pruneIdx = pendingPruneAdIndexRef.current;
+        pendingPruneAdIndexRef.current = null;
+        pruneConsumedAd(pruneIdx);
+        return;
+      }
+
+      // If user swiped forward past a sponsored ad, prune it
+      if (currentIndex > 0 && itemsRef.current[currentIndex - 1]?.is_sponsored) {
+        pruneConsumedAd(currentIndex - 1);
+      }
+    },
+    [height, pruneConsumedAd],
   );
 
   useEffect(() => {
     if (pendingSkipAfterLoadRef.current && items.length > activeIndex + 1) {
       pendingSkipAfterLoadRef.current = false;
+      const pruneIdx = pendingPruneAdIndexRef.current;
+      pendingPruneAdIndexRef.current = null;
       const nextIndex = activeIndex + 1;
       setTimeout(() => {
         try {
@@ -752,9 +820,58 @@ export function ReelsScreen() {
           });
           setActiveIndex(nextIndex);
         }
+
+        if (pruneIdx !== null) {
+          setTimeout(() => {
+            pruneConsumedAd(pruneIdx);
+          }, 320);
+        }
       }, 50);
     }
-  }, [activeIndex, height, items.length]);
+  }, [activeIndex, height, items.length, pruneConsumedAd]);
+
+  const handleOrganicRepeatedPlayTrigger = useCallback(
+    async (reelID: number) => {
+      const currentItem = itemsRef.current[activeIndex];
+      if (!currentItem || currentItem.reel.id !== reelID || currentItem.is_sponsored) {
+        return;
+      }
+
+      try {
+        const ads = await fetchAdDelivery(
+          "reels_feed_video",
+          1,
+          Array.from(seenAdCampaignIDs.current),
+        );
+
+        if (!ads || ads.length === 0) {
+          // If no eligible ad exists, continue organic playback normally
+          return;
+        }
+
+        const ad = ads[0];
+        seenAdCampaignIDs.current.add(ad.campaign_id);
+
+        // Prevent two consecutive ads if repeated-play trigger coincides with feed-position trigger
+        setItems((current) => {
+          const { updatedItems } = coordinateAdTriggers(current, activeIndex);
+          return updatedItems;
+        });
+
+        const adItem = buildAdFeedItem(ad);
+        setRepeatedPlayAd(adItem);
+      } catch {
+        // Fallback: keep organic playback running normally
+      }
+    },
+    [activeIndex],
+  );
+
+  const handleDismissRepeatedPlayAd = useCallback(() => {
+    setRepeatedPlayAd(null);
+    // Resume organic Reel from its beginning and reset its repeated-play count
+    setOrganicRestartTrigger((prev) => prev + 1);
+  }, []);
 
   if (loading) {
     return (
@@ -797,7 +914,8 @@ export function ReelsScreen() {
         ref={flatListRef}
         key={`reels-${feedMode}`}
         data={items}
-        scrollEnabled={!effectiveSwipeLocked}
+        scrollEnabled={!effectiveSwipeLocked && !repeatedPlayAd}
+        onMomentumScrollEnd={handleMomentumScrollEnd}
         onScrollToIndexFailed={(info) => {
           flatListRef.current?.scrollToOffset({
             offset: info.index * height,
@@ -832,7 +950,7 @@ export function ReelsScreen() {
           <ReelCard
             item={item}
             active={index === activeIndex}
-            screenFocused={isFocused}
+            screenFocused={isFocused && !repeatedPlayAd}
             height={height}
             initialElapsedSeconds={
               item.ad
@@ -842,6 +960,8 @@ export function ReelsScreen() {
             onAdProgressUpdate={handleAdProgressUpdate}
             onAdLockChange={handleAdLockChange}
             onAdSkip={() => handleSkipAd(index)}
+            onRepeatedPlayTrigger={handleOrganicRepeatedPlayTrigger}
+            restartTrigger={organicRestartTrigger}
             ownUserID={currentUser?.id ?? null}
             signedIn={authStatus === "authenticated"}
             onSocialLogin={() => navigation.navigate("LoginGate", {message:"Sign in to follow Reels creators."})}
@@ -909,6 +1029,37 @@ export function ReelsScreen() {
           ) : null
         }
       />
+
+      {repeatedPlayAd ? (
+        <View style={styles.repeatedPlayOverlay}>
+          <ReelCard
+            item={repeatedPlayAd}
+            active={true}
+            screenFocused={isFocused}
+            height={height}
+            initialElapsedSeconds={0}
+            onAdProgressUpdate={handleAdProgressUpdate}
+            onAdSkip={handleDismissRepeatedPlayAd}
+            ownUserID={currentUser?.id ?? null}
+            signedIn={authStatus === "authenticated"}
+            onSocialLogin={() => navigation.navigate("LoginGate", { message: "Sign in to follow Reels creators." })}
+            onCreatorPress={(userID, name) => navigation.navigate("ReelSocialProfile", { userID, name })}
+            onArtistPress={(artistID) => navigation.navigate("ArtistDetails", { artistID })}
+            onMusicPress={handleMusicPress}
+            onLikePress={handleLikePress}
+            onSavePress={handleSavePress}
+            onCommentPress={handleCommentPress}
+            onInlineCommentAuth={() => {
+              if (authStatus === "authenticated") return true;
+              navigation.navigate("LoginGate", { message: "Sign in to comment on a Reel." });
+              return false;
+            }}
+            onCommentCreated={(reelID) => updateReelCommentCount(reelID, 1)}
+            onSharePress={handleSharePress}
+            ownArtistID={currentArtist?.id ?? null}
+          />
+        </View>
+      ) : null}
 
       <ReelCommentsSheet
         visible={commentsReelID !== null}
@@ -1026,6 +1177,17 @@ const styles = StyleSheet.create({
     backgroundColor: "#000000",
   },
 
+  repeatedPlayOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "#000000",
+    zIndex: 80,
+    elevation: 8,
+  },
+
   topBar: {
     position: "absolute",
     top: 0,
@@ -1034,6 +1196,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    zIndex: 120,
+    elevation: 12,
   },
 
   feedTabs: {
