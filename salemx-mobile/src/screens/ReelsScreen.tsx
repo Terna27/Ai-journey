@@ -204,10 +204,15 @@ export function ReelsScreen() {
   const [organicRestartTrigger, setOrganicRestartTrigger] = useState(0);
   const pendingPruneAdIndexRef = useRef<number | null>(null);
   const itemsRef = useRef(items);
+  const activeIndexRef = useRef(activeIndex);
 
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
+
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
 
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -696,13 +701,13 @@ export function ReelsScreen() {
     (locked: boolean) => {
       setIsSwipeLocked(locked);
       if (!locked) {
-        const currentItem = itemsRef.current[activeIndex];
+        const currentItem = itemsRef.current[activeIndexRef.current];
         if (currentItem?.is_sponsored && currentItem.ad) {
           unlockedCampaignsRef.current.add(currentItem.ad.campaign_id);
         }
       }
     },
-    [activeIndex],
+    [],
   );
 
   const handleAdProgressUpdate = useCallback(
@@ -717,22 +722,20 @@ export function ReelsScreen() {
 
   const pruneConsumedAd = useCallback(
     (adIndex: number) => {
-      setItems((current) => {
-        const { updatedItems, adjustedActiveIndex } = pruneConsumedAdFromFeed(
-          current,
-          adIndex,
-        );
-        if (updatedItems === current) {
-          return current;
-        }
+      const current = itemsRef.current;
+      const { updatedItems, adjustedActiveIndex } = pruneConsumedAdFromFeed(
+        current,
+        adIndex,
+      );
+      if (updatedItems === current) {
+        return;
+      }
 
-        setActiveIndex(adjustedActiveIndex);
-        flatListRef.current?.scrollToOffset({
-          offset: adjustedActiveIndex * height,
-          animated: false,
-        });
-
-        return updatedItems;
+      setItems(updatedItems);
+      setActiveIndex(adjustedActiveIndex);
+      flatListRef.current?.scrollToOffset({
+        offset: adjustedActiveIndex * height,
+        animated: false,
       });
     },
     [height],
@@ -1033,6 +1036,7 @@ export function ReelsScreen() {
       {repeatedPlayAd ? (
         <View style={styles.repeatedPlayOverlay}>
           <ReelCard
+            key={`repeated_ad_${repeatedPlayAd.ad?.campaign_id ?? 0}_${repeatedPlayAd.ad?.creative_id ?? 0}`}
             item={repeatedPlayAd}
             active={true}
             screenFocused={isFocused}

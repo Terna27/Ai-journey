@@ -108,6 +108,23 @@ export function ReelCard({
     isSponsored ? Math.min(5000, Math.round((initialElapsedSeconds ?? 0) * 1000)) : 0
   );
 
+  const unlockedRef = useRef(initialUnlocked);
+  const accumulatedPlaybackMsRef = useRef(
+    isSponsored ? Math.min(5000, Math.round((initialElapsedSeconds ?? 0) * 1000)) : 0
+  );
+  const campaignIDRef = useRef(campaignID);
+  const onAdProgressUpdateRef = useRef(onAdProgressUpdate);
+  const onAdLockChangeRef = useRef(onAdLockChange);
+  const onAdSkipRef = useRef(onAdSkip);
+  const lastNotifiedLockRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    campaignIDRef.current = campaignID;
+    onAdProgressUpdateRef.current = onAdProgressUpdate;
+    onAdLockChangeRef.current = onAdLockChange;
+    onAdSkipRef.current = onAdSkip;
+  }, [campaignID, onAdLockChange, onAdProgressUpdate, onAdSkip]);
+
   // Organic full-play tracking refs
   const consecutiveOrganicPlaysRef = useRef(0);
   const organicLoopPlaybackMsRef = useRef(0);
@@ -133,20 +150,24 @@ export function ReelCard({
   }, [active, item.reel.id]);
 
   useEffect(() => {
-    if (isSponsored && (initialElapsedSeconds ?? 0) >= 5 && !isUnlocked) {
-      setIsUnlocked(true);
+    if (isSponsored && (initialElapsedSeconds ?? 0) >= 5 && !unlockedRef.current) {
+      unlockedRef.current = true;
+      accumulatedPlaybackMsRef.current = 5000;
       setElapsedPlaybackMs(5000);
+      setIsUnlocked(true);
     }
-  }, [initialElapsedSeconds, isSponsored, isUnlocked]);
+  }, [initialElapsedSeconds, isSponsored]);
 
   useEffect(() => {
     if (!isSponsored) {
       return;
     }
-    if (active) {
-      onAdLockChange?.(!isUnlocked);
+    const locked = active && !isUnlocked;
+    if (lastNotifiedLockRef.current !== locked) {
+      lastNotifiedLockRef.current = locked;
+      onAdLockChangeRef.current?.(locked);
     }
-  }, [active, isSponsored, isUnlocked, onAdLockChange]);
+  }, [active, isSponsored, isUnlocked]);
 
   // SalemxInlineCommentComposerV1
   const [commentText, setCommentText] = useState("");
@@ -187,6 +208,7 @@ export function ReelCard({
   const player = useVideoPlayer(videoURL, (instance) => {
     instance.loop = true;
     instance.muted = false;
+    instance.timeUpdateEventInterval = 0.1;
   });
 
   // Restart reel at beginning if requested by parent (after repeated-play ad completes/skips)
@@ -255,14 +277,23 @@ export function ReelCard({
     };
   }, [active, appState, isSponsored, manuallyPaused, player, screenFocused]);
 
+  const unlockAd = useCallback(() => {
+    if (unlockedRef.current) {
+      return;
+    }
+    unlockedRef.current = true;
+    accumulatedPlaybackMsRef.current = 5000;
+    setElapsedPlaybackMs(5000);
+    setIsUnlocked(true);
+    if (campaignIDRef.current) {
+      onAdProgressUpdateRef.current?.(campaignIDRef.current, 5);
+    }
+  }, []);
+
   useEventListener(player, "playToEnd", () => {
-    if (isSponsored && !isUnlocked) {
-      setIsUnlocked(true);
-      setElapsedPlaybackMs(5000);
-      if (campaignID) {
-        onAdProgressUpdate?.(campaignID, 5);
-      }
-      onAdLockChange?.(false);
+    if (isSponsored) {
+      unlockAd();
+      onAdSkipRef.current?.();
       return;
     }
 
@@ -290,13 +321,8 @@ export function ReelCard({
   });
 
   useEventListener(player, "statusChange", ({ status }) => {
-    if (status === "error" && isSponsored && !isUnlocked) {
-      setIsUnlocked(true);
-      setElapsedPlaybackMs(5000);
-      if (campaignID) {
-        onAdProgressUpdate?.(campaignID, 5);
-      }
-      onAdLockChange?.(false);
+    if (status === "error" && isSponsored) {
+      unlockAd();
     }
   });
 
@@ -306,22 +332,15 @@ export function ReelCard({
     }
 
     const watchdog = setTimeout(() => {
-      setIsUnlocked(true);
-      setElapsedPlaybackMs(5000);
-      if (campaignID) {
-        onAdProgressUpdate?.(campaignID, 5);
-      }
-      onAdLockChange?.(false);
+      unlockAd();
     }, 6000);
 
     return () => {
       clearTimeout(watchdog);
     };
-  }, [active, campaignID, isSponsored, isUnlocked, onAdLockChange, onAdProgressUpdate, screenFocused]);
+  }, [active, isSponsored, isUnlocked, screenFocused, unlockAd]);
 
   const lastPlaybackTickRef = useRef(Date.now());
-  const lastObservedTimeRef = useRef<number | null>(null);
-  const lastTimeAdvanceTimestampRef = useRef(Date.now());
 
   useEffect(() => {
     if (
@@ -336,7 +355,6 @@ export function ReelCard({
     }
 
     lastPlaybackTickRef.current = Date.now();
-    lastTimeAdvanceTimestampRef.current = Date.now();
 
     const interval = setInterval(() => {
       const now = Date.now();
@@ -347,8 +365,12 @@ export function ReelCard({
         return;
       }
 
+      if (unlockedRef.current) {
+        return;
+      }
+
       try {
-        const isPlaying = player.playing;
+        const isPlaying = Boolean(player.playing);
         const status = player.status;
         const currentSeconds = Number(player.currentTime);
         const durationSeconds = Number(player.duration);
@@ -360,44 +382,27 @@ export function ReelCard({
           Number.isFinite(currentSeconds) &&
           currentSeconds >= durationSeconds - 0.2
         ) {
-          setIsUnlocked(true);
-          setElapsedPlaybackMs(5000);
-          if (campaignID) {
-            onAdProgressUpdate?.(campaignID, 5);
-          }
-          onAdLockChange?.(false);
+          unlockAd();
           return;
         }
 
-        if (isPlaying && status === "readyToPlay") {
-          if (Number.isFinite(currentSeconds)) {
-            if (
-              lastObservedTimeRef.current === null ||
-              currentSeconds !== lastObservedTimeRef.current
-            ) {
-              lastObservedTimeRef.current = currentSeconds;
-              lastTimeAdvanceTimestampRef.current = now;
-            }
+        const isActivelyPlaying = isPlaying && status === "readyToPlay";
+
+        if (isActivelyPlaying) {
+          const next = Math.min(5000, accumulatedPlaybackMsRef.current + delta);
+          accumulatedPlaybackMsRef.current = next;
+          setElapsedPlaybackMs(next);
+
+          if (campaignIDRef.current) {
+            onAdProgressUpdateRef.current?.(campaignIDRef.current, next / 1000);
           }
 
-          const stalled = now - lastTimeAdvanceTimestampRef.current > 600;
-
-          if (!stalled) {
-            setElapsedPlaybackMs((prev) => {
-              const next = Math.min(5000, prev + delta);
-              if (campaignID) {
-                onAdProgressUpdate?.(campaignID, next / 1000);
-              }
-              if (next >= 5000) {
-                setIsUnlocked(true);
-                onAdLockChange?.(false);
-              }
-              return next;
-            });
+          if (next >= 5000) {
+            unlockAd();
           }
         }
       } catch {
-        // Player object may be unmounting
+        // Player object safety
       }
     }, 100);
 
@@ -407,14 +412,12 @@ export function ReelCard({
   }, [
     active,
     appState,
-    campaignID,
     isSponsored,
     isUnlocked,
     manuallyPaused,
-    onAdLockChange,
-    onAdProgressUpdate,
     player,
     screenFocused,
+    unlockAd,
   ]);
 
   const handleSkipPress = () => {
