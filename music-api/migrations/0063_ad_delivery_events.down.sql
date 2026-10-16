@@ -1,0 +1,3 @@
+BEGIN;
+DROP TABLE IF EXISTS ad_delivery_events CASCADE;
+COMMIT;

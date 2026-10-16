@@ -27,6 +27,10 @@ import type {
   Music,
 } from '../types/music'
 
+import { MusicFeedAdBanner } from '../components/ads/MusicFeedAdBanner'
+import { fetchAdDelivery } from '../lib/adsApi'
+import type { AdDeliveryItem } from '../types/ads'
+
 function DiscoverPage() {
   const navigate = useNavigate()
 
@@ -102,6 +106,31 @@ function DiscoverPage() {
     }
 
     void loadDiscovery()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const [adBanner, setAdBanner] = useState<AdDeliveryItem | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadAdBanner() {
+      try {
+        const result = await fetchAdDelivery('music_feed_banner', 1)
+        if (!cancelled && result.ads && result.ads.length > 0) {
+          setAdBanner(result.ads[0])
+        }
+      } catch {
+        if (!cancelled) {
+          setAdBanner(null)
+        }
+      }
+    }
+
+    void loadAdBanner()
 
     return () => {
       cancelled = true
@@ -490,6 +519,8 @@ function DiscoverPage() {
           discovery.new_tracks,
         )}
       </section>
+
+      {adBanner ? <MusicFeedAdBanner ad={adBanner} /> : null}
 
       <section className="section">
         <div className="section-heading">

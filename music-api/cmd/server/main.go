@@ -3275,6 +3275,10 @@ func main() {
 	adsHandler := handler.NewAdsHandler(adsService)
 	adsPaymentHandler := handler.NewAdsPaymentHandler(paystackAdsService)
 
+	adDeliveryRepo := repository.NewAdDeliveryRepository(db.Pool)
+	adDeliveryService := services.NewAdDeliveryService(adDeliveryRepo)
+	adDeliveryHandler := handler.NewAdDeliveryHandler(adDeliveryService)
+
 	adminAdsRepo := repository.NewAdminAdsRepository(db.Pool)
 	adminAdsService := services.NewAdminAdsService(adminAdsRepo, adPlanRepo, adPlacementRepo)
 	adminAdsHandler := handler.NewAdminAdsHandler(adminAdsService)
@@ -3286,6 +3290,10 @@ func main() {
 	adsAuth := func(fn http.HandlerFunc) http.Handler {
 		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
 	}
+
+	// Public Ad Delivery & Measurement
+	mux.Handle("GET /api/v1/ads/delivery", middleware.OptionalJWTAuth(jwtService, http.HandlerFunc(adDeliveryHandler.GetDelivery)))
+	mux.Handle("POST /api/v1/ads/events", middleware.OptionalJWTAuth(jwtService, http.HandlerFunc(adDeliveryHandler.RecordEvent)))
 
 	// Advertisers
 	mux.Handle("POST /api/v1/ads/advertisers", adsAuth(adsHandler.RegisterAdvertiser))
@@ -3301,6 +3309,9 @@ func main() {
 	mux.Handle("GET /api/v1/ads/campaigns/{id}", adsAuth(adsHandler.GetMyCampaign))
 	mux.Handle("PATCH /api/v1/ads/campaigns/{id}", adsAuth(adsHandler.UpdateCampaign))
 	mux.Handle("DELETE /api/v1/ads/campaigns/{id}", adsAuth(adsHandler.DeleteCampaign))
+	mux.Handle("POST /api/v1/ads/campaigns/{id}/submit", adsAuth(adsHandler.SubmitCampaign))
+	mux.Handle("POST /api/v1/ads/campaigns/{id}/activate", adsAuth(adsHandler.ActivateCampaign))
+	mux.Handle("GET /api/v1/ads/campaigns/{id}/compatibility", adsAuth(adsHandler.GetCampaignCompatibility))
 
 	// Creatives
 	mux.Handle("POST /api/v1/ads/campaigns/{id}/creatives", adsAuth(adsHandler.AddCreative))

@@ -10,10 +10,12 @@ import {
   StyleSheet,
   Text,
   View,
+  Linking,
 } from "react-native";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { Ionicons } from "@expo/vector-icons";
 import { createReelComment } from "../../api/reels";
+import { recordAdEvent } from "../../api/ads";
 
 import { useReelViewTracking } from "../../hooks/useReelViewTracking";
 import type { ReelFeedItem } from "../../types/reel";
@@ -165,12 +167,46 @@ export function ReelCard({
 
   useReelViewTracking({
     reelID: item.reel.id,
-    active,
+    active: active && !item.is_sponsored,
     screenFocused,
     paused: manuallyPaused,
     getPositionMS,
     getDurationMS,
   });
+
+  const hasRecordedImpression = useRef(false);
+
+  useEffect(() => {
+    if (
+      !item.is_sponsored ||
+      !item.ad ||
+      !active ||
+      !screenFocused ||
+      hasRecordedImpression.current
+    ) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      if (hasRecordedImpression.current) return;
+      hasRecordedImpression.current = true;
+      const idempotencyKey = `imp-reel-${item.ad!.campaign_id}-${item.ad!.creative_id}-${Date.now()}`;
+      void recordAdEvent({
+        campaign_id: item.ad!.campaign_id,
+        creative_id: item.ad!.creative_id,
+        placement: item.ad!.placement || "reels_feed_video",
+        placement_id: item.ad!.placement_id,
+        event_type: "impression",
+        idempotency_key: idempotencyKey,
+        visibility_percentage: 100,
+        duration_ms: 1000,
+      }).catch(() => {});
+    }, 1000);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [active, item.ad, item.is_sponsored, screenFocused]);
 
   useEffect(() => {
     if (!active || !screenFocused) {
@@ -189,16 +225,50 @@ export function ReelCard({
     }
   }, [active]);
 
+  const handleAdClick = useCallback(async () => {
+    if (!item.ad) return;
+    const dest = item.ad.destination_url?.trim();
+    if (!dest) return;
+
+    const clickKey = `click-reel-${item.ad.campaign_id}-${item.ad.creative_id}-${Date.now()}`;
+    void recordAdEvent({
+      campaign_id: item.ad.campaign_id,
+      creative_id: item.ad.creative_id,
+      placement: item.ad.placement || "reels_feed_video",
+      placement_id: item.ad.placement_id,
+      event_type: "click",
+      idempotency_key: clickKey,
+      metadata: { target_url: dest },
+    }).catch(() => {});
+
+    try {
+      const supported = await Linking.canOpenURL(dest);
+      if (supported) {
+        await Linking.openURL(dest);
+      } else {
+        Alert.alert("Unable to open link", dest);
+      }
+    } catch {
+      Alert.alert("Unable to open link", dest);
+    }
+  }, [item.ad]);
+
   const artist = item.artist;
   const creator = item.creator;
 
   const displayName =
-    artist?.name?.trim() || creator?.name?.trim() || "Salem-X Creator";
+    item.is_sponsored && (item.ad?.name || item.ad?.advertiser_name)
+      ? item.ad.name || item.ad.advertiser_name
+      : artist?.name?.trim() || creator?.name?.trim() || "Salem-X Creator";
 
   const avatar =
     artist?.profile_image_url?.trim() || creator?.avatar?.trim() || null;
 
   const openArtist = () => {
+    if (item.is_sponsored) {
+      void handleAdClick();
+      return;
+    }
     if (creator?.user_id && onCreatorPress) {
       onCreatorPress(creator.user_id, displayName);
     } else if (item.reel.creator_user_id && onCreatorPress) {
@@ -303,14 +373,20 @@ export function ReelCard({
               {displayName}
             </Text>
 
-            <ReelSocialFollowButton
-              userID={item.reel.creator_user_id}
-              ownUserID={ownUserID}
-              signedIn={signedIn}
-              onLogin={() => onSocialLogin?.()}
-            />
+            {item.is_sponsored ? (
+              <View style={styles.sponsoredBadge}>
+                <Text style={styles.sponsoredBadgeText}>Sponsored</Text>
+              </View>
+            ) : (
+              <ReelSocialFollowButton
+                userID={item.reel.creator_user_id}
+                ownUserID={ownUserID}
+                signedIn={signedIn}
+                onLogin={() => onSocialLogin?.()}
+              />
+            )}
 
-            {artist?.id ? <Text style={styles.artistArrow}>›</Text> : null}
+            {!item.is_sponsored && artist?.id ? <Text style={styles.artistArrow}>›</Text> : null}
           </Pressable>
 
           {item.reel.caption ? (
@@ -321,7 +397,29 @@ export function ReelCard({
             </View>
           ) : null}
 
-          {item.music ? (
+          {item.is_sponsored && item.ad?.destination_url ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.ad.cta_label || "Learn More"} - Sponsored link`}
+              onPress={() => { void handleAdClick(); }}
+              style={({ pressed }) => [
+                styles.ctaButton,
+                pressed && styles.ctaButtonPressed,
+              ]}
+            >
+              <Text style={styles.ctaButtonText}>
+                {item.ad.cta_label || "Learn More"}
+              </Text>
+              <Ionicons
+                name="open-outline"
+                size={14}
+                color="#FFFFFF"
+                style={{ marginLeft: 6 }}
+              />
+            </Pressable>
+          ) : null}
+
+          {!item.is_sponsored && item.music ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Play full song ${item.music.title}`}
@@ -360,140 +458,183 @@ export function ReelCard({
               />
             </Pressable>
           ) : null}
-          <View style={styles.inlineCommentArea}>
-            <View style={styles.inlineCommentRow}>
-              <TextInput
-                ref={commentInput}
-                accessibilityLabel="Write a Reel comment"
-                placeholder="Write a comment..."
-                placeholderTextColor="#A9A9B3"
-                value={commentText}
-                onChangeText={setCommentText}
-                style={styles.inlineCommentInput}
-                maxLength={1000}
-                returnKeyType="send"
-                onSubmitEditing={() => { void sendInlineComment(); }}
-              />
-              <Pressable accessibilityRole="button" accessibilityLabel="Choose emoji"
-                onPress={() => setEmojiOpen((value) => !value)} style={styles.inlineCommentIcon}>
-                <Ionicons name="happy-outline" size={21} color="#FFFFFF" />
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Mention a user"
-                onPress={() => { setCommentText((value) => `${value}${value && !value.endsWith(" ") ? " " : ""}@`); commentInput.current?.focus(); }}
-                style={styles.inlineCommentIcon}>
-                <Ionicons name="at" size={21} color="#FFFFFF" />
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Send comment"
-                disabled={!commentText.trim() || sendingComment}
-                onPress={() => { void sendInlineComment(); }} style={styles.inlineCommentIcon}>
-                <Ionicons name="send" size={20} color={commentText.trim() ? "#B7A5FF" : "#777780"} />
-              </Pressable>
-            </View>
-            {emojiOpen ? (
-              <View style={styles.inlineEmojiRow}>
-                {["❤️", "😂", "🔥", "😍", "👏", "😮", "🙏", "👍"].map((emoji) => (
-                  <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={`Insert ${emoji}`}
-                    onPress={() => { setCommentText((value) => value + emoji); setEmojiOpen(false); commentInput.current?.focus(); }}>
-                    <Text style={styles.inlineEmoji}>{emoji}</Text>
-                  </Pressable>
-                ))}
+
+          {!item.is_sponsored ? (
+            <View style={styles.inlineCommentArea}>
+              <View style={styles.inlineCommentRow}>
+                <TextInput
+                  ref={commentInput}
+                  accessibilityLabel="Write a Reel comment"
+                  placeholder="Write a comment..."
+                  placeholderTextColor="#A9A9B3"
+                  value={commentText}
+                  onChangeText={setCommentText}
+                  style={styles.inlineCommentInput}
+                  maxLength={1000}
+                  returnKeyType="send"
+                  onSubmitEditing={() => { void sendInlineComment(); }}
+                />
+                <Pressable accessibilityRole="button" accessibilityLabel="Choose emoji"
+                  onPress={() => setEmojiOpen((value) => !value)} style={styles.inlineCommentIcon}>
+                  <Ionicons name="happy-outline" size={21} color="#FFFFFF" />
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Mention a user"
+                  onPress={() => { setCommentText((value) => `${value}${value && !value.endsWith(" ") ? " " : ""}@`); commentInput.current?.focus(); }}
+                  style={styles.inlineCommentIcon}>
+                  <Ionicons name="at" size={21} color="#FFFFFF" />
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Send comment"
+                  disabled={!commentText.trim() || sendingComment}
+                  onPress={() => { void sendInlineComment(); }} style={styles.inlineCommentIcon}>
+                  <Ionicons name="send" size={20} color={commentText.trim() ? "#B7A5FF" : "#777780"} />
+                </Pressable>
               </View>
-            ) : null}
-          </View>
+              {emojiOpen ? (
+                <View style={styles.inlineEmojiRow}>
+                  {["❤️", "😂", "🔥", "😍", "👏", "😮", "🙏", "👍"].map((emoji) => (
+                    <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={`Insert ${emoji}`}
+                      onPress={() => { setCommentText((value) => value + emoji); setEmojiOpen(false); commentInput.current?.focus(); }}>
+                      <Text style={styles.inlineEmoji}>{emoji}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         <View pointerEvents="box-none" style={styles.actions}>
-          <Pressable
-            accessibilityLabel={item.viewer.liked ? "Unlike Reel" : "Like Reel"}
-            accessibilityRole="button"
-            onPress={() => onLikePress?.(item)}
-            style={({ pressed }) => [
-              styles.action,
-              pressed && { opacity: 0.65 },
-            ]}
-          >
-            <View style={styles.actionButton}>
-              <Ionicons
-                name={item.viewer.liked ? "thumbs-up" : "thumbs-up-outline"}
-                size={21}
-                color="#FFFFFF"
-              />
-            </View>
-            <Text style={styles.actionCount}>
-              {countLabel(item.reel.like_count)}
-            </Text>
-          </Pressable>
+          {item.is_sponsored ? (
+            <>
+              {item.ad?.destination_url ? (
+                <Pressable
+                  accessibilityLabel={item.ad.cta_label || "Learn More"}
+                  accessibilityRole="button"
+                  onPress={() => { void handleAdClick(); }}
+                  style={({ pressed }) => [
+                    styles.action,
+                    pressed && { opacity: 0.65 },
+                  ]}
+                >
+                  <View style={[styles.actionButton, styles.adActionButton]}>
+                    <Ionicons name="open-outline" size={20} color="#FFFFFF" />
+                  </View>
+                  <Text style={styles.actionCount}>
+                    {item.ad.cta_label || "Visit"}
+                  </Text>
+                </Pressable>
+              ) : null}
 
-          <Pressable
-            accessibilityLabel="Open Reel comments"
-            accessibilityRole="button"
-            onPress={() => onCommentPress?.(item)}
-            style={({ pressed }) => [
-              styles.action,
-              pressed && { opacity: 0.65 },
-            ]}
-          >
-            <View style={styles.actionButton}>
-              <Ionicons name="chatbubble-outline" size={20} color="#FFFFFF" />
-            </View>
-            <Text style={styles.actionCount}>
-              {countLabel(item.reel.comment_count)}
-            </Text>
-          </Pressable>
+              <Pressable
+                accessibilityLabel="Share Reel"
+                accessibilityRole="button"
+                onPress={() => onSharePress?.(item)}
+                style={({ pressed }) => [
+                  styles.action,
+                  pressed && { opacity: 0.65 },
+                ]}
+              >
+                <View style={styles.actionButton}>
+                  <Ionicons name="arrow-redo-outline" size={20} color="#FFFFFF" />
+                </View>
+                <Text style={styles.actionCount}>Share</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable
+                accessibilityLabel={item.viewer.liked ? "Unlike Reel" : "Like Reel"}
+                accessibilityRole="button"
+                onPress={() => onLikePress?.(item)}
+                style={({ pressed }) => [
+                  styles.action,
+                  pressed && { opacity: 0.65 },
+                ]}
+              >
+                <View style={styles.actionButton}>
+                  <Ionicons
+                    name={item.viewer.liked ? "thumbs-up" : "thumbs-up-outline"}
+                    size={21}
+                    color="#FFFFFF"
+                  />
+                </View>
+                <Text style={styles.actionCount}>
+                  {countLabel(item.reel.like_count)}
+                </Text>
+              </Pressable>
 
-          <Pressable
-            accessibilityLabel={
-              item.viewer.saved ? "Remove saved Reel" : "Save Reel"
-            }
-            accessibilityRole="button"
-            onPress={() => onSavePress?.(item)}
-            style={({ pressed }) => [
-              styles.action,
-              pressed && { opacity: 0.65 },
-            ]}
-          >
-            <View style={styles.actionButton}>
-              <Ionicons
-                name={item.viewer.saved ? "bookmark" : "bookmark-outline"}
-                size={21}
-                color="#FFFFFF"
-              />
-            </View>
-            <Text style={styles.actionCount}>
-              {countLabel(item.reel.save_count)}
-            </Text>
-          </Pressable>
+              <Pressable
+                accessibilityLabel="Open Reel comments"
+                accessibilityRole="button"
+                onPress={() => onCommentPress?.(item)}
+                style={({ pressed }) => [
+                  styles.action,
+                  pressed && { opacity: 0.65 },
+                ]}
+              >
+                <View style={styles.actionButton}>
+                  <Ionicons name="chatbubble-outline" size={20} color="#FFFFFF" />
+                </View>
+                <Text style={styles.actionCount}>
+                  {countLabel(item.reel.comment_count)}
+                </Text>
+              </Pressable>
 
-          <Pressable
-            accessibilityLabel="Share Reel"
-            accessibilityRole="button"
-            onPress={() => onSharePress?.(item)}
-            style={({ pressed }) => [
-              styles.action,
-              pressed && { opacity: 0.65 },
-            ]}
-          >
-            <View style={styles.actionButton}>
-              <Ionicons name="arrow-redo-outline" size={20} color="#FFFFFF" />
-            </View>
-            <Text style={styles.actionCount}>
-              {countLabel(item.reel.share_count)}
-            </Text>
-          </Pressable>
+              <Pressable
+                accessibilityLabel={
+                  item.viewer.saved ? "Remove saved Reel" : "Save Reel"
+                }
+                accessibilityRole="button"
+                onPress={() => onSavePress?.(item)}
+                style={({ pressed }) => [
+                  styles.action,
+                  pressed && { opacity: 0.65 },
+                ]}
+              >
+                <View style={styles.actionButton}>
+                  <Ionicons
+                    name={item.viewer.saved ? "bookmark" : "bookmark-outline"}
+                    size={21}
+                    color="#FFFFFF"
+                  />
+                </View>
+                <Text style={styles.actionCount}>
+                  {countLabel(item.reel.save_count)}
+                </Text>
+              </Pressable>
 
-          {/* salemx-reel-view-count-v1 */}
-          <View
-            accessible
-            accessibilityLabel={`${item.reel.view_count ?? 0} Reel views`}
-            style={styles.action}
-          >
-            <View style={styles.actionButton}>
-              <Ionicons name="eye-outline" size={21} color="#FFFFFF" />
-            </View>
-            <Text style={styles.actionCount}>
-              {countLabel(Math.max(0, item.reel.view_count ?? 0))}
-            </Text>
-          </View>
+              <Pressable
+                accessibilityLabel="Share Reel"
+                accessibilityRole="button"
+                onPress={() => onSharePress?.(item)}
+                style={({ pressed }) => [
+                  styles.action,
+                  pressed && { opacity: 0.65 },
+                ]}
+              >
+                <View style={styles.actionButton}>
+                  <Ionicons name="arrow-redo-outline" size={20} color="#FFFFFF" />
+                </View>
+                <Text style={styles.actionCount}>
+                  {countLabel(item.reel.share_count)}
+                </Text>
+              </Pressable>
+
+              {/* salemx-reel-view-count-v1 */}
+              <View
+                accessible
+                accessibilityLabel={`${item.reel.view_count ?? 0} Reel views`}
+                style={styles.action}
+              >
+                <View style={styles.actionButton}>
+                  <Ionicons name="eye-outline" size={21} color="#FFFFFF" />
+                </View>
+                <Text style={styles.actionCount}>
+                  {countLabel(Math.max(0, item.reel.view_count ?? 0))}
+                </Text>
+              </View>
+            </>
+          )}
         </View>
       </View>
     </View>
@@ -740,5 +881,41 @@ const styles = StyleSheet.create({
 
   pressed: {
     opacity: 0.7,
+  },
+  sponsoredBadge: {
+    backgroundColor: "rgba(255, 255, 255, 0.2)",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    marginLeft: 8,
+  },
+  sponsoredBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+  },
+  ctaButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: "#6366F1",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    marginTop: 8,
+  },
+  ctaButtonPressed: {
+    opacity: 0.8,
+  },
+  ctaButtonText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  adActionButton: {
+    backgroundColor: "#6366F1",
+    borderRadius: 6,
   },
 });

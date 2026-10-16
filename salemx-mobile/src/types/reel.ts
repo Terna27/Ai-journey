@@ -69,12 +69,16 @@ export type ReelViewerState = {
   followed_creator: boolean;
 };
 
+import type { AdDeliveryItem } from "./ads";
+
 export type ReelFeedItem = {
   reel: Reel;
   creator?: ReelCreatorSummary | null;
   artist?: ReelArtistSummary | null;
   music?: ReelMusicSummary | null;
   viewer: ReelViewerState;
+  is_sponsored?: boolean;
+  ad?: AdDeliveryItem;
 };
 
 export type ReelFeedResponse = {

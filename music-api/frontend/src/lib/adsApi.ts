@@ -13,6 +13,9 @@ import type {
   RegisterAdvertiserInput,
   UpdateCampaignInput,
   VerifyPaymentResult,
+  AdDeliveryResponse,
+  AdDeliveryEventInput,
+  CampaignCompatibilityResponse,
 } from '../types/ads';
 
 export function normalizeAdvertiser(data: any): Advertiser {
@@ -283,3 +286,71 @@ export async function getCampaignFunding(
   });
 }
 
+export async function fetchAdDelivery(
+  placement: string,
+  limit: number = 5,
+  excludeIds?: string[],
+): Promise<AdDeliveryResponse> {
+  const params = new URLSearchParams();
+  params.set('placement', placement);
+  if (limit) {
+    params.set('limit', limit.toString());
+  }
+  if (excludeIds && excludeIds.length > 0) {
+    params.set('exclude_ids', excludeIds.join(','));
+  }
+
+  return request<AdDeliveryResponse>(`/ads/delivery?${params.toString()}`, {
+    method: 'GET',
+  });
+}
+
+export async function recordAdEvent(
+  input: AdDeliveryEventInput,
+): Promise<{ recorded: boolean; event_id?: number }> {
+  return request<{ recorded: boolean; event_id?: number }>('/ads/events', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function submitCampaign(
+  campaignId: number | string,
+  token: string,
+): Promise<AdCampaign> {
+  const data = await request<any>(`/ads/campaigns/${campaignId}/submit`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return normalizeCampaign(data);
+}
+
+export async function activateCampaign(
+  campaignId: number | string,
+  token: string,
+): Promise<AdCampaign> {
+  const data = await request<any>(`/ads/campaigns/${campaignId}/activate`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return normalizeCampaign(data);
+}
+
+export async function getCampaignCompatibility(
+  campaignId: number | string,
+  token: string,
+): Promise<CampaignCompatibilityResponse> {
+  return request<CampaignCompatibilityResponse>(`/ads/campaigns/${campaignId}/compatibility`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}

@@ -35,6 +35,9 @@ import AddToPlaylistButton from "../components/music/AddToPlaylistButton";
 import AddToQueueButton from "../components/music/AddToQueueButton";
 
 import SaveTrackButton from "../components/music/SaveTrackButton";
+import { MusicFeedAdBanner } from "../components/ads/MusicFeedAdBanner";
+import { fetchAdDelivery } from "../lib/adsApi";
+import type { AdDeliveryItem } from "../types/ads";
 
 const emptyPromotions: PublicHomePromotions = {
   after_new_music: [],
@@ -177,6 +180,32 @@ function HomePage() {
     }
 
     void loadPromotions();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const [adBanner, setAdBanner] = useState<AdDeliveryItem | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadAdBanner() {
+      try {
+        const result = await fetchAdDelivery("music_feed_banner", 1);
+        if (!cancelled && result.ads && result.ads.length > 0) {
+          setAdBanner(result.ads[0]);
+        }
+      } catch {
+        // Ads are non-blocking; feed continues smoothly on empty/error
+        if (!cancelled) {
+          setAdBanner(null);
+        }
+      }
+    }
+
+    void loadAdBanner();
 
     return () => {
       cancelled = true;
@@ -725,6 +754,8 @@ function HomePage() {
             onRequestAudiblePlayback={stopPlayback}
           />
         ) : null}
+
+        {adBanner ? <MusicFeedAdBanner ad={adBanner} /> : null}
 
         <section className="home-discovery-section">
           <div className="home-discovery-section-heading">

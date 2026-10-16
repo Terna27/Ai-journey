@@ -87,6 +87,10 @@ type AdsService interface {
 
 	ListCampaignPayments(ctx context.Context, userID int, campaignID int64) ([]models.AdPayment, error)
 	ListMyPayments(ctx context.Context, userID int) ([]models.AdPayment, error)
+
+	SubmitCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error)
+	ActivateCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error)
+	GetCampaignCompatibility(ctx context.Context, userID int, campaignID int64) (*models.CampaignWorkflowStatus, error)
 }
 
 type adsService struct {
@@ -833,6 +837,145 @@ func (s *adsService) ListMyPayments(ctx context.Context, userID int) ([]models.A
 		return nil, err
 	}
 	return s.paymentRepo.ListByAdvertiserID(ctx, adv.ID)
+}
+
+func (s *adsService) SubmitCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkAdvertiserWritePermission(ctx, details.AdvertiserID, userID); err != nil {
+		return nil, err
+	}
+	if details.Status != models.CampaignStatusDraft {
+		return nil, fmt.Errorf("%w: only draft campaigns can be submitted for review", repository.ErrInvalidStatusTransition)
+	}
+	if len(details.Placements) == 0 {
+		return nil, fmt.Errorf("%w: campaign requires at least one placement configured before submission", ErrInvalidInput)
+	}
+	if len(details.Creatives) == 0 {
+		return nil, fmt.Errorf("%w: campaign requires at least one creative uploaded before submission", ErrInvalidInput)
+	}
+
+	target := models.CampaignStatusPendingReview
+	return s.campaignRepo.UpdatePermitted(ctx, campaignID, details.AdvertiserID, models.UpdateCampaignInput{
+		Status: &target,
+	})
+}
+
+func (s *adsService) ActivateCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkAdvertiserWritePermission(ctx, details.AdvertiserID, userID); err != nil {
+		return nil, err
+	}
+	if details.Status != models.CampaignStatusApproved && details.Status != models.CampaignStatusPaused {
+		return nil, fmt.Errorf("%w: only approved or paused campaigns can be activated (current status: %s)", repository.ErrInvalidStatusTransition, details.Status)
+	}
+
+	totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID, currentAdPaymentDomain())
+	if err != nil {
+		return nil, err
+	}
+	approvedCreatives, err := s.creativeRepo.CountApprovedForCampaign(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	activePlacements, err := s.placementRepo.CountActiveForCampaign(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+
+	deliverability := details.CheckDeliverability(totalPaid, approvedCreatives, activePlacements, time.Now().UTC())
+	if !deliverability.IsDeliverable {
+		return nil, fmt.Errorf("%w: %s", repository.ErrCampaignNotEligibleUpdate, strings.Join(deliverability.Reasons, "; "))
+	}
+
+	target := models.CampaignStatusActive
+	return s.campaignRepo.UpdatePermitted(ctx, campaignID, details.AdvertiserID, models.UpdateCampaignInput{
+		Status: &target,
+	})
+}
+
+func (s *adsService) GetCampaignCompatibility(ctx context.Context, userID int, campaignID int64) (*models.CampaignWorkflowStatus, error) {
+	details, err := s.campaignRepo.GetByID(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	auth, _, err := s.advertiserRepo.IsAuthorized(ctx, details.AdvertiserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !auth {
+		return nil, ErrUnauthorizedAccess
+	}
+
+	totalPaid, _ := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID, currentAdPaymentDomain())
+	approvedCreativesCount, _ := s.creativeRepo.CountApprovedForCampaign(ctx, campaignID)
+	activePlacementsCount, _ := s.placementRepo.CountActiveForCampaign(ctx, campaignID)
+	deliverability := details.CheckDeliverability(totalPaid, approvedCreativesCount, activePlacementsCount, time.Now().UTC())
+
+	var reports []models.PlacementCompatibilityReport
+	for _, p := range details.Placements {
+		report := models.PlacementCompatibilityReport{
+			PlacementID:      p.ID,
+			PlacementName:    p.Name,
+			Identifier:       p.Identifier,
+			SupportedFormats: p.SupportedFormats,
+			IsActive:         p.IsActive,
+		}
+
+		var matchingIDs []int64
+		availableFormatsMap := make(map[string]bool)
+		for _, cr := range details.Creatives {
+			availableFormatsMap[cr.MediaType] = true
+			isFormatSupported := false
+			for _, sf := range p.SupportedFormats {
+				if strings.EqualFold(sf, cr.MediaType) {
+					isFormatSupported = true
+					break
+				}
+			}
+			if isFormatSupported && cr.ModerationStatus == models.ModerationApproved {
+				matchingIDs = append(matchingIDs, cr.ID)
+			}
+		}
+
+		var availableFormats []string
+		for f := range availableFormatsMap {
+			availableFormats = append(availableFormats, f)
+		}
+		report.AvailableFormats = availableFormats
+		report.MatchingCreativeIDs = matchingIDs
+		report.HasCreative = len(matchingIDs) > 0
+
+		if !report.HasCreative {
+			if len(details.Creatives) == 0 {
+				report.MissingReason = "No creative assets uploaded"
+			} else {
+				report.MissingReason = fmt.Sprintf("Requires format in [%s], but current creatives are [%s] or pending moderation approval", strings.Join(p.SupportedFormats, ", "), strings.Join(availableFormats, ", "))
+			}
+		}
+
+		reports = append(reports, report)
+	}
+
+	canSubmit := details.Status == models.CampaignStatusDraft && len(details.Placements) > 0 && len(details.Creatives) > 0
+	canActivate := (details.Status == models.CampaignStatusApproved || details.Status == models.CampaignStatusPaused) && deliverability.IsDeliverable
+	canPause := details.Status == models.CampaignStatusActive
+
+	return &models.CampaignWorkflowStatus{
+		CampaignID:       campaignID,
+		Status:           details.Status,
+		CanSubmitReview:  canSubmit,
+		CanActivate:      canActivate,
+		CanPause:         canPause,
+		IsDeliverable:    deliverability.IsDeliverable,
+		DeliverableNotes: deliverability.Reasons,
+		Placements:       reports,
+	}, nil
 }
 
 func currentAdPaymentDomain() string {

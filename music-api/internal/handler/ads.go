@@ -444,3 +444,66 @@ func (h *AdsHandler) ListMyPayments(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, payments)
 }
 
+// POST /api/v1/ads/campaigns/{id}/submit - Submit campaign for review
+func (h *AdsHandler) SubmitCampaign(w http.ResponseWriter, r *http.Request) {
+	userID, ok := requireAdsAuth(w, r)
+	if !ok {
+		return
+	}
+
+	id, ok := parseAdsPathID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	updated, err := h.Service.SubmitCampaign(r.Context(), userID, id)
+	if err != nil {
+		writeAdsError(w, err)
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, updated)
+}
+
+// POST /api/v1/ads/campaigns/{id}/activate - Activate approved campaign
+func (h *AdsHandler) ActivateCampaign(w http.ResponseWriter, r *http.Request) {
+	userID, ok := requireAdsAuth(w, r)
+	if !ok {
+		return
+	}
+
+	id, ok := parseAdsPathID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	updated, err := h.Service.ActivateCampaign(r.Context(), userID, id)
+	if err != nil {
+		writeAdsError(w, err)
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, updated)
+}
+
+// GET /api/v1/ads/campaigns/{id}/compatibility - Check compatibility and deliverability prerequisites
+func (h *AdsHandler) GetCampaignCompatibility(w http.ResponseWriter, r *http.Request) {
+	userID, ok := requireAdsAuth(w, r)
+	if !ok {
+		return
+	}
+
+	id, ok := parseAdsPathID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	report, err := h.Service.GetCampaignCompatibility(r.Context(), userID, id)
+	if err != nil {
+		writeAdsError(w, err)
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, report)
+}
+

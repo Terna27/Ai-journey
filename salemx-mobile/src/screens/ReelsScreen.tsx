@@ -37,6 +37,79 @@ import { usePlayback } from "../context/PlaybackContext";
 import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
 import type { RootStackParamList } from "../navigation/types";
 import type { ReelFeedItem } from "../types/reel";
+import { fetchAdDelivery } from "../api/ads";
+import type { AdDeliveryItem } from "../types/ads";
+
+function interleaveAdsIntoFeed(
+  organicItems: ReelFeedItem[],
+  ads: AdDeliveryItem[],
+  seenCampaignIDs: Set<number>,
+): ReelFeedItem[] {
+  if (!ads || ads.length === 0) {
+    return organicItems;
+  }
+
+  const result: ReelFeedItem[] = [];
+  let adIndex = 0;
+  let organicCount = 0;
+
+  for (let i = 0; i < organicItems.length; i++) {
+    const item = organicItems[i];
+    result.push(item);
+    if (!item.is_sponsored) {
+      organicCount++;
+    }
+
+    // At most one sponsored item per five organic reels
+    if (organicCount >= 5 && adIndex < ads.length) {
+      const ad = ads[adIndex];
+      if (ad && !seenCampaignIDs.has(ad.campaign_id)) {
+        seenCampaignIDs.add(ad.campaign_id);
+        const adFeedItem: ReelFeedItem = {
+          is_sponsored: true,
+          ad: ad,
+          reel: {
+            id: -(ad.creative_id * 1000 + ad.campaign_id),
+            creator_user_id: 0,
+            video_url: ad.media_url,
+            caption: ad.name,
+            duration_ms: ad.duration_seconds
+              ? Math.round(ad.duration_seconds * 1000)
+              : 15000,
+            visibility: "PUBLIC",
+            processing_status: "READY",
+            moderation_status: "APPROVED",
+            music_volume: 1,
+            original_audio_volume: 1,
+            original_audio_muted: false,
+            view_count: 0,
+            like_count: 0,
+            comment_count: 0,
+            save_count: 0,
+            share_count: 0,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          creator: {
+            user_id: 0,
+            name: ad.advertiser_name || "Sponsored",
+            avatar: null,
+          },
+          viewer: {
+            liked: false,
+            saved: false,
+            followed_creator: false,
+          },
+        };
+        result.push(adFeedItem);
+        organicCount = 0;
+        adIndex++;
+      }
+    }
+  }
+
+  return result;
+}
 
 export function ReelsScreen() {
   const navigation =
@@ -114,6 +187,7 @@ export function ReelsScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [commentsReelID, setCommentsReelID] = useState<number | null>(null);
+  const seenAdCampaignIDs = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     musicPlayingRef.current = musicIsPlaying;
@@ -145,12 +219,22 @@ export function ReelsScreen() {
     setError("");
 
     try {
-      const response = await getReels({
-        limit: 10,
-        feed: feedMode,
-      });
+      const [response, ads] = await Promise.all([
+        getReels({
+          limit: 10,
+          feed: feedMode,
+        }),
+        fetchAdDelivery("reels_feed_video", 2, []),
+      ]);
 
-      setItems(response.items);
+      seenAdCampaignIDs.current.clear();
+      const interleaved = interleaveAdsIntoFeed(
+        response.items,
+        ads,
+        seenAdCampaignIDs.current,
+      );
+
+      setItems(interleaved);
       setNextCursor(response.next_cursor ?? null);
       setHasMore(response.has_more);
       setActiveIndex(0);
@@ -175,18 +259,27 @@ export function ReelsScreen() {
     setLoadingMore(true);
 
     try {
-      const response = await getReels({
-        limit: 10,
-        cursor: nextCursor,
-        feed: feedMode,
-      });
+      const [response, ads] = await Promise.all([
+        getReels({
+          limit: 10,
+          cursor: nextCursor,
+          feed: feedMode,
+        }),
+        fetchAdDelivery("reels_feed_video", 1, Array.from(seenAdCampaignIDs.current)),
+      ]);
 
       setItems((current) => {
         const existingIDs = new Set(current.map((item) => item.reel.id));
+        const newOrganic = response.items.filter((item) => !existingIDs.has(item.reel.id));
+        const interleaved = interleaveAdsIntoFeed(
+          newOrganic,
+          ads,
+          seenAdCampaignIDs.current,
+        );
 
         return [
           ...current,
-          ...response.items.filter((item) => !existingIDs.has(item.reel.id)),
+          ...interleaved,
         ];
       });
 
@@ -210,6 +303,7 @@ export function ReelsScreen() {
         return;
       }
 
+      seenAdCampaignIDs.current.clear();
       setCommentsReelID(null);
       setItems([]);
       setActiveIndex(0);

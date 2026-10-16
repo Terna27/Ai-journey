@@ -190,6 +190,24 @@ func (f *fakeAdsService) ListMyPayments(ctx context.Context, userID int) ([]mode
 	}, nil
 }
 
+func (f *fakeAdsService) SubmitCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+	return &models.AdCampaign{ID: campaignID, Status: models.CampaignStatusPendingReview}, nil
+}
+
+func (f *fakeAdsService) ActivateCampaign(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+	return &models.AdCampaign{ID: campaignID, Status: models.CampaignStatusActive}, nil
+}
+
+func (f *fakeAdsService) GetCampaignCompatibility(ctx context.Context, userID int, campaignID int64) (*models.CampaignWorkflowStatus, error) {
+	return &models.CampaignWorkflowStatus{
+		CampaignID:      campaignID,
+		Status:          models.CampaignStatusDraft,
+		CanSubmitReview: true,
+		CanActivate:     false,
+		IsDeliverable:   false,
+	}, nil
+}
+
 func TestRegisterAdvertiser(t *testing.T) {
 	service := &fakeAdsService{}
 	h := NewAdsHandler(service)

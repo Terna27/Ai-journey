@@ -11,12 +11,17 @@ import {
   updateAdvertiserCampaign,
   uploadCreativeMedia,
   verifyCampaignPayment,
+  submitCampaign,
+  activateCampaign,
+  getCampaignCompatibility,
 } from '../../lib/adsApi';
+import { approveAdminAdsCampaign } from '../../lib/adminAdsApi';
 import type {
   AdCampaignWithDetails,
   AdPayment,
   CampaignFundingSummary,
   CampaignStatus,
+  CampaignCompatibilityResponse,
 } from '../../types/ads';
 import './AdvertiserPortal.css';
 
@@ -74,14 +79,20 @@ function getAllowedStatusTransitions(current: CampaignStatus): { value: Campaign
 
 export default function AdvertiserCampaignDetailsPage() {
   const { id } = useParams<{ id: string }>();
-  const { token } = useAuth();
+  const { token, isAdmin, isSuperAdmin } = useAuth();
   const navigate = useNavigate();
 
   const [campaignDetails, setCampaignDetails] = useState<AdCampaignWithDetails | null>(null);
   const [payments, setPayments] = useState<AdPayment[]>([]);
   const [funding, setFunding] = useState<CampaignFundingSummary | null>(null);
+  const [compatibility, setCompatibility] = useState<CampaignCompatibilityResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Workflow Action State (Submit, Approve, Activate, Pause)
+  const [workflowLoading, setWorkflowLoading] = useState(false);
+  const [workflowMessage, setWorkflowMessage] = useState<string | null>(null);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
 
   // Paystack Payment Checkout & Verification State
   const [isCheckingOut, setIsCheckingOut] = useState(false);
@@ -116,14 +127,16 @@ export default function AdvertiserCampaignDetailsPage() {
     try {
       setIsLoading(true);
       setError(null);
-      const [details, paymentsData, fundingData] = await Promise.all([
+      const [details, paymentsData, fundingData, compatData] = await Promise.all([
         getAdvertiserCampaign(id, token),
         getCampaignPayments(id, token).catch(() => []),
         getCampaignFunding(id, token).catch(() => null),
+        getCampaignCompatibility(id, token).catch(() => null),
       ]);
       setCampaignDetails(details);
       setPayments(paymentsData || []);
       setFunding(fundingData);
+      setCompatibility(compatData);
 
       // Populate edit states
       setEditName(details.campaign.name);
@@ -136,6 +149,70 @@ export default function AdvertiserCampaignDetailsPage() {
       setIsLoading(false);
     }
   }, [id, token]);
+
+  const handleSubmitForReview = async () => {
+    if (!id || !token) return;
+    setWorkflowLoading(true);
+    setWorkflowError(null);
+    setWorkflowMessage(null);
+    try {
+      await submitCampaign(id, token);
+      setWorkflowMessage('Campaign submitted for review successfully.');
+      await loadData();
+    } catch (err) {
+      setWorkflowError(err instanceof Error ? err.message : 'Failed to submit campaign for review');
+    } finally {
+      setWorkflowLoading(false);
+    }
+  };
+
+  const handleApproveCampaign = async () => {
+    if (!id || !token) return;
+    setWorkflowLoading(true);
+    setWorkflowError(null);
+    setWorkflowMessage(null);
+    try {
+      await approveAdminAdsCampaign(token, Number(id));
+      setWorkflowMessage('Campaign approved successfully by administrator.');
+      await loadData();
+    } catch (err) {
+      setWorkflowError(err instanceof Error ? err.message : 'Failed to approve campaign');
+    } finally {
+      setWorkflowLoading(false);
+    }
+  };
+
+  const handleActivateCampaign = async () => {
+    if (!id || !token) return;
+    setWorkflowLoading(true);
+    setWorkflowError(null);
+    setWorkflowMessage(null);
+    try {
+      await activateCampaign(id, token);
+      setWorkflowMessage('Campaign activated successfully and is now eligible for live delivery.');
+      await loadData();
+    } catch (err) {
+      setWorkflowError(err instanceof Error ? err.message : 'Activation failed');
+    } finally {
+      setWorkflowLoading(false);
+    }
+  };
+
+  const handlePauseCampaign = async () => {
+    if (!id || !token) return;
+    setWorkflowLoading(true);
+    setWorkflowError(null);
+    setWorkflowMessage(null);
+    try {
+      await updateAdvertiserCampaign(id, { status: 'paused' }, token);
+      setWorkflowMessage('Campaign paused.');
+      await loadData();
+    } catch (err) {
+      setWorkflowError(err instanceof Error ? err.message : 'Failed to pause campaign');
+    } finally {
+      setWorkflowLoading(false);
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -346,6 +423,55 @@ export default function AdvertiserCampaignDetailsPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          {/* Submit for Review if draft */}
+          {campaign.status === 'draft' && (
+            <button
+              type="button"
+              className="ad-btn ad-btn-primary"
+              onClick={handleSubmitForReview}
+              disabled={workflowLoading}
+            >
+              {workflowLoading ? 'Submitting...' : 'Submit for Review'}
+            </button>
+          )}
+
+          {/* Admin Approve if pending_review and admin */}
+          {campaign.status === 'pending_review' && (isAdmin || isSuperAdmin) && (
+            <button
+              type="button"
+              className="ad-btn ad-btn-primary"
+              onClick={handleApproveCampaign}
+              disabled={workflowLoading}
+              style={{ background: '#10B981', borderColor: '#10B981' }}
+            >
+              {workflowLoading ? 'Approving...' : 'Approve Campaign (Admin)'}
+            </button>
+          )}
+
+          {/* Activate Campaign if approved or paused */}
+          {(campaign.status === 'approved' || campaign.status === 'paused') && (
+            <button
+              type="button"
+              className="ad-btn ad-btn-primary"
+              onClick={handleActivateCampaign}
+              disabled={workflowLoading}
+            >
+              {workflowLoading ? 'Activating...' : campaign.status === 'paused' ? 'Resume / Activate' : 'Activate Campaign'}
+            </button>
+          )}
+
+          {/* Pause Campaign if active */}
+          {campaign.status === 'active' && (
+            <button
+              type="button"
+              className="ad-btn ad-btn-secondary"
+              onClick={handlePauseCampaign}
+              disabled={workflowLoading}
+            >
+              {workflowLoading ? 'Pausing...' : 'Pause Campaign'}
+            </button>
+          )}
+
           {funding && !funding.is_fully_funded && funding.plan_is_active && (
             <button
               type="button"
@@ -373,6 +499,24 @@ export default function AdvertiserCampaignDetailsPage() {
           </button>
         </div>
       </div>
+
+      {/* Workflow Action Notifications */}
+      {workflowMessage && (
+        <div className="ad-notice ad-notice-success" style={{ marginBottom: 20 }}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0 }}>
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+          <div>{workflowMessage}</div>
+        </div>
+      )}
+
+      {workflowError && (
+        <div className="ad-notice ad-notice-warn" style={{ marginBottom: 20 }}>
+          <div>
+            <strong>Action Blocked / Requirement Unmet:</strong> {workflowError}
+          </div>
+        </div>
+      )}
 
       {/* Paystack Verification Notification */}
       {verificationMessage && (
@@ -560,27 +704,54 @@ export default function AdvertiserCampaignDetailsPage() {
             <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.88rem' }}>No placements targeted.</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {placements.map((plc) => (
-                <div
-                  key={plc.id}
-                  style={{
-                    padding: 12,
-                    borderRadius: 'var(--ad-radius-md)',
-                    background: 'var(--ad-bg-subtle)',
-                    border: '1px solid var(--ad-border)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ fontSize: '0.92rem', color: 'var(--ad-text-main)' }}>{plc.name}</strong>
-                    <span className={`ad-badge ad-badge-${plc.is_active ? 'active' : 'draft'}`}>
-                      {plc.is_active ? 'Active' : 'Inactive'}
-                    </span>
+              {placements.map((plc) => {
+                const comp = compatibility?.placements?.find((p) => p.placement_id === plc.id);
+                const hasFormat = comp ? comp.has_approved_creative : false;
+
+                return (
+                  <div
+                    key={plc.id}
+                    style={{
+                      padding: 12,
+                      borderRadius: 'var(--ad-radius-md)',
+                      background: 'var(--ad-bg-subtle)',
+                      border: `1px solid ${comp && !hasFormat ? 'rgba(239, 68, 68, 0.4)' : 'var(--ad-border)'}`,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                      <strong style={{ fontSize: '0.92rem', color: 'var(--ad-text-main)' }}>{plc.name}</strong>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <span className={`ad-badge ad-badge-${plc.is_active ? 'active' : 'draft'}`}>
+                          {plc.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                        {comp && (
+                          <span
+                            style={{
+                              fontSize: '0.72rem',
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                              fontWeight: 600,
+                              background: hasFormat ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                              color: hasFormat ? '#10B981' : '#EF4444',
+                              border: `1px solid ${hasFormat ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
+                            }}
+                          >
+                            {hasFormat ? '✓ Format Ready' : '⚠ Creative Missing'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', marginTop: 4 }}>
+                      Required Formats: <strong>{plc.supported_formats.join(', ')}</strong> · Location: {plc.location} · Identifier: <code>{plc.identifier}</code>
+                    </div>
+                    {comp && !hasFormat && (
+                      <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.1)', color: '#EF4444', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span>⚠️ No approved creative matches {plc.supported_formats.join('/')}. Upload and approve a {plc.supported_formats.join('/')} creative to enable delivery here.</span>
+                      </div>
+                    )}
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', marginTop: 4 }}>
-                    Formats: {plc.supported_formats.join(', ')} · Location: {plc.location}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
