@@ -935,6 +935,11 @@ a.secondary-button {
     height: 34px;
   }
 
+  .download-topbar-button {
+    width: 34px;
+    height: 34px;
+  }
+
   .logout-button {
     padding: 9px 12px;
     font-size: 11px;
@@ -13900,16 +13905,17 @@ body {
 .download-topbar-button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-radius: 999px;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
   background: linear-gradient(135deg, rgba(255, 106, 0, 0.18), rgba(255, 138, 0, 0.12));
   border: 1px solid rgba(255, 106, 0, 0.4);
   color: #ff9142;
-  font-size: 13px;
-  font-weight: 650;
   text-decoration: none;
   transition: all 0.2s ease;
+  flex-shrink: 0;
 }
 
 .download-topbar-button:hover {
