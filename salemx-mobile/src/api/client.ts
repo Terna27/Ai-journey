@@ -1,5 +1,5 @@
 import { env } from "../config/env";
-import { APIError, type APIErrorPayload } from "./errors";
+import { APIError, type APIErrorPayload, isExplicitAuthRevocation } from "./errors";
 import {
   invalidateSession,
   readAccessToken,
@@ -135,8 +135,14 @@ export async function apiRequest<T>(
 
       try {
         refreshedToken = await refreshAccessTokenOnce();
-      } catch {
-        await invalidateSession();
+      } catch (refreshError) {
+        if (isExplicitAuthRevocation(refreshError)) {
+          await invalidateSession();
+        }
+
+        if (refreshError instanceof Error) {
+          throw refreshError;
+        }
 
         throw new APIError({
           status: 401,

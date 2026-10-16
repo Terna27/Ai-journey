@@ -1,38 +1,19 @@
 package repository
 
 import (
-	"context"
-	"fmt"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"music-api/internal/models"
 	"os"
 	"testing"
-	"time"
+
+	"music-api/internal/models"
 )
 
 func TestAdExemptionOwnershipAndAudit(t *testing.T) {
-	url := os.Getenv("PARTY_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("database fixture not configured")
-	}
-	ctx := context.Background()
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
+	db, ctx, schema := setupDisposableTestDB(t)
+	var err error
+
+	if _, err := db.Exec(ctx, `CREATE SCHEMA `+schema+`; SET search_path TO `+schema+`, public; CREATE TABLE users(id BIGINT PRIMARY KEY,platform_role TEXT); INSERT INTO users VALUES(1,'SUPER_ADMIN'),(2,'ADMIN'),(3,'USER');CREATE TABLE audit_log(actor_user_id BIGINT,action TEXT,target_type TEXT,target_id TEXT,metadata JSONB);`); err != nil {
 		t.Fatal(err)
 	}
-	cfg.MaxConns = 1
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-	db, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	schema := fmt.Sprintf("ad_exempt_%d", time.Now().UnixNano())
-	if _, err = db.Exec(ctx, `CREATE SCHEMA `+schema+`; SET search_path TO `+schema+`; CREATE TABLE users(id BIGINT PRIMARY KEY,platform_role TEXT); INSERT INTO users VALUES(1,'SUPER_ADMIN'),(2,'ADMIN'),(3,'USER');CREATE TABLE audit_log(actor_user_id BIGINT,action TEXT,target_type TEXT,target_id TEXT,metadata JSONB);`); err != nil {
-		t.Fatal(err)
-	}
-	defer db.Exec(ctx, `DROP SCHEMA `+schema+` CASCADE`)
 	for _, name := range []string{"0060_advertising_core.up.sql", "0062_super_admin_ad_exemption.up.sql"} {
 		sql, err := os.ReadFile("../../migrations/" + name)
 		if err != nil {
@@ -42,7 +23,7 @@ func TestAdExemptionOwnershipAndAudit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err = db.Exec(ctx, `INSERT INTO advertisers(id,user_id,display_name,contact_email)VALUES(1,1,'Super','s@example.com'),(2,2,'Admin','a@example.com'),(3,3,'User','u@example.com')`); err != nil {
+	if _, err := db.Exec(ctx, `INSERT INTO advertisers(id,user_id,display_name,contact_email)VALUES(1,1,'Super','s@example.com'),(2,2,'Admin','a@example.com'),(3,3,'User','u@example.com')`); err != nil {
 		t.Fatal(err)
 	}
 	repo := NewAdCampaignRepository(db)

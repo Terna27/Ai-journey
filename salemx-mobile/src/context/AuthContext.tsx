@@ -16,7 +16,7 @@ import {
   logout as logoutRequest,
   refreshSession,
 } from "../api/auth";
-import { APIError } from "../api/errors";
+import { APIError, isExplicitAuthRevocation } from "../api/errors";
 import {
   configureSessionManager,
   invalidateSessionGeneration,
@@ -120,13 +120,21 @@ export function AuthProvider({ children }: PropsWithChildren) {
       await storeRefreshToken(refreshed.refresh_token);
 
       await establishSession(refreshed.access_token);
-    } catch {
-      // Invalid, expired, revoked or otherwise
-      // unusable credentials must not leave the
-      // app appearing authenticated.
-      await clearSession();
+    } catch (error) {
+      // Preserve credentials on network failures and HTTP 5xx responses.
+      // Do not clear credentials for an unrelated HTTP 403 or permission failure.
+      // Clear them only when the authentication flow explicitly confirms
+      // invalid, expired-unrefreshable or revoked credentials.
+      if (isExplicitAuthRevocation(error)) {
+        await clearSession();
+      } else {
+        updateAccessToken(null);
+        setUser(null);
+        setArtist(null);
+        setStatus("unauthenticated");
+      }
     }
-  }, [clearSession, establishSession]);
+  }, [clearSession, establishSession, updateAccessToken]);
 
   useEffect(() => {
     void restoreSession();

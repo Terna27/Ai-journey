@@ -1,57 +1,18 @@
 package repository
 
 import (
-	"context"
-	"fmt"
 	"os"
-	"strings"
 	"testing"
-	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"music-api/internal/models"
 )
 
 func TestAdDeliveryRepository_Eligibility(t *testing.T) {
-	url := os.Getenv("PARTY_TEST_DATABASE_URL")
-	if url == "" {
-		url = os.Getenv("DATABASE_URL")
-	}
-	if url == "" {
-		if envBytes, err := os.ReadFile("../../.env"); err == nil {
-			for _, line := range strings.Split(string(envBytes), "\n") {
-				line = strings.TrimSpace(line)
-				if strings.HasPrefix(line, "DATABASE_URL=") {
-					url = strings.Trim(strings.TrimPrefix(line, "DATABASE_URL="), "\"")
-					break
-				}
-			}
-		}
-	}
-	if url == "" {
-		t.Skip("database not configured for repository integration test")
-	}
+	db, ctx, schema := setupDisposableTestDB(t)
 
-	ctx := context.Background()
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
+	if _, err := db.Exec(ctx, `CREATE SCHEMA `+schema+`; SET search_path TO `+schema+`, public; CREATE TABLE users(id BIGINT PRIMARY KEY,platform_role TEXT); INSERT INTO users VALUES(1,'SUPER_ADMIN'),(2,'USER');`); err != nil {
 		t.Fatal(err)
 	}
-	cfg.MaxConns = 1
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-	db, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	schema := fmt.Sprintf("ad_deliv_%d", time.Now().UnixNano())
-	if _, err = db.Exec(ctx, `CREATE SCHEMA `+schema+`; SET search_path TO `+schema+`; CREATE TABLE users(id BIGINT PRIMARY KEY,platform_role TEXT); INSERT INTO users VALUES(1,'SUPER_ADMIN'),(2,'USER');`); err != nil {
-		t.Fatal(err)
-	}
-	defer db.Exec(ctx, `DROP SCHEMA `+schema+` CASCADE`)
 
 	for _, name := range []string{"0060_advertising_core.up.sql", "0062_super_admin_ad_exemption.up.sql", "0063_ad_delivery_events.up.sql"} {
 		sql, err := os.ReadFile("../../migrations/" + name)
@@ -64,7 +25,7 @@ func TestAdDeliveryRepository_Eligibility(t *testing.T) {
 	}
 
 	// Create active advertiser (user 1, super admin) and ordinary advertiser (user 2)
-	if _, err = db.Exec(ctx, `
+	if _, err := db.Exec(ctx, `
 		INSERT INTO advertisers(id, user_id, display_name, contact_email, status)
 		VALUES (1, 1, 'SalemX Global', 'admin@salemx.com', 'active'),
 		       (2, 2, 'Ordinary Brand', 'brand@example.com', 'active'),
@@ -76,7 +37,7 @@ func TestAdDeliveryRepository_Eligibility(t *testing.T) {
 	// Placements: 2 = music_feed_banner (image), 3 = reels_feed_video (video)
 	// Create Campaign A: Super Admin exempt, active, within schedule
 	// Has video creative (approved)
-	if _, err = db.Exec(ctx, `
+	if _, err := db.Exec(ctx, `
 		INSERT INTO ad_campaigns(id, advertiser_id, name, objective, budget_amount, status, payment_exempt, start_date, end_date)
 		VALUES (10, 1, 'SalemX Video Ad', 'brand_awareness', 5000000, 'active', TRUE, NOW() - INTERVAL '1 hour', NOW() + INTERVAL '1 day');
 

@@ -24,6 +24,7 @@
       "channel": "preview"
     },
     "small-apk": {
+      "extends": "preview",
       "developmentClient": false,
       "distribution": "internal",
       "environment": "preview",

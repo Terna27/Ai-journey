@@ -1,6 +1,8 @@
 import { TurboModuleRegistry } from "react-native";
 
-const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "";
+const webClientId =
+  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ||
+  "1004785634358-psei30f2bs60313r943ol3gd318mk6q4.apps.googleusercontent.com";
 
 let configured = false;
 
