@@ -51,6 +51,7 @@ type VerifyPaymentResult struct {
 }
 
 type CampaignFundingSummary struct {
+	PaymentExempt   bool                             `json:"payment_exempt"`
 	CampaignID      int64                            `json:"campaign_id"`
 	BudgetAmount    int64                            `json:"budget_amount"`
 	TotalPaidAmount int64                            `json:"total_paid_amount"`
@@ -239,6 +240,9 @@ func (s *paystackAdsService) InitializeCheckout(
 		return nil, errors.New("advertiser account is suspended or inactive")
 	}
 
+	if campaign.PaymentExempt {
+		return nil, ErrCampaignNotEligiblePayment
+	}
 	// 4. Determine payable amount strictly on server
 	var expectedTotal int64
 	var expectedCurrency string
@@ -251,8 +255,8 @@ func (s *paystackAdsService) InitializeCheckout(
 		if !plan.IsActive {
 			return nil, ErrPlanInactiveForPayment
 		}
-		expectedTotal = plan.PriceAmount
-		expectedCurrency = plan.Currency
+		expectedTotal = campaign.RequiredFunding()
+		expectedCurrency = campaign.Currency
 	} else {
 		expectedTotal = campaign.BudgetAmount
 		expectedCurrency = campaign.Currency
@@ -265,7 +269,7 @@ func (s *paystackAdsService) InitializeCheckout(
 		expectedCurrency = s.currency
 	}
 
-	totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID)
+	totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID, s.domain())
 	if err != nil {
 		return nil, err
 	}
@@ -294,15 +298,7 @@ func (s *paystackAdsService) InitializeCheckout(
 	reference := "salemx-ad-" + hex.EncodeToString(randomBytes)
 
 	// 7. Resolve callback URL
-	callback := s.callbackURL
-	if clientCallbackURL != "" {
-		if u, err := url.Parse(clientCallbackURL); err == nil && (u.Scheme == "https" || (u.Scheme == "http" && strings.HasPrefix(u.Host, "localhost"))) {
-			callback = clientCallbackURL
-		}
-	}
-	if callback == "" {
-		callback = fmt.Sprintf("https://salemx.com.ng/advertiser/campaigns/%d", campaignID)
-	}
+	callback := adsCheckoutCallback(s.callbackURL, clientCallbackURL, campaignID)
 
 	// 8. Create pending payment record
 	payment := &models.AdPayment{
@@ -314,6 +310,7 @@ func (s *paystackAdsService) InitializeCheckout(
 		Currency:     expectedCurrency,
 		Status:       models.PaymentStatusPending,
 		Metadata: map[string]any{
+			"domain":        s.domain(),
 			"user_id":       userID,
 			"campaign_id":   campaignID,
 			"advertiser_id": campaign.AdvertiserID,
@@ -359,7 +356,7 @@ func (s *paystackAdsService) InitializeCheckout(
 	}
 
 	// Allow checkout.paystack.com for live, or mock test server hosts in tests
-	if !strings.HasSuffix(authURL.Host, "paystack.com") && !strings.Contains(s.baseURL, authURL.Host) {
+	if !(authURL.Hostname() == "paystack.com" || strings.HasSuffix(authURL.Hostname(), ".paystack.com")) && !strings.Contains(s.baseURL, authURL.Host) {
 		return nil, errors.New("untrusted checkout host from payment gateway")
 	}
 
@@ -490,6 +487,7 @@ func (s *paystackAdsService) VerifyPayment(
 		return nil, fmt.Errorf("payment cannot be verified from status '%s'", currentStatus)
 	}
 
+	metadata["domain"] = response.Data.Domain
 	metadata["paystack_paid_at"] = response.Data.PaidAt
 	metadata["channel"] = response.Data.Channel
 	metadata["gateway_response"] = response.Data.GatewayResponse
@@ -499,7 +497,7 @@ func (s *paystackAdsService) VerifyPayment(
 		UPDATE ad_payments
 		SET status = $1, paid_at = $2, metadata = $3, updated_at = NOW()
 		WHERE reference = $4
-	`, models.PaymentStatusPaid, paidAt, metaBytes, cleanRef)
+	`, models.PaymentStatusPaid, paidAt, string(metaBytes), cleanRef)
 	if err != nil {
 		return nil, err
 	}
@@ -556,18 +554,18 @@ func (s *paystackAdsService) GetCampaignFunding(
 
 	var planActive bool = true
 	var planName string
-	var budgetAmount int64 = campaign.BudgetAmount
+	var budgetAmount int64 = campaign.RequiredFunding()
 
 	if campaign.PlanID != nil {
 		plan, err := s.planRepo.GetByID(ctx, *campaign.PlanID)
 		if err == nil {
 			planActive = plan.IsActive
 			planName = plan.Name
-			budgetAmount = plan.PriceAmount
+			budgetAmount = campaign.RequiredFunding()
 		}
 	}
 
-	totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID)
+	totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID, s.domain())
 	if err != nil {
 		return nil, err
 	}
@@ -576,7 +574,10 @@ func (s *paystackAdsService) GetCampaignFunding(
 	if remaining < 0 {
 		remaining = 0
 	}
-	isFullyFunded := totalPaid >= budgetAmount && budgetAmount > 0
+	isFullyFunded := campaign.PaymentExempt || (totalPaid >= budgetAmount && budgetAmount > 0)
+	if campaign.PaymentExempt {
+		remaining = 0
+	}
 
 	approvedCreatives := 0
 	for _, cr := range campaign.Creatives {
@@ -595,6 +596,7 @@ func (s *paystackAdsService) GetCampaignFunding(
 	deliverability := campaign.AdCampaign.CheckDeliverability(totalPaid, approvedCreatives, activePlacements, time.Now().UTC())
 
 	return &CampaignFundingSummary{
+		PaymentExempt:   campaign.PaymentExempt,
 		CampaignID:      campaignID,
 		BudgetAmount:    budgetAmount,
 		TotalPaidAmount: totalPaid,
@@ -625,14 +627,15 @@ func (s *paystackAdsService) HandleWebhook(ctx context.Context, body []byte) err
 	var event struct {
 		Event string `json:"event"`
 		Data  struct {
-			Reference            string         `json:"reference"`
-			TransactionReference string         `json:"transaction_reference"`
+			Reference            string `json:"reference"`
+			TransactionReference string `json:"transaction_reference"`
 			Transaction          struct {
 				Reference string `json:"reference"`
 			} `json:"transaction"`
 			Amount          int64          `json:"amount"`
 			Currency        string         `json:"currency"`
 			Status          string         `json:"status"`
+			Domain          string         `json:"domain"`
 			PaidAt          string         `json:"paid_at"`
 			Channel         string         `json:"channel"`
 			GatewayResponse string         `json:"gateway_response"`
@@ -676,6 +679,9 @@ func (s *paystackAdsService) HandleWebhook(ctx context.Context, body []byte) err
 
 	switch event.Event {
 	case "charge.success":
+		if event.Data.Domain != s.domain() {
+			return ErrPaystackVerificationFailed
+		}
 		// Verify amount & currency
 		if event.Data.Amount != amount {
 			return fmt.Errorf("%w: expected %d, got %d", ErrAmountMismatch, amount, event.Data.Amount)
@@ -714,6 +720,7 @@ func (s *paystackAdsService) HandleWebhook(ctx context.Context, body []byte) err
 		if meta == nil {
 			meta = make(map[string]any)
 		}
+		meta["domain"] = event.Data.Domain
 		meta["webhook_event"] = event.Event
 		meta["webhook_received_at"] = time.Now().UTC().Format(time.RFC3339)
 		meta["channel"] = event.Data.Channel
@@ -724,7 +731,7 @@ func (s *paystackAdsService) HandleWebhook(ctx context.Context, body []byte) err
 			UPDATE ad_payments
 			SET status = $1, paid_at = $2, metadata = $3, updated_at = NOW()
 			WHERE id = $4
-		`, models.PaymentStatusPaid, paidAt, metaBytes, paymentID); err != nil {
+		`, models.PaymentStatusPaid, paidAt, string(metaBytes), paymentID); err != nil {
 			return err
 		}
 
@@ -758,4 +765,21 @@ func (s *paystackAdsService) HandleWebhook(ctx context.Context, body []byte) err
 	}
 
 	return nil
+}
+
+func adsCheckoutCallback(configured, requested string, campaignID int64) string {
+	fallback := fmt.Sprintf("https://salemx.com.ng/advertiser/campaigns/%d", campaignID)
+	trusted, err := url.Parse(configured)
+	if err != nil || trusted.Scheme != "https" || trusted.Host == "" || trusted.User != nil {
+		trusted, _ = url.Parse(fallback)
+	}
+	candidate, err := url.Parse(requested)
+	if err == nil && candidate.Scheme == "https" && candidate.Host == trusted.Host && candidate.User == nil && candidate.Path == fmt.Sprintf("/advertiser/campaigns/%d", campaignID) {
+		candidate.Fragment = ""
+		return candidate.String()
+	}
+	trusted.Path = fmt.Sprintf("/advertiser/campaigns/%d", campaignID)
+	trusted.RawQuery = ""
+	trusted.Fragment = ""
+	return trusted.String()
 }

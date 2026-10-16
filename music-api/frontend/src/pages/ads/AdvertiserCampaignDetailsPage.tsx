@@ -423,9 +423,10 @@ export default function AdvertiserCampaignDetailsPage() {
               Track verified payments, remaining balance, and delivery prerequisites.
             </div>
           </div>
+          {funding?.payment_exempt && <p>No payment is required for this super-admin campaign. Creative approval, placements and scheduling rules still apply.</p>}
           {funding && (
             <span className={`ad-badge ${funding.is_fully_funded ? 'ad-badge-active' : 'ad-badge-draft'}`}>
-              {funding.is_fully_funded ? 'Fully Funded' : 'Unfunded / Pending'}
+              {funding.payment_exempt ? 'Payment exempt — super admin' : funding.is_fully_funded ? 'Fully Funded' : 'Unfunded / Pending'}
             </span>
           )}
         </div>

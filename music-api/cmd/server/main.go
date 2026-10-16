@@ -3270,6 +3270,7 @@ func main() {
 		adPlacementRepo,
 	)
 	paystackPremium.AdsService = paystackAdsService
+	mux.HandleFunc("POST /api/v1/paystack/webhook", paystackPremium.Webhook)
 
 	adsHandler := handler.NewAdsHandler(adsService)
 	adsPaymentHandler := handler.NewAdsPaymentHandler(paystackAdsService)

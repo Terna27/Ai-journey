@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/mail"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -375,9 +376,7 @@ func (s *adsService) CreateCampaign(ctx context.Context, userID int, input Creat
 		}
 
 		planSnapshot = models.SnapshotFromPlan(plan)
-		if budgetAmount <= 0 {
-			budgetAmount = plan.PriceAmount
-		}
+		budgetAmount = plan.PriceAmount
 		currency = plan.Currency
 	}
 
@@ -414,7 +413,7 @@ func (s *adsService) CreateCampaign(ctx context.Context, userID int, input Creat
 		PlanSnapshot: planSnapshot,
 	}
 
-	created, err := s.campaignRepo.Create(ctx, campaign, input.PlacementIDs)
+	created, err := s.campaignRepo.CreateForUser(ctx, campaign, input.PlacementIDs, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -487,7 +486,7 @@ func (s *adsService) UpdateCampaign(ctx context.Context, userID int, campaignID 
 
 	// Enforce deliverability prerequisites before campaign activation
 	if input.Status != nil && *input.Status == models.CampaignStatusActive {
-		totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID)
+		totalPaid, err := s.paymentRepo.GetTotalVerifiedPaidForCampaign(ctx, campaignID, currentAdPaymentDomain())
 		if err != nil {
 			return nil, err
 		}
@@ -754,4 +753,11 @@ func (s *adsService) ListMyPayments(ctx context.Context, userID int) ([]models.A
 		return nil, err
 	}
 	return s.paymentRepo.ListByAdvertiserID(ctx, adv.ID)
+}
+
+func currentAdPaymentDomain() string {
+	if strings.HasPrefix(os.Getenv("PAYSTACK_SECRET_KEY"), "sk_live_") {
+		return "live"
+	}
+	return "test"
 }

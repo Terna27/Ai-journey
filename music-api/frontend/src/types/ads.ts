@@ -81,6 +81,7 @@ export type PlanSnapshot = {
 };
 
 export type AdCampaign = {
+ payment_exempt: boolean;
   id: number;
   advertiser_id: number;
   name: string;
@@ -209,6 +210,7 @@ export type DeliverabilityCheckResult = {
 };
 
 export type CampaignFundingSummary = {
+ payment_exempt: boolean;
   campaign_id: number;
   budget_amount: number;
   total_paid_amount: number;

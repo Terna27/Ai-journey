@@ -116,7 +116,7 @@ func (r *AdPaymentRepository) Create(ctx context.Context, payment *models.AdPaym
 		currency,
 		status,
 		payment.PaidAt,
-		metadataBytes,
+		string(metadataBytes),
 	)
 
 	created, err := scanAdPayment(row)
@@ -127,10 +127,10 @@ func (r *AdPaymentRepository) Create(ctx context.Context, payment *models.AdPaym
 }
 
 // GetTotalVerifiedPaidForCampaign returns the total verified paid amount for a campaign.
-func (r *AdPaymentRepository) GetTotalVerifiedPaidForCampaign(ctx context.Context, campaignID int64) (int64, error) {
+func (r *AdPaymentRepository) GetTotalVerifiedPaidForCampaign(ctx context.Context, campaignID int64, domain string) (int64, error) {
 	var total int64
-	query := `SELECT COALESCE(SUM(amount), 0) FROM ad_payments WHERE campaign_id = $1 AND status = 'paid'`
-	err := r.pool.QueryRow(ctx, query, campaignID).Scan(&total)
+	query := `SELECT COALESCE(SUM(amount), 0) FROM ad_payments WHERE campaign_id = $1 AND status = 'paid' AND metadata->>'domain'=$2`
+	err := r.pool.QueryRow(ctx, query, campaignID, domain).Scan(&total)
 	return total, err
 }
 

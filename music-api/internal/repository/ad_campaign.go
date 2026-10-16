@@ -35,7 +35,8 @@ const adCampaignColumns = `
 	plan_snapshot,
 	created_at,
 	updated_at,
-	deleted_at
+	deleted_at,
+ payment_exempt
 `
 
 func scanAdCampaign(scanner interface{ Scan(dest ...any) error }) (models.AdCampaign, error) {
@@ -57,6 +58,7 @@ func scanAdCampaign(scanner interface{ Scan(dest ...any) error }) (models.AdCamp
 		&c.CreatedAt,
 		&c.UpdatedAt,
 		&c.DeletedAt,
+		&c.PaymentExempt,
 	)
 	if err != nil {
 		return c, err
@@ -73,6 +75,11 @@ func scanAdCampaign(scanner interface{ Scan(dest ...any) error }) (models.AdCamp
 
 // Create inserts a new campaign and associates requested placements inside a transaction.
 func (r *AdCampaignRepository) Create(ctx context.Context, campaign *models.AdCampaign, placementIDs []int64) (*models.AdCampaign, error) {
+	return r.CreateForUser(ctx, campaign, placementIDs, 0)
+}
+
+// Exemption decisions use the authenticated actor and current database role, never client input.
+func (r *AdCampaignRepository) CreateForUser(ctx context.Context, campaign *models.AdCampaign, placementIDs []int64, actor int) (*models.AdCampaign, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -86,6 +93,16 @@ func (r *AdCampaignRepository) Create(ctx context.Context, campaign *models.AdCa
 		return nil, fmt.Errorf("%w: end date must be after start date", ErrInvalidDateRange)
 	}
 
+	var exempt bool
+	if actor > 0 {
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN advertisers a ON a.user_id=u.id WHERE u.id=$1 AND u.platform_role='SUPER_ADMIN' AND a.id=$2)`, actor, campaign.AdvertiserID).Scan(&exempt); err != nil {
+			return nil, err
+		}
+	}
+	var exemptionActor any
+	if exempt {
+		exemptionActor = actor
+	}
 	var snapshotBytes []byte
 	if campaign.PlanSnapshot != nil {
 		snapshotBytes, err = json.Marshal(campaign.PlanSnapshot)
@@ -100,9 +117,9 @@ func (r *AdCampaignRepository) Create(ctx context.Context, campaign *models.AdCa
 		INSERT INTO ad_campaigns (
 			advertiser_id, plan_id, name, objective,
 			budget_amount, currency, start_date, end_date,
-			status, plan_snapshot
+			status, plan_snapshot, payment_exempt, payment_exempt_by, payment_exempt_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,$11,$12,CASE WHEN $11 THEN NOW() ELSE NULL END)
 		RETURNING ` + adCampaignColumns
 
 	status := campaign.Status
@@ -126,7 +143,8 @@ func (r *AdCampaignRepository) Create(ctx context.Context, campaign *models.AdCa
 		campaign.StartDate,
 		campaign.EndDate,
 		status,
-		snapshotBytes,
+		string(snapshotBytes),
+		exempt, exemptionActor,
 	)
 
 	created, err := scanAdCampaign(row)
@@ -134,6 +152,11 @@ func (r *AdCampaignRepository) Create(ctx context.Context, campaign *models.AdCa
 		return nil, err
 	}
 
+	if exempt {
+		if err = insertAuditEntry(ctx, tx, AuditEntry{ActorUserID: actor, Action: "AD_CAMPAIGN_PAYMENT_EXEMPT", TargetType: "AD_CAMPAIGN", TargetID: fmt.Sprint(created.ID), Metadata: map[string]string{"reason": "super_admin_own_campaign", "revenue": "0"}}); err != nil {
+			return nil, err
+		}
+	}
 	// Insert campaign placement associations
 	if len(placementIDs) > 0 {
 		for _, pID := range placementIDs {

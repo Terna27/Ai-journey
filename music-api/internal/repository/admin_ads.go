@@ -30,7 +30,7 @@ func (r *AdminAdsRepository) GetOverview(ctx context.Context) (*models.AdminAdOv
 			(SELECT COUNT(*) FROM ad_campaigns WHERE deleted_at IS NULL),
 			(SELECT COUNT(*) FROM ad_campaigns WHERE status = 'pending_review' AND deleted_at IS NULL),
 			(SELECT COUNT(*) FROM ad_campaigns WHERE status = 'active' AND deleted_at IS NULL),
-			(SELECT COALESCE(SUM(amount), 0) FROM ad_payments WHERE status = 'paid'),
+			(SELECT COALESCE(SUM(amount), 0) FROM ad_payments WHERE status = 'paid' AND metadata->>'domain'='live'),
 			(SELECT COUNT(*) FROM ad_payments WHERE status = 'pending'),
 			(SELECT COUNT(*) FROM ad_creatives WHERE moderation_status = 'approved'),
 			(SELECT COUNT(*) FROM ad_creatives WHERE moderation_status = 'rejected')

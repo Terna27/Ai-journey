@@ -123,7 +123,7 @@ func insertAuditEntry(
 		entry.Action,
 		entry.TargetType,
 		entry.TargetID,
-		metadata,
+		string(metadata),
 	)
 
 	return err

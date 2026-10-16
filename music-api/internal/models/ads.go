@@ -167,6 +167,7 @@ type AdPlacement struct {
 
 // AdCampaign represents a targeted ad campaign created by an advertiser.
 type AdCampaign struct {
+	PaymentExempt   bool          `json:"payment_exempt"`
 	ID              int64         `json:"id"`
 	AdvertiserID    int64         `json:"advertiser_id"`
 	PlanID          *int64        `json:"plan_id,omitempty"`
@@ -401,8 +402,8 @@ func (c *AdCampaign) CheckDeliverability(totalPaidAmount int64, approvedCreative
 		reasons = append(reasons, "campaign budget must be positive")
 	}
 
-	if totalPaidAmount < c.BudgetAmount {
-		reasons = append(reasons, fmt.Sprintf("insufficient verified funding: verified payments total %d, required budget is %d", totalPaidAmount, c.BudgetAmount))
+	if !c.PaymentExempt && totalPaidAmount < c.RequiredFunding() {
+		reasons = append(reasons, fmt.Sprintf("insufficient verified funding: verified payments total %d, required budget is %d", totalPaidAmount, c.RequiredFunding()))
 	}
 
 	if approvedCreativesCount <= 0 {
@@ -519,3 +520,10 @@ type UpdateAdvertisingPlanInput struct {
 	SortOrder    *int      `json:"sort_order,omitempty"`
 }
 
+// RequiredFunding preserves the agreed package price after future pricing edits.
+func (c *AdCampaign) RequiredFunding() int64 {
+	if c.PlanSnapshot != nil && c.PlanSnapshot.PriceAmount > 0 {
+		return c.PlanSnapshot.PriceAmount
+	}
+	return c.BudgetAmount
+}

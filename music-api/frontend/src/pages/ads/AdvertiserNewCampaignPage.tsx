@@ -47,7 +47,7 @@ const OBJECTIVES: { value: CampaignObjective; label: string; description: string
 ];
 
 export default function AdvertiserNewCampaignPage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const preselectedPlanId = searchParams.get('plan_id');
@@ -275,6 +275,7 @@ export default function AdvertiserNewCampaignPage() {
         </NavLink>
       </div>
 
+      {user?.platform_role === 'SUPER_ADMIN' && <div className="ad-card" style={{padding:16,marginBottom:20}}>Your own campaigns are payment-exempt as super admin. No Paystack payment is required. Package budgets are reference values; creative approval and delivery rules still apply.</div>}
       {/* Stepper Wizard Indicator */}
       <div className="ad-stepper" style={{ maxWidth: 720, margin: '0 auto 36px' }}>
         <div className={`ad-stepper-item ${currentStep === 1 ? 'active' : currentStep > 1 ? 'completed' : ''}`}>

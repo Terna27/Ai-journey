@@ -96,16 +96,15 @@ func (h *PaystackPremiumHandler) Webhook(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	if err = h.Service.Webhook(ctx, body); err != nil {
-		if errors.Is(err, services.ErrPremiumInvalid) {
-			w.WriteHeader(200)
-			return
-		}
+	if err = h.Service.Webhook(ctx, body); err != nil && !errors.Is(err, services.ErrPremiumInvalid) {
 		w.WriteHeader(503)
 		return
 	}
 	if h.AdsService != nil {
-		_ = h.AdsService.HandleWebhook(ctx, body)
+		if err = h.AdsService.HandleWebhook(ctx, body); err != nil {
+			w.WriteHeader(503)
+			return
+		}
 	}
 	w.WriteHeader(200)
 }
