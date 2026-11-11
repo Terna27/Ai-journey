@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const defaultSalemXMobileAPKURL = "https://expo.dev/artifacts/eas/nywZ-yJr6zEBhZmFKcsTad7FgkrGH155onThXIxK04Q.apk"
+const defaultSalemXMobileAPKURL = "https://expo.dev/artifacts/eas/vtxr7rEMIl7gP2FdjPRFBUnKbxgYV-mFi9ME21IdAyY.apk"
 
 func getCandidateAPKPaths() []string {
 	var paths []string
