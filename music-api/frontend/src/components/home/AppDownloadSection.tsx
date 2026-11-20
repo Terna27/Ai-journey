@@ -42,7 +42,7 @@ export default function AppDownloadSection() {
                 </svg>
                 salemx-mobile APK
               </span>
-              <span className="app-version-badge">v1.0.1 Standalone Android App</span>
+              <span className="app-version-badge">v1.0.2 Standalone Android App</span>
             </div>
 
             <h2>Salem-X Mobile: Listen, stream &amp; connect on the go</h2>

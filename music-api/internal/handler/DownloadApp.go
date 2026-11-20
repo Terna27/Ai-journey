@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-const defaultSalemXMobileAPKURL = "https://expo.dev/artifacts/eas/vtxr7rEMIl7gP2FdjPRFBUnKbxgYV-mFi9ME21IdAyY.apk"
+const defaultSalemXMobileAPKURL = "https://media.salemx.com.ng/SalemX%20Public/mobile/salemx-mobile-v1.0.2-release.apk"
+const fallbackSalemXMobileAPKURL = "https://expo.dev/artifacts/eas/STKtqcPY-QXI4HZsuQ6-WELP30qBetM_wuG6t8zbQi4.apk"
 
 func getCandidateAPKPaths() []string {
 	var paths []string
@@ -19,6 +20,10 @@ func getCandidateAPKPaths() []string {
 }
 
 func (h *MusicHandler) DownloadApp(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("Expires", "0")
+
 	if apkURL := strings.TrimSpace(os.Getenv("SALEMX_APK_URL")); apkURL != "" {
 		http.Redirect(w, r, apkURL, http.StatusFound)
 		return
@@ -32,14 +37,14 @@ func (h *MusicHandler) DownloadApp(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			if info, err := os.Stat(resolved); err == nil && !info.IsDir() {
 				w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-				w.Header().Set("Content-Disposition", "attachment; filename=\"salemx-mobile.apk\"")
+				w.Header().Set("Content-Disposition", "attachment; filename=\"salemx-mobile-v1.0.2-release.apk\"")
 				http.ServeFile(w, r, resolved)
 				return
 			}
 		}
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
 			w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-			w.Header().Set("Content-Disposition", "attachment; filename=\"salemx-mobile.apk\"")
+			w.Header().Set("Content-Disposition", "attachment; filename=\"salemx-mobile-v1.0.2-release.apk\"")
 			http.ServeFile(w, r, p)
 			return
 		}
