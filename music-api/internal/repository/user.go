@@ -31,6 +31,12 @@ func (r *UserRepository) Create(
 	ctx context.Context,
 	user models.User,
 ) (models.User, error) {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return models.User{}, err
+	}
+	defer tx.Rollback(ctx)
+
 	query := `
 		INSERT INTO users (
 			name,
@@ -53,7 +59,7 @@ func (r *UserRepository) Create(
 			updated_at
 	`
 
-	err := r.DB.QueryRow(
+	err = tx.QueryRow(
 		ctx,
 		query,
 		user.Name,
@@ -83,6 +89,24 @@ func (r *UserRepository) Create(
 				ErrUserEmailExists
 		}
 
+		return models.User{}, err
+	}
+
+	prefQuery := `
+		INSERT INTO artist_alert_preferences (
+			user_id,
+			releases,
+			live,
+			activated_at
+		)
+		VALUES ($1, TRUE, TRUE, $2)
+		ON CONFLICT (user_id) DO NOTHING
+	`
+	if _, err := tx.Exec(ctx, prefQuery, user.ID, user.CreatedAt); err != nil {
+		return models.User{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
 		return models.User{}, err
 	}
 
