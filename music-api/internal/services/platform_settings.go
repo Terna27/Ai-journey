@@ -30,6 +30,18 @@ type PlatformSettingsWriter interface {
 		logoURL string,
 		logoPublicID string,
 	) (repository.PlatformLogoUpdateResult, error)
+
+	UpdatePlatformFavicon(
+		ctx context.Context,
+		actorUserID int,
+		faviconURL string,
+		faviconPublicID string,
+	) (repository.PlatformFaviconUpdateResult, error)
+
+	ResetPlatformFavicon(
+		ctx context.Context,
+		actorUserID int,
+	) (repository.PlatformFaviconUpdateResult, error)
 }
 
 // PublicPlatformSettings is the safe branding configuration exposed to
@@ -40,6 +52,15 @@ type PlatformSettingsWriter interface {
 type PublicPlatformSettings struct {
 	PlatformName string  `json:"platform_name"`
 	LogoURL      *string `json:"logo_url"`
+	FaviconURL   *string `json:"favicon_url"`
+}
+
+func toPublicPlatformSettings(settings models.PlatformSettings) PublicPlatformSettings {
+	return PublicPlatformSettings{
+		PlatformName: settings.PlatformName,
+		LogoURL:      settings.LogoURL,
+		FaviconURL:   settings.FaviconURL,
+	}
 }
 
 type PlatformSettingsRepository interface {
@@ -65,23 +86,14 @@ func (s *PlatformSettingsService) GetPublicSettings(
 	settings, err := s.repo.Get(ctx)
 	if err != nil {
 		return PublicPlatformSettings{},
-			fmt.Errorf(
-				"get public platform settings: %w",
-				err,
-			)
+			fmt.Errorf("get public platform settings: %w", err)
 	}
 
-	return PublicPlatformSettings{
-		PlatformName: settings.PlatformName,
-		LogoURL:      settings.LogoURL,
-	}, nil
+	return toPublicPlatformSettings(settings), nil
 }
 
 // UpdatePlatformNameForAdmin validates and normalizes a platform-name change
 // before delegating the atomic mutation to the repository.
-//
-// Route-level SUPER_ADMIN authorization is enforced by RequireSuperAdmin.
-// The actor ID is still passed explicitly so the mutation remains auditable.
 func (s *PlatformSettingsService) UpdatePlatformNameForAdmin(
 	ctx context.Context,
 	actorUserID int,
@@ -103,24 +115,13 @@ func (s *PlatformSettingsService) UpdatePlatformNameForAdmin(
 			}
 	}
 
-	settings, err :=
-		s.repo.UpdatePlatformName(
-			ctx,
-			actorUserID,
-			platformName,
-		)
+	settings, err := s.repo.UpdatePlatformName(ctx, actorUserID, platformName)
 	if err != nil {
 		return PublicPlatformSettings{},
-			fmt.Errorf(
-				"update platform name for admin: %w",
-				err,
-			)
+			fmt.Errorf("update platform name for admin: %w", err)
 	}
 
-	return PublicPlatformSettings{
-		PlatformName: settings.PlatformName,
-		LogoURL:      settings.LogoURL,
-	}, nil
+	return toPublicPlatformSettings(settings), nil
 }
 
 type PlatformSettingsValidationError struct {
@@ -136,22 +137,16 @@ func IsPlatformSettingsValidationError(
 ) bool {
 	var validationErr *PlatformSettingsValidationError
 
-	return errors.As(
-		err,
-		&validationErr,
-	)
+	return errors.As(err, &validationErr)
 }
 
-// PlatformLogoUpdateResult is used internally by the media boundary. Only
-// PublicSettings is serialized to clients; PreviousLogoPublicID exists solely
-// so the previous Cloudinary asset can be cleaned after a successful commit.
+// PlatformLogoUpdateResult is used internally by the media boundary.
 type PlatformLogoUpdateResult struct {
 	PublicSettings       PublicPlatformSettings
 	PreviousLogoPublicID *string
 }
 
 // UpdatePlatformLogoForAdmin persists a newly uploaded platform logo.
-// SUPER_ADMIN authorization is enforced by the HTTP route.
 func (s *PlatformSettingsService) UpdatePlatformLogoForAdmin(
 	ctx context.Context,
 	actorUserID int,
@@ -163,9 +158,7 @@ func (s *PlatformSettingsService) UpdatePlatformLogoForAdmin(
 
 	if actorUserID <= 0 {
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"platform logo actor user id must be positive",
-			)
+			fmt.Errorf("platform logo actor user id must be positive")
 	}
 
 	if logoURL == "" || logoPublicID == "" {
@@ -175,26 +168,77 @@ func (s *PlatformSettingsService) UpdatePlatformLogoForAdmin(
 			}
 	}
 
-	result, err :=
-		s.repo.UpdatePlatformLogo(
-			ctx,
-			actorUserID,
-			logoURL,
-			logoPublicID,
-		)
+	result, err := s.repo.UpdatePlatformLogo(ctx, actorUserID, logoURL, logoPublicID)
 	if err != nil {
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"update platform logo for admin: %w",
-				err,
-			)
+			fmt.Errorf("update platform logo for admin: %w", err)
 	}
 
 	return PlatformLogoUpdateResult{
-		PublicSettings: PublicPlatformSettings{
-			PlatformName: result.Settings.PlatformName,
-			LogoURL:      result.Settings.LogoURL,
-		},
+		PublicSettings:       toPublicPlatformSettings(result.Settings),
 		PreviousLogoPublicID: result.PreviousLogoPublicID,
+	}, nil
+}
+
+// PlatformFaviconUpdateResult carries the public settings and previous R2
+// favicon key for post-commit cleanup.
+type PlatformFaviconUpdateResult struct {
+	PublicSettings          PublicPlatformSettings
+	PreviousFaviconPublicID *string
+}
+
+// UpdatePlatformFaviconForAdmin persists a newly uploaded site favicon.
+func (s *PlatformSettingsService) UpdatePlatformFaviconForAdmin(
+	ctx context.Context,
+	actorUserID int,
+	faviconURL string,
+	faviconPublicID string,
+) (PlatformFaviconUpdateResult, error) {
+	faviconURL = strings.TrimSpace(faviconURL)
+	faviconPublicID = strings.TrimSpace(faviconPublicID)
+
+	if actorUserID <= 0 {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("platform favicon actor user id must be positive")
+	}
+
+	if faviconURL == "" || faviconPublicID == "" {
+		return PlatformFaviconUpdateResult{},
+			&PlatformSettingsValidationError{
+				Message: "uploaded site favicon is invalid",
+			}
+	}
+
+	result, err := s.repo.UpdatePlatformFavicon(ctx, actorUserID, faviconURL, faviconPublicID)
+	if err != nil {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("update platform favicon for admin: %w", err)
+	}
+
+	return PlatformFaviconUpdateResult{
+		PublicSettings:          toPublicPlatformSettings(result.Settings),
+		PreviousFaviconPublicID: result.PreviousFaviconPublicID,
+	}, nil
+}
+
+// ResetPlatformFaviconForAdmin clears the custom site favicon.
+func (s *PlatformSettingsService) ResetPlatformFaviconForAdmin(
+	ctx context.Context,
+	actorUserID int,
+) (PlatformFaviconUpdateResult, error) {
+	if actorUserID <= 0 {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("platform favicon actor user id must be positive")
+	}
+
+	result, err := s.repo.ResetPlatformFavicon(ctx, actorUserID)
+	if err != nil {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("reset platform favicon for admin: %w", err)
+	}
+
+	return PlatformFaviconUpdateResult{
+		PublicSettings:          toPublicPlatformSettings(result.Settings),
+		PreviousFaviconPublicID: result.PreviousFaviconPublicID,
 	}, nil
 }

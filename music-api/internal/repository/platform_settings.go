@@ -14,6 +14,18 @@ import (
 
 const platformSettingsSingletonID int64 = 1
 
+const platformSettingsSelectColumns = `
+	id,
+	platform_name,
+	logo_url,
+	logo_public_id,
+	favicon_url,
+	favicon_public_id,
+	updated_by,
+	created_at,
+	updated_at
+`
+
 // PlatformSettingsRepository owns persistence for the singleton platform
 // identity record.
 type PlatformSettingsRepository struct {
@@ -28,6 +40,41 @@ func NewPlatformSettingsRepository(
 	}
 }
 
+// EnsureFaviconSchema idempotently ensures the favicon columns exist on
+// platform_settings so deployments succeed before manual SQL migrations run.
+func (r *PlatformSettingsRepository) EnsureFaviconSchema(
+	ctx context.Context,
+) error {
+	const ddl = `
+		ALTER TABLE platform_settings
+			ADD COLUMN IF NOT EXISTS favicon_url TEXT,
+			ADD COLUMN IF NOT EXISTS favicon_public_id TEXT;
+	`
+
+	_, err := r.db.Exec(ctx, ddl)
+	if err != nil {
+		return fmt.Errorf("ensure platform_settings favicon columns: %w", err)
+	}
+
+	return nil
+}
+
+func scanPlatformSettings(row pgx.Row) (models.PlatformSettings, error) {
+	var settings models.PlatformSettings
+	err := row.Scan(
+		&settings.ID,
+		&settings.PlatformName,
+		&settings.LogoURL,
+		&settings.LogoPublicID,
+		&settings.FaviconURL,
+		&settings.FaviconPublicID,
+		&settings.UpdatedBy,
+		&settings.CreatedAt,
+		&settings.UpdatedAt,
+	)
+	return settings, err
+}
+
 // Get returns the current platform settings.
 //
 // Migration 0028 creates the singleton row, so a missing row indicates an
@@ -35,49 +82,23 @@ func NewPlatformSettingsRepository(
 func (r *PlatformSettingsRepository) Get(
 	ctx context.Context,
 ) (models.PlatformSettings, error) {
-	const query = `
-		SELECT
-			id,
-			platform_name,
-			logo_url,
-			logo_public_id,
-			updated_by,
-			created_at,
-			updated_at
+	query := `
+		SELECT ` + platformSettingsSelectColumns + `
 		FROM platform_settings
 		WHERE id = $1
 	`
 
-	var settings models.PlatformSettings
-
-	err := r.db.QueryRow(
-		ctx,
-		query,
-		platformSettingsSingletonID,
-	).Scan(
-		&settings.ID,
-		&settings.PlatformName,
-		&settings.LogoURL,
-		&settings.LogoPublicID,
-		&settings.UpdatedBy,
-		&settings.CreatedAt,
-		&settings.UpdatedAt,
+	settings, err := scanPlatformSettings(
+		r.db.QueryRow(ctx, query, platformSettingsSingletonID),
 	)
-
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return models.PlatformSettings{},
-				fmt.Errorf(
-					"platform settings singleton is missing: %w",
-					err,
-				)
+				fmt.Errorf("platform settings singleton is missing: %w", err)
 		}
 
 		return models.PlatformSettings{},
-			fmt.Errorf(
-				"get platform settings: %w",
-				err,
-			)
+			fmt.Errorf("get platform settings: %w", err)
 	}
 
 	return settings, nil
@@ -85,10 +106,6 @@ func (r *PlatformSettingsRepository) Get(
 
 // UpdatePlatformName atomically changes the singleton platform name and
 // records the privileged mutation in the immutable admin audit log.
-//
-// The platform_settings row is locked first so concurrent branding updates
-// cannot interleave. If audit insertion fails, the settings update is rolled
-// back with the transaction.
 func (r *PlatformSettingsRepository) UpdatePlatformName(
 	ctx context.Context,
 	actorUserID int,
@@ -96,18 +113,13 @@ func (r *PlatformSettingsRepository) UpdatePlatformName(
 ) (models.PlatformSettings, error) {
 	if actorUserID <= 0 {
 		return models.PlatformSettings{},
-			fmt.Errorf(
-				"platform settings actor user id must be positive",
-			)
+			fmt.Errorf("platform settings actor user id must be positive")
 	}
 
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return models.PlatformSettings{},
-			fmt.Errorf(
-				"begin platform settings name update: %w",
-				err,
-			)
+			fmt.Errorf("begin platform settings name update: %w", err)
 	}
 
 	defer func() {
@@ -125,63 +137,36 @@ func (r *PlatformSettingsRepository) UpdatePlatformName(
 			FOR UPDATE
 		`,
 		platformSettingsSingletonID,
-	).Scan(
-		&previousName,
-	)
+	).Scan(&previousName)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return models.PlatformSettings{},
-				fmt.Errorf(
-					"platform settings singleton is missing: %w",
-					err,
-				)
+				fmt.Errorf("platform settings singleton is missing: %w", err)
 		}
 
 		return models.PlatformSettings{},
-			fmt.Errorf(
-				"lock platform settings: %w",
-				err,
-			)
+			fmt.Errorf("lock platform settings: %w", err)
 	}
 
-	var settings models.PlatformSettings
-
-	err = tx.QueryRow(
-		ctx,
-		`
-			UPDATE platform_settings
-			SET
-				platform_name = $2,
-				updated_by = $3,
-				updated_at = NOW()
-			WHERE id = $1
-			RETURNING
-				id,
-				platform_name,
-				logo_url,
-				logo_public_id,
-				updated_by,
-				created_at,
-				updated_at
-		`,
-		platformSettingsSingletonID,
-		platformName,
-		actorUserID,
-	).Scan(
-		&settings.ID,
-		&settings.PlatformName,
-		&settings.LogoURL,
-		&settings.LogoPublicID,
-		&settings.UpdatedBy,
-		&settings.CreatedAt,
-		&settings.UpdatedAt,
+	settings, err := scanPlatformSettings(
+		tx.QueryRow(
+			ctx,
+			`
+				UPDATE platform_settings
+				SET
+					platform_name = $2,
+					updated_by = $3,
+					updated_at = NOW()
+				WHERE id = $1
+				RETURNING ` + platformSettingsSelectColumns,
+			platformSettingsSingletonID,
+			platformName,
+			actorUserID,
+		),
 	)
 	if err != nil {
 		return models.PlatformSettings{},
-			fmt.Errorf(
-				"update platform name: %w",
-				err,
-			)
+			fmt.Errorf("update platform name: %w", err)
 	}
 
 	if err := insertAuditEntry(
@@ -199,25 +184,19 @@ func (r *PlatformSettingsRepository) UpdatePlatformName(
 		},
 	); err != nil {
 		return models.PlatformSettings{},
-			fmt.Errorf(
-				"audit platform name update: %w",
-				err,
-			)
+			fmt.Errorf("audit platform name update: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return models.PlatformSettings{},
-			fmt.Errorf(
-				"commit platform name update: %w",
-				err,
-			)
+			fmt.Errorf("commit platform name update: %w", err)
 	}
 
 	return settings, nil
 }
 
 // PlatformLogoUpdateResult contains the committed platform settings and the
-// previous Cloudinary logo identifier required for post-commit cleanup.
+// previous media identifier required for post-commit cleanup.
 type PlatformLogoUpdateResult struct {
 	Settings             models.PlatformSettings
 	PreviousLogoPublicID *string
@@ -225,11 +204,6 @@ type PlatformLogoUpdateResult struct {
 
 // UpdatePlatformLogo atomically replaces the platform logo and records the
 // privileged mutation in the immutable admin audit log.
-//
-// Cloudinary itself cannot participate in the PostgreSQL transaction. The
-// caller therefore uploads first, calls this transaction, removes the new
-// asset if this transaction fails, and removes the previous asset only after
-// this transaction commits.
 func (r *PlatformSettingsRepository) UpdatePlatformLogo(
 	ctx context.Context,
 	actorUserID int,
@@ -238,9 +212,7 @@ func (r *PlatformSettingsRepository) UpdatePlatformLogo(
 ) (PlatformLogoUpdateResult, error) {
 	if actorUserID <= 0 {
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"platform settings actor user id must be positive",
-			)
+			fmt.Errorf("platform settings actor user id must be positive")
 	}
 
 	logoURL = strings.TrimSpace(logoURL)
@@ -248,18 +220,13 @@ func (r *PlatformSettingsRepository) UpdatePlatformLogo(
 
 	if logoURL == "" || logoPublicID == "" {
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"platform logo URL and public ID are required",
-			)
+			fmt.Errorf("platform logo URL and public ID are required")
 	}
 
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"begin platform logo update: %w",
-				err,
-			)
+			fmt.Errorf("begin platform logo update: %w", err)
 	}
 
 	defer func() {
@@ -277,65 +244,38 @@ func (r *PlatformSettingsRepository) UpdatePlatformLogo(
 			FOR UPDATE
 		`,
 		platformSettingsSingletonID,
-	).Scan(
-		&previousLogoPublicID,
-	)
+	).Scan(&previousLogoPublicID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return PlatformLogoUpdateResult{},
-				fmt.Errorf(
-					"platform settings singleton is missing: %w",
-					err,
-				)
+				fmt.Errorf("platform settings singleton is missing: %w", err)
 		}
 
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"lock platform settings for logo update: %w",
-				err,
-			)
+			fmt.Errorf("lock platform settings for logo update: %w", err)
 	}
 
-	var settings models.PlatformSettings
-
-	err = tx.QueryRow(
-		ctx,
-		`
-			UPDATE platform_settings
-			SET
-				logo_url = $2,
-				logo_public_id = $3,
-				updated_by = $4,
-				updated_at = NOW()
-			WHERE id = $1
-			RETURNING
-				id,
-				platform_name,
-				logo_url,
-				logo_public_id,
-				updated_by,
-				created_at,
-				updated_at
-		`,
-		platformSettingsSingletonID,
-		logoURL,
-		logoPublicID,
-		actorUserID,
-	).Scan(
-		&settings.ID,
-		&settings.PlatformName,
-		&settings.LogoURL,
-		&settings.LogoPublicID,
-		&settings.UpdatedBy,
-		&settings.CreatedAt,
-		&settings.UpdatedAt,
+	settings, err := scanPlatformSettings(
+		tx.QueryRow(
+			ctx,
+			`
+				UPDATE platform_settings
+				SET
+					logo_url = $2,
+					logo_public_id = $3,
+					updated_by = $4,
+					updated_at = NOW()
+				WHERE id = $1
+				RETURNING ` + platformSettingsSelectColumns,
+			platformSettingsSingletonID,
+			logoURL,
+			logoPublicID,
+			actorUserID,
+		),
 	)
 	if err != nil {
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"update platform logo: %w",
-				err,
-			)
+			fmt.Errorf("update platform logo: %w", err)
 	}
 
 	metadata := map[string]string{
@@ -344,8 +284,7 @@ func (r *PlatformSettingsRepository) UpdatePlatformLogo(
 
 	if previousLogoPublicID != nil &&
 		strings.TrimSpace(*previousLogoPublicID) != "" {
-		metadata["previous_logo_public_id"] =
-			*previousLogoPublicID
+		metadata["previous_logo_public_id"] = *previousLogoPublicID
 	}
 
 	if err := insertAuditEntry(
@@ -360,22 +299,170 @@ func (r *PlatformSettingsRepository) UpdatePlatformLogo(
 		},
 	); err != nil {
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"audit platform logo update: %w",
-				err,
-			)
+			fmt.Errorf("audit platform logo update: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return PlatformLogoUpdateResult{},
-			fmt.Errorf(
-				"commit platform logo update: %w",
-				err,
-			)
+			fmt.Errorf("commit platform logo update: %w", err)
 	}
 
 	return PlatformLogoUpdateResult{
 		Settings:             settings,
 		PreviousLogoPublicID: previousLogoPublicID,
+	}, nil
+}
+
+// PlatformFaviconUpdateResult contains the committed platform settings and the
+// previous R2 favicon object key required for post-commit cleanup.
+type PlatformFaviconUpdateResult struct {
+	Settings                models.PlatformSettings
+	PreviousFaviconPublicID *string
+}
+
+// UpdatePlatformFavicon atomically replaces the site favicon and records the
+// privileged mutation in the immutable admin audit log.
+func (r *PlatformSettingsRepository) UpdatePlatformFavicon(
+	ctx context.Context,
+	actorUserID int,
+	faviconURL string,
+	faviconPublicID string,
+) (PlatformFaviconUpdateResult, error) {
+	if actorUserID <= 0 {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("platform settings actor user id must be positive")
+	}
+
+	faviconURL = strings.TrimSpace(faviconURL)
+	faviconPublicID = strings.TrimSpace(faviconPublicID)
+
+	if faviconURL == "" || faviconPublicID == "" {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("platform favicon URL and public ID are required")
+	}
+
+	return r.mutateFavicon(
+		ctx,
+		actorUserID,
+		&faviconURL,
+		&faviconPublicID,
+		AuditActionPlatformSettingsFaviconUpdate,
+	)
+}
+
+// ResetPlatformFavicon atomically clears the custom site favicon and records
+// the reset in the immutable admin audit log.
+func (r *PlatformSettingsRepository) ResetPlatformFavicon(
+	ctx context.Context,
+	actorUserID int,
+) (PlatformFaviconUpdateResult, error) {
+	if actorUserID <= 0 {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("platform settings actor user id must be positive")
+	}
+
+	return r.mutateFavicon(
+		ctx,
+		actorUserID,
+		nil,
+		nil,
+		AuditActionPlatformSettingsFaviconReset,
+	)
+}
+
+func (r *PlatformSettingsRepository) mutateFavicon(
+	ctx context.Context,
+	actorUserID int,
+	faviconURL *string,
+	faviconPublicID *string,
+	auditAction string,
+) (PlatformFaviconUpdateResult, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("begin platform favicon update: %w", err)
+	}
+
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	var previousFaviconPublicID *string
+
+	err = tx.QueryRow(
+		ctx,
+		`
+			SELECT favicon_public_id
+			FROM platform_settings
+			WHERE id = $1
+			FOR UPDATE
+		`,
+		platformSettingsSingletonID,
+	).Scan(&previousFaviconPublicID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return PlatformFaviconUpdateResult{},
+				fmt.Errorf("platform settings singleton is missing: %w", err)
+		}
+
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("lock platform settings for favicon update: %w", err)
+	}
+
+	settings, err := scanPlatformSettings(
+		tx.QueryRow(
+			ctx,
+			`
+				UPDATE platform_settings
+				SET
+					favicon_url = $2,
+					favicon_public_id = $3,
+					updated_by = $4,
+					updated_at = NOW()
+				WHERE id = $1
+				RETURNING ` + platformSettingsSelectColumns,
+			platformSettingsSingletonID,
+			faviconURL,
+			faviconPublicID,
+			actorUserID,
+		),
+	)
+	if err != nil {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("update platform favicon: %w", err)
+	}
+
+	metadata := map[string]string{}
+	if faviconPublicID != nil && strings.TrimSpace(*faviconPublicID) != "" {
+		metadata["new_favicon_public_id"] = *faviconPublicID
+	}
+	if previousFaviconPublicID != nil &&
+		strings.TrimSpace(*previousFaviconPublicID) != "" {
+		metadata["previous_favicon_public_id"] = *previousFaviconPublicID
+	}
+
+	if err := insertAuditEntry(
+		ctx,
+		tx,
+		AuditEntry{
+			ActorUserID: actorUserID,
+			Action:      auditAction,
+			TargetType:  AuditTargetPlatformSettings,
+			TargetID:    "1",
+			Metadata:    metadata,
+		},
+	); err != nil {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("audit platform favicon update: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return PlatformFaviconUpdateResult{},
+			fmt.Errorf("commit platform favicon update: %w", err)
+	}
+
+	return PlatformFaviconUpdateResult{
+		Settings:                settings,
+		PreviousFaviconPublicID: previousFaviconPublicID,
 	}, nil
 }

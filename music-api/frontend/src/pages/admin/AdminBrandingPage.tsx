@@ -12,11 +12,29 @@ import { useAuth } from "../../context/AuthContext";
 import { usePlatformSettings } from "../../context/PlatformSettingsContext";
 import {
   APIError,
+  resetAdminPlatformFavicon,
+  updateAdminPlatformFavicon,
   updateAdminPlatformLogo,
   updateAdminPlatformName,
 } from "../../lib/api";
+import { FALLBACK_FAVICON_URL } from "../../lib/favicon";
 
 const MAX_LOGO_BYTES = 5 * 1024 * 1024;
+const MAX_FAVICON_BYTES = 2 * 1024 * 1024;
+const ALLOWED_FAVICON_EXTENSIONS = [".ico", ".png", ".svg", ".webp"];
+const ALLOWED_FAVICON_MIME_TYPES = new Set([
+  "",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+  "image/png",
+  "image/svg+xml",
+  "image/webp",
+]);
+
+function hasAllowedFaviconExtension(filename: string): boolean {
+  const lower = filename.trim().toLowerCase();
+  return ALLOWED_FAVICON_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof APIError) {
@@ -40,6 +58,7 @@ export default function AdminBrandingPage() {
   const {
     platformName,
     logoURL,
+    faviconURL,
     refreshPlatformSettings,
   } = usePlatformSettings();
 
@@ -49,9 +68,16 @@ export default function AdminBrandingPage() {
   const [previewURL, setPreviewURL] =
     useState<string | null>(null);
 
+  const [selectedFavicon, setSelectedFavicon] =
+    useState<File | null>(null);
+  const [faviconPreviewURL, setFaviconPreviewURL] =
+    useState<string | null>(null);
+
   const [isSavingName, setIsSavingName] =
     useState(false);
   const [isSavingLogo, setIsSavingLogo] =
+    useState(false);
+  const [isSavingFavicon, setIsSavingFavicon] =
     useState(false);
 
   const [nameMessage, setNameMessage] =
@@ -62,6 +88,11 @@ export default function AdminBrandingPage() {
   const [logoMessage, setLogoMessage] =
     useState<string | null>(null);
   const [logoError, setLogoError] =
+    useState<string | null>(null);
+
+  const [faviconMessage, setFaviconMessage] =
+    useState<string | null>(null);
+  const [faviconError, setFaviconError] =
     useState<string | null>(null);
 
   useEffect(() => {
@@ -83,8 +114,26 @@ export default function AdminBrandingPage() {
     };
   }, [selectedLogo]);
 
+  useEffect(() => {
+    if (!selectedFavicon) {
+      setFaviconPreviewURL(null);
+      return;
+    }
+
+    const objectURL = URL.createObjectURL(selectedFavicon);
+
+    setFaviconPreviewURL(objectURL);
+
+    return () => {
+      URL.revokeObjectURL(objectURL);
+    };
+  }, [selectedFavicon]);
+
   const displayedLogoURL =
     previewURL ?? logoURL;
+
+  const displayedFaviconURL =
+    faviconPreviewURL ?? faviconURL ?? FALLBACK_FAVICON_URL;
 
   const normalizedName = name.trim();
 
@@ -230,6 +279,104 @@ export default function AdminBrandingPage() {
       setLogoError(getErrorMessage(error));
     } finally {
       setIsSavingLogo(false);
+    }
+  }
+
+  function handleFaviconSelection(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file =
+      event.target.files?.[0] ?? null;
+
+    setFaviconError(null);
+    setFaviconMessage(null);
+
+    if (!file) {
+      setSelectedFavicon(null);
+      return;
+    }
+
+    if (
+      !hasAllowedFaviconExtension(file.name) ||
+      !ALLOWED_FAVICON_MIME_TYPES.has(file.type)
+    ) {
+      event.target.value = "";
+      setSelectedFavicon(null);
+      setFaviconError(
+        "Choose an ICO, PNG, SVG, or WebP favicon file.",
+      );
+      return;
+    }
+
+    if (file.size > MAX_FAVICON_BYTES) {
+      event.target.value = "";
+      setSelectedFavicon(null);
+      setFaviconError(
+        "Site favicon must be 2 MB or smaller.",
+      );
+      return;
+    }
+
+    setSelectedFavicon(file);
+  }
+
+  async function handleFaviconSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+
+    setFaviconError(null);
+    setFaviconMessage(null);
+
+    if (!token) {
+      setFaviconError("Your admin session is unavailable.");
+      return;
+    }
+
+    if (!selectedFavicon) {
+      setFaviconError("Choose a favicon file first.");
+      return;
+    }
+
+    setIsSavingFavicon(true);
+
+    try {
+      await updateAdminPlatformFavicon(
+        selectedFavicon,
+        token,
+      );
+
+      await refreshPlatformSettings();
+
+      setSelectedFavicon(null);
+      setFaviconMessage("Site favicon updated.");
+    } catch (error) {
+      setFaviconError(getErrorMessage(error));
+    } finally {
+      setIsSavingFavicon(false);
+    }
+  }
+
+  async function handleFaviconReset() {
+    setFaviconError(null);
+    setFaviconMessage(null);
+
+    if (!token) {
+      setFaviconError("Your admin session is unavailable.");
+      return;
+    }
+
+    setIsSavingFavicon(true);
+
+    try {
+      await resetAdminPlatformFavicon(token);
+      await refreshPlatformSettings();
+      setSelectedFavicon(null);
+      setFaviconMessage("Site favicon reset to default.");
+    } catch (error) {
+      setFaviconError(getErrorMessage(error));
+    } finally {
+      setIsSavingFavicon(false);
     }
   }
 
@@ -435,6 +582,143 @@ export default function AdminBrandingPage() {
                 {isSavingLogo
                   ? "Uploading…"
                   : "Update logo"}
+              </button>
+            </div>
+          </form>
+        </article>
+
+        <article className="admin-branding-card admin-branding-card-wide">
+          <div className="admin-branding-card-header">
+            <div>
+              <h2>Site Favicon</h2>
+
+              <p>
+                Upload a custom browser-tab and search icon (.ico,
+                .png, .svg, or .webp). Recommended square sizes:
+                32×32, 64×64, or 512×512.
+              </p>
+            </div>
+          </div>
+
+          <div className="admin-branding-favicon-layout">
+            <div className="admin-branding-favicon-tile">
+              <img
+                src={displayedFaviconURL}
+                alt={`${platformName} site favicon preview`}
+              />
+            </div>
+
+            <div className="admin-branding-browser-preview" aria-label="Live browser tab preview">
+              <div className="admin-branding-browser-bar">
+                <div className="admin-branding-browser-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <div className="admin-branding-browser-tab">
+                  <img
+                    src={displayedFaviconURL}
+                    alt=""
+                  />
+                  <span>{platformName} — Stream Music &amp; Podcasts</span>
+                </div>
+              </div>
+              <div className="admin-branding-browser-address">
+                <span>https://salemx.com.ng/</span>
+                <small>
+                  {selectedFavicon
+                    ? `Previewing ${selectedFavicon.name}`
+                    : faviconURL
+                      ? "Custom favicon active"
+                      : "Neutral SalemX fallback active"}
+                </small>
+              </div>
+            </div>
+          </div>
+
+          <form
+            className="admin-branding-form"
+            onSubmit={handleFaviconSubmit}
+          >
+            <label
+              className="admin-branding-upload"
+              htmlFor="platform-favicon"
+            >
+              <span>
+                {selectedFavicon
+                  ? selectedFavicon.name
+                  : "Choose site favicon"}
+              </span>
+
+              <small>
+                ICO, PNG, SVG, or WebP · square 32×32, 64×64, or
+                512×512 recommended · max 2 MB
+              </small>
+
+              <input
+                id="platform-favicon"
+                type="file"
+                accept=".ico,.png,.svg,.webp,image/x-icon,image/vnd.microsoft.icon,image/png,image/svg+xml,image/webp"
+                onChange={handleFaviconSelection}
+              />
+            </label>
+
+            {faviconError && (
+              <p
+                className="admin-branding-feedback is-error"
+                role="alert"
+              >
+                {faviconError}
+              </p>
+            )}
+
+            {faviconMessage && (
+              <p
+                className="admin-branding-feedback is-success"
+                role="status"
+              >
+                {faviconMessage}
+              </p>
+            )}
+
+            <div className="admin-branding-actions">
+              {selectedFavicon && (
+                <button
+                  type="button"
+                  className="admin-branding-secondary-button"
+                  disabled={isSavingFavicon}
+                  onClick={() => {
+                    setSelectedFavicon(null);
+                    setFaviconError(null);
+                    setFaviconMessage(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+
+              {faviconURL && (
+                <button
+                  type="button"
+                  className="admin-branding-secondary-button"
+                  disabled={isSavingFavicon}
+                  onClick={() => void handleFaviconReset()}
+                >
+                  Reset to default
+                </button>
+              )}
+
+              <button
+                type="submit"
+                className="admin-button"
+                disabled={
+                  !selectedFavicon ||
+                  isSavingFavicon
+                }
+              >
+                {isSavingFavicon
+                  ? "Uploading…"
+                  : "Update favicon"}
               </button>
             </div>
           </form>

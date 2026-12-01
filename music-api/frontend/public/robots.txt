@@ -1,0 +1,24 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /creator
+Disallow: /advertiser
+Disallow: /profile
+Disallow: /library
+Disallow: /liked
+Disallow: /playlists
+Disallow: /recently-played
+Disallow: /podcast-history
+Disallow: /my-podcasts
+Disallow: /my-music
+Disallow: /my-releases
+Disallow: /upload
+Disallow: /listening-parties
+Disallow: /login
+Disallow: /register
+Disallow: /verify-email
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /share.html
+
+Sitemap: https://salemx.com.ng/sitemap.xml
