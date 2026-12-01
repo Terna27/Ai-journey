@@ -10,6 +10,11 @@ export type CreateReelUploadInput = {
     name: string;
     type: string;
   };
+  clipFiles?: Array<{
+    uri: string;
+    name: string;
+    type: string;
+  }>;
   caption?: string;
   musicID?: number | null;
   durationMS: number;
@@ -21,6 +26,7 @@ export type CreateReelUploadInput = {
   originalAudioMuted?: boolean;
 
   visibility: ReelVisibility;
+  editManifest?: string;
 };
 
 export function createReelUpload(input: CreateReelUploadInput) {
@@ -42,6 +48,13 @@ export function createReelUpload(input: CreateReelUploadInput) {
   const videoFile = new File(input.video.uri);
 
   form.append("video", videoFile, input.video.name);
+
+  if (input.clipFiles && input.clipFiles.length > 0) {
+    for (const clip of input.clipFiles) {
+      const extraFile = new File(clip.uri);
+      form.append("clip_files", extraFile, clip.name);
+    }
+  }
 
   const caption = input.caption?.trim();
 
@@ -79,6 +92,10 @@ export function createReelUpload(input: CreateReelUploadInput) {
   );
 
   form.append("visibility", input.visibility);
+
+  if (input.editManifest) {
+    form.append("edit_manifest", input.editManifest);
+  }
 
   return authApi.post<Reel>("/api/v1/me/reels", form);
 }

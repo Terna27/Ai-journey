@@ -69,6 +69,18 @@ export type ReelViewerState = {
   followed_creator: boolean;
 };
 
+export type ReelLiveBroadcast = {
+  session_id: string;
+  status: "LIVE" | "SCHEDULED";
+  title: string;
+  episode_id: number;
+  episode_title: string;
+  podcast_title: string;
+  artwork_url?: string | null;
+  scheduled_start_at: string;
+  total_listener_entries: number;
+};
+
 import type { AdDeliveryItem } from "./ads";
 
 export type ReelFeedItem = {
@@ -79,6 +91,7 @@ export type ReelFeedItem = {
   viewer: ReelViewerState;
   is_sponsored?: boolean;
   ad?: AdDeliveryItem;
+  live_broadcast?: ReelLiveBroadcast | null;
 };
 
 export type ReelFeedResponse = {

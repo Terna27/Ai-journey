@@ -1,6 +1,6 @@
 {
   "name": "salemx-mobile",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "main": "index.ts",
   "dependencies": {
     "@config-plugins/react-native-webrtc": "^15.0.2",
@@ -47,7 +47,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "test": "node --experimental-strip-types --test src/__tests__/reels_ad_triggers.test.ts"
+    "test": "node --experimental-strip-types --test src/__tests__/*.test.ts"
   },
   "private": true
 }

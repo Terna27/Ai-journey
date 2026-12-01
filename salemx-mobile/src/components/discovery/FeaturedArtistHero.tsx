@@ -4,7 +4,7 @@ import type { DiscoveryHeroArtist } from "../../types/artist";
 
 import { ArtistHeroMedia } from "../media/ArtistHeroMedia";
 
-import { colors, radius, spacing } from "../../theme";
+import { colors, radius, shadows, spacing } from "../../theme";
 
 type FeaturedArtistHeroProps = {
   artist: DiscoveryHeroArtist;
@@ -79,23 +79,13 @@ export function FeaturedArtistHero({
 
 const styles = StyleSheet.create({
   hero: {
-    borderRadius: radius.xl,
-
-    /*
-     * Soft depth below the featured
-     * hero instead of a hard card edge.
-     */
-    shadowColor: "#000000",
-    shadowOffset: {
-      width: 0,
-      height: 12,
-    },
-    shadowOpacity: 0.48,
-    shadowRadius: 20,
-    elevation: 10,
-
-    marginBottom: spacing.sm,
-    backgroundColor: colors.background,
+    borderRadius: radius.card,
+    borderWidth: 0,
+    borderColor: "transparent",
+    marginBottom: spacing.lg,
+    backgroundColor: colors.cardGraphite,
+    overflow: "hidden",
+    ...shadows.cardElevated,
   },
 
   scrim: {
@@ -122,7 +112,7 @@ const styles = StyleSheet.create({
 
   eyebrow: {
     marginBottom: spacing.sm,
-    color: colors.primaryOrange,
+    color: colors.accentTurquoise,
     fontSize: 10,
     fontWeight: "900",
     letterSpacing: 1.5,
@@ -163,7 +153,7 @@ const styles = StyleSheet.create({
     width: 3,
     height: 3,
     borderRadius: radius.pill,
-    backgroundColor: colors.primaryOrange,
+    backgroundColor: colors.accentTurquoise,
   },
 
   button: {
@@ -171,24 +161,29 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    minHeight: 38,
+    minHeight: 36,
     marginTop: spacing.md,
     paddingHorizontal: spacing.lg,
     borderRadius: radius.pill,
-    backgroundColor: colors.primaryOrange,
+    backgroundColor: colors.accentTurquoise,
+    shadowColor: colors.accentTurquoise,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 4,
   },
 
   buttonText: {
-    color: colors.textPrimary,
+    color: colors.darkCharcoal,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "900",
   },
 
   buttonArrow: {
-    color: colors.textPrimary,
-    fontSize: 20,
-    lineHeight: 20,
-    fontWeight: "500",
+    color: colors.darkCharcoal,
+    fontSize: 18,
+    lineHeight: 18,
+    fontWeight: "900",
   },
 
   pressed: {

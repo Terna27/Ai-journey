@@ -8,7 +8,7 @@ import { VideoView, useVideoPlayer } from "expo-video";
 
 import { getPlatformMoodMedia } from "../../api/moods";
 
-import { colors, radius, spacing } from "../../theme";
+import { colors, radius, shadows, spacing } from "../../theme";
 
 type Props = {
   onPress: () => void;
@@ -115,63 +115,65 @@ export function MoodFeatureCard({ onPress }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    minHeight: 162.5,
-    marginTop: spacing.xxxl,
+    minHeight: 165,
+    marginTop: spacing.xl,
+    marginBottom: spacing.md,
     overflow: "hidden",
-    borderRadius: radius.xl,
+    borderRadius: radius.card,
     borderWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
-    backgroundColor: colors.surfaceElevated,
+    borderColor: "transparent",
+    backgroundColor: colors.cardGraphite,
+    ...shadows.cardElevated,
   },
 
   background: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: colors.surfaceElevated,
+    backgroundColor: colors.cardGraphite,
   },
 
   scrim: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(8,8,10,0.48)",
+    backgroundColor: "rgba(8, 10, 14, 0.52)",
   },
 
   glow: {
     position: "absolute",
-    width: 220,
-    height: 220,
+    width: 240,
+    height: 240,
     right: -60,
     bottom: -80,
-    borderRadius: 110,
-    backgroundColor: "rgba(129,140,248,0.22)",
+    borderRadius: 120,
+    backgroundColor: "rgba(0, 242, 254, 0.18)",
   },
 
   copy: {
     flex: 1,
-    minHeight: 162.5,
+    minHeight: 165,
     justifyContent: "flex-end",
-    padding: 12,
+    padding: spacing.lg,
   },
 
   eyebrow: {
-    color: colors.primaryOrange,
+    color: colors.accentTurquoise,
     fontSize: 10,
-    fontWeight: "800",
+    fontWeight: "900",
     letterSpacing: 1.5,
   },
 
   title: {
     marginTop: 4,
     color: colors.textPrimary,
-    fontSize: 30,
-    lineHeight: 34,
-    fontWeight: "800",
+    fontSize: 28,
+    lineHeight: 32,
+    fontWeight: "900",
   },
 
   subtitle: {
-    maxWidth: 240,
+    maxWidth: 260,
     marginTop: 4,
     color: colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 17,
   },
 
   button: {
@@ -179,26 +181,32 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    marginTop: 8,
+    marginTop: 10,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.primaryOrange,
+    backgroundColor: colors.accentTurquoise,
+    shadowColor: colors.accentTurquoise,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 4,
   },
 
   buttonText: {
-    color: "#FFFFFF",
+    color: colors.darkCharcoal,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "900",
   },
 
   buttonArrow: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "800",
+    color: colors.darkCharcoal,
+    fontSize: 15,
+    fontWeight: "900",
   },
 
   pressed: {
-    opacity: 0.82,
+    opacity: 0.85,
+    transform: [{ scale: 0.99 }],
   },
 });

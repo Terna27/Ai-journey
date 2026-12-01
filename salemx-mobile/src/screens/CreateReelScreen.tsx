@@ -1,55 +1,55 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Image,
+  Alert,
+  Modal,
   Pressable,
+  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RouteProp } from "@react-navigation/native";
 import * as ImagePicker from "expo-image-picker";
-import {
-  deleteReelDraft, loadReelDrafts, reelDraftVideoExists, saveReelDraft,
-  type ReelDraft,
-} from "../api/reelDrafts";
+import { Ionicons } from "@expo/vector-icons";
 
-import { APIError } from "../api/errors";
-import { getMusic } from "../api/music";
 import { createReelUpload } from "../api/reelUpload";
-import { trimReelVideo } from "../api/reelTrim";
-
-import { ReelAudioMixer } from "../components/reels/editor/ReelAudioMixer";
-import { ReelEditorPreviewControls } from "../components/reels/editor/ReelEditorPreviewControls";
-import { ReelMusicTimeline } from "../components/reels/editor/ReelMusicTimeline";
-import { ReelVideoPreview } from "../components/reels/editor/ReelVideoPreview";
-import ReelVideoTrimTimeline from "../components/reels/editor/ReelVideoTrimTimeline";
-
-import { useAuth } from "../context/AuthContext";
-import { useReelAudioPreview } from "../hooks/useReelAudioPreview";
-import { useReelEditor } from "../hooks/useReelEditor";
-
+import { composeVideoClips } from "../api/videoComposer";
+import {
+  deleteEditorDraft,
+  loadEditorDraft,
+  loadEditorDrafts,
+  saveEditorDraft,
+} from "../api/editorDrafts";
+import { loadReelDrafts } from "../api/reelDrafts";
+import { useVideoEditor } from "../hooks/useVideoEditor";
+import { useEditorMusicPlayback } from "../hooks/useEditorMusicPlayback";
 import type { RootStackParamList } from "../navigation/types";
 import { colors } from "../theme";
-import type { MusicTrack } from "../types/music";
-import type { ReelVisibility } from "../types/reel";
-import { REEL_TOP_SPACING } from "../styles/reelLayout";
+import type {
+  EditorClip,
+  EditorProjectManifest,
+  EditorToolType,
+} from "../types/editor";
 
-function errorMessage(error: unknown) {
-  if (error instanceof APIError) {
-    return error.message;
-  }
-
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return "Could not upload your Reel.";
-}
+import { EditorHeader } from "../components/reels/editor/EditorHeader";
+import { EditorVideoPreview } from "../components/reels/editor/EditorVideoPreview";
+import { EditorPlaybackBar } from "../components/reels/editor/EditorPlaybackBar";
+import { EditorTimeline } from "../components/reels/editor/EditorTimeline";
+import { EditorToolbar } from "../components/reels/editor/EditorToolbar";
+import { TrimToolSheet } from "../components/reels/editor/TrimToolSheet";
+import { SplitToolSheet } from "../components/reels/editor/SplitToolSheet";
+import { SpeedToolSheet } from "../components/reels/editor/SpeedToolSheet";
+import { VolumeToolSheet } from "../components/reels/editor/VolumeToolSheet";
+import { TextToolSheet } from "../components/reels/editor/TextToolSheet";
+import { StickerToolSheet } from "../components/reels/editor/StickerToolSheet";
+import { FilterToolSheet } from "../components/reels/editor/FilterToolSheet";
+import { MusicCatalogueModal } from "../components/reels/editor/MusicCatalogueModal";
+import { MusicEditSheet } from "../components/reels/editor/MusicEditSheet";
+import { BeatSyncSheet } from "../components/reels/editor/BeatSyncSheet";
+import { EditorExportModal } from "../components/reels/editor/EditorExportModal";
 
 const MAX_REEL_DURATION_MS = 180_000;
 
@@ -58,280 +58,150 @@ export function CreateReelScreen() {
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, "CreateReel">>();
   const requestedDraftID = route.params?.draftId;
-  const requestedDraftHandled = useRef<string | null>(null);
 
-  const { status, artist } = useAuth();
-
-  const [video, setVideo] = useState<ImagePicker.ImagePickerAsset | null>(null);
-  const [drafts, setDrafts] = useState<ReelDraft[]>([]);
   const [activeDraftID, setActiveDraftID] = useState<string | null>(null);
-  const [draftBusy, setDraftBusy] = useState(false);
-  const draftToRestore = useRef<ReelDraft | null>(null);
-  const restoredMusicID = useRef<string | null>(null);
-
-  const refreshDrafts = async () => {
-    try {
-      setDrafts(await loadReelDrafts());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load drafts.");
-    }
-  };
-  useEffect(() => { void refreshDrafts(); }, []);
-
   const [caption, setCaption] = useState("");
+  const [exportModalVisible, setExportModalVisible] = useState(false);
+  const [exportStage, setExportStage] = useState<
+    "validating" | "composing" | "uploading" | "done" | "error"
+  >("validating");
+  const [exportProgressText, setExportProgressText] = useState("");
+  const [exportError, setExportError] = useState("");
 
-  const [visibility, setVisibility] = useState<ReelVisibility>("PUBLIC");
+  const [forceOpenCatalogue, setForceOpenCatalogue] = useState(false);
+  const [musicEditSheetVisible, setMusicEditSheetVisible] = useState(false);
 
-  const [tracks, setTracks] = useState<MusicTrack[]>([]);
-  const [soundSearchQuery, setSoundSearchQuery] = useState("");
+  const editor = useVideoEditor();
 
-  const [selectedTrackID, setSelectedTrackID] = useState<number | null>(null);
+  // Background music playback synchronized with video editor playhead
+  useEditorMusicPlayback({
+    audioTrack: editor.audioTrack,
+    isPlaying: editor.isPlaying,
+    playheadMS: editor.playheadMS,
+    disabled: editor.activeTool === "music" || musicEditSheetVisible || forceOpenCatalogue,
+  });
 
-  const [musicLoading, setMusicLoading] = useState(true);
-
-  const [uploading, setUploading] = useState(false);
-
-  const [error, setError] = useState("");
-
-  const [musicLoadError, setMusicLoadError] = useState("");
-
-  const [videoRestartToken, setVideoRestartToken] = useState(0);
-  const [trimStartMS, setTrimStartMS] = useState(0);
-  const [trimEndMS, setTrimEndMS] = useState(0);
-  const [trimPreview, setTrimPreview] = useState(false);
-
+  // Timer loop for video playback playhead progression
   useEffect(() => {
+    if (!editor.isPlaying) return;
+
+    const interval = setInterval(() => {
+      editor.setPlayheadMS((prev) => {
+        const next = prev + 100;
+        if (next >= editor.totalDurationMS) {
+          editor.setIsPlaying(false);
+          return 0; // Loop or stop
+        }
+        return next;
+      });
+    }, 100);
+
+    return () => clearInterval(interval);
+  }, [editor.isPlaying, editor.totalDurationMS, editor.setPlayheadMS, editor.setIsPlaying]);
+
+  // Handle draft loading
+  useEffect(() => {
+    if (!requestedDraftID) return;
+
     let active = true;
-
-    const loadMusic = async () => {
-      setMusicLoading(true);
-      setMusicLoadError("");
-
+    (async () => {
       try {
-        const result = await getMusic({
-          limit: 50,
-        });
+        const project = await loadEditorDraft(requestedDraftID);
+        if (project && active) {
+          if (project.clips.length === 0) {
+            Alert.alert(
+              "Draft Unavailable",
+              "The video files for this draft are no longer available on your device."
+            );
+            return;
+          }
+          setActiveDraftID(project.id);
+          setCaption(project.caption);
+          editor.loadProject(project);
+          return;
+        }
 
-        if (active) {
-          setTracks(result);
+        // Check legacy drafts as fallback
+        const legacyDrafts = await loadReelDrafts();
+        const legacy = legacyDrafts.find((d) => d.id === requestedDraftID);
+        if (legacy && active) {
+          setActiveDraftID(legacy.id);
+          setCaption(legacy.caption);
+          const clip: EditorClip = {
+            id: `clip-${Date.now()}`,
+            uri: legacy.video.uri,
+            name: legacy.video.fileName || "Draft Clip",
+            durationMS: Math.round(legacy.video.duration ?? 15000),
+            trimStartMS: legacy.trimStartMS,
+            trimEndMS: legacy.trimEndMS,
+            speed: 1.0,
+            volume: legacy.originalAudioVolume,
+            isMuted: legacy.originalAudioMuted,
+          };
+          editor.addClips([clip]);
         }
-      } catch {
-        if (active) {
-          setMusicLoadError("Music could not be loaded.");
-        }
-      } finally {
-        if (active) {
-          setMusicLoading(false);
-        }
+      } catch (err) {
+        console.warn("Could not load draft:", err);
       }
-    };
-
-    void loadMusic();
+    })();
 
     return () => {
       active = false;
     };
-  }, []);
-
-  const filteredSoundTracks = useMemo(() => {
-    const query = soundSearchQuery.trim().toLocaleLowerCase();
-    if (!query) return tracks;
-    return tracks.filter((track) =>
-      `${track.song_title ?? ""} ${track.artist_name ?? ""}`
-        .toLocaleLowerCase()
-        .includes(query),
-    );
-  }, [tracks, soundSearchQuery]);
-
-  const selectedTrack = useMemo(
-    () => tracks.find((track) => track.id === selectedTrackID) ?? null,
-    [selectedTrackID, tracks],
-  );
-
-  const videoDurationMS = useMemo(
-    () => Math.max(0, Math.round(video?.duration ?? 0)),
-    [video],
-  );
-
-  /*
-   * One dedicated editor player:
-   * - loads the selected Salem-X song,
-   * - discovers its real duration,
-   * - previews the selected range,
-   * - never creates ordinary listening-history sessions.
-   */
-  const [editorMusicVolume, setEditorMusicVolume] = useState(1);
-
-  const audioPreview = useReelAudioPreview({
-    track: selectedTrack,
-    musicVolume: editorMusicVolume,
-    onPreviewStart: () => {
-      setVideoRestartToken((value) => value + 1);
-    },
-  });
-
-  const editor = useReelEditor({
-    selectedTrackID,
-    videoDurationMS,
-    musicDurationMS: audioPreview.durationMS,
-  });
-
-  useEffect(() => {
-    setEditorMusicVolume(editor.musicVolume);
-  }, [editor.musicVolume]);
-
-  // The editor initializes a song's range asynchronously when its duration loads.
-  // Restore the saved range afterwards, once per opened draft.
-  useEffect(() => {
-    const draft = draftToRestore.current;
-    if (!draft || draft.selectedTrackID == null) return;
-    if (draft.selectedTrackID !== selectedTrackID || audioPreview.durationMS <= 0) return;
-    if (restoredMusicID.current === draft.id) return;
-    restoredMusicID.current = draft.id;
-    editor.setMusicRange(draft.musicStartMS, draft.musicEndMS);
-    draftToRestore.current = null;
-  }, [selectedTrackID, audioPreview.durationMS, editor.setMusicRange]);
-
-  const saveCurrentDraft = async () => {
-    if (!video || draftBusy || uploading) return;
-    setDraftBusy(true);
-    setError("");
-    try {
-      const id = activeDraftID ?? `reel-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      await saveReelDraft({
-        id, video, caption, visibility, trimStartMS, trimEndMS,
-        selectedTrackID, musicStartMS: editor.musicStartMS,
-        musicEndMS: editor.musicEndMS, musicVolume: editor.musicVolume,
-        originalAudioVolume: editor.originalAudioVolume,
-        originalAudioMuted: editor.originalAudioMuted,
-      });
-      setActiveDraftID(id);
-      await refreshDrafts();
-      setError("Draft saved on this device. You can edit it later.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save draft.");
-    } finally {
-      setDraftBusy(false);
-    }
-  };
-
-  const openDraft = async (draft: ReelDraft) => {
-    if (draftBusy || uploading) return;
-    setDraftBusy(true);
-    setError("");
-    try {
-      if (!(await reelDraftVideoExists(draft))) {
-        throw new Error("The saved video is missing from this device.");
-      }
-      audioPreview.stop();
-      draftToRestore.current = draft.selectedTrackID == null ? null : draft;
-      restoredMusicID.current = null;
-      setVideo(draft.video);
-      setCaption(draft.caption);
-      setVisibility(draft.visibility);
-      setTrimStartMS(draft.trimStartMS);
-      setTrimEndMS(draft.trimEndMS);
-      setTrimPreview(false);
-      setSelectedTrackID(draft.selectedTrackID);
-      editor.setMusicVolume(draft.musicVolume);
-      editor.setOriginalAudioVolume(draft.originalAudioVolume);
-      editor.setOriginalAudioMuted(draft.originalAudioMuted);
-      setActiveDraftID(draft.id);
-      setVideoRestartToken((value) => value + 1);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not open draft.");
-    } finally {
-      setDraftBusy(false);
-    }
-  };
-
-  const removeDraft = async (draft: ReelDraft) => {
-    if (draftBusy || uploading) return;
-    setDraftBusy(true);
-    try {
-      await deleteReelDraft(draft.id);
-      if (activeDraftID === draft.id) setActiveDraftID(null);
-      await refreshDrafts();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not delete draft.");
-    } finally {
-      setDraftBusy(false);
-    }
-  };
-
-  // Editing controls are shown only after the user selects a draft in the grid.
-  useEffect(() => {
-    if (!requestedDraftID || requestedDraftHandled.current === requestedDraftID) return;
-    requestedDraftHandled.current = requestedDraftID;
-    let cancelled = false;
-    void loadReelDrafts().then(async (saved) => {
-      if (cancelled) return;
-      const draft = saved.find((item) => item.id === requestedDraftID);
-      if (draft) await openDraft(draft);
-      else setError("This saved Reel draft could not be found.");
-    }).catch((cause) => {
-      if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load draft.");
-    });
-    return () => { cancelled = true; };
   }, [requestedDraftID]);
 
-  const chooseVideo = async () => {
-    setError("");
+  // Add media from library
+  const handleAddMedia = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert("Permission Required", "Media library access is needed to select videos.");
+        return;
+      }
 
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["videos"],
+        allowsMultipleSelection: true,
+        quality: 1,
+      });
 
-    if (!permission.granted) {
-      setError("Photo and video library access is required to create a Reel.");
-      return;
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const newClips: EditorClip[] = result.assets
+        .map((asset, idx) => {
+          const rawDuration = Number(asset.duration ?? 0);
+          const duration = rawDuration > 0 && rawDuration < 300 ? Math.round(rawDuration * 1000) : Math.round(rawDuration);
+          if (!Number.isFinite(duration) || duration <= 0) return null;
+          return {
+            id: `clip-${Date.now()}-${idx}`,
+            uri: asset.uri,
+            name: asset.fileName || `Clip ${editor.clips.length + idx + 1}`,
+            durationMS: duration,
+            trimStartMS: 0,
+            trimEndMS: duration,
+            speed: 1.0,
+            volume: 1.0,
+            isMuted: false,
+          };
+        })
+        .filter((c): c is EditorClip => c !== null);
+
+      if (newClips.length > 0) {
+        editor.addClips(newClips);
+      }
+    } catch (err) {
+      Alert.alert("Error", "Could not pick video clip.");
     }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["videos"],
-      allowsEditing: false,
-      quality: 1,
-    });
-
-    if (result.canceled) {
-      return;
-    }
-
-    const asset = result.assets[0];
-
-    if (!asset) {
-      return;
-    }
-
-    const durationMS = Math.round(asset.duration ?? 0);
-
-    if (!Number.isFinite(durationMS) || durationMS <= 0) {
-      setError("Could not determine the video duration. Please choose another video.");
-      return;
-    }
-
-    if (durationMS > MAX_REEL_DURATION_MS) {
-      setError("Reels must be 3 minutes or shorter. Choose a shorter video.");
-      return;
-    }
-
-    audioPreview.stop();
-    setVideo(asset);
-    setActiveDraftID(null);
-    draftToRestore.current = null;
-    setTrimStartMS(0);
-    setTrimEndMS(durationMS);
-    setTrimPreview(false);
   };
 
-  // Camera capture uses Expo ImagePicker's native video camera, so no
-  // new native package or backend endpoint is required for this first step.
-  const recordVideo = async () => {
-    if (uploading) return;
-    setError("");
-
+  // Record video via camera
+  const handleRecordVideo = async () => {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        setError("Camera permission is required to record a Reel.");
+        Alert.alert("Permission Required", "Camera access is needed to record a video.");
         return;
       }
 
@@ -341,720 +211,611 @@ export function CreateReelScreen() {
         videoMaxDuration: 180,
         quality: 1,
       });
-      if (result.canceled) return;
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
       const asset = result.assets[0];
-      if (!asset) return;
+      const rawDuration = Number(asset.duration ?? 0);
+      const duration = rawDuration > 0 && rawDuration < 300 ? Math.round(rawDuration * 1000) : Math.round(rawDuration);
+      if (!Number.isFinite(duration) || duration <= 0) return;
 
-      const durationMS = Math.round(asset.duration ?? 0);
-      if (!Number.isFinite(durationMS) || durationMS <= 0) {
-        setError("Could not determine recorded video duration. Please try again.");
-        return;
-      }
-      if (durationMS > MAX_REEL_DURATION_MS) {
-        setError("Reels must be 3 minutes or shorter. Record a shorter video.");
-        return;
-      }
+      const clip: EditorClip = {
+        id: `clip-${Date.now()}`,
+        uri: asset.uri,
+        name: asset.fileName || `Recorded Clip ${editor.clips.length + 1}`,
+        durationMS: duration,
+        trimStartMS: 0,
+        trimEndMS: duration,
+        speed: 1.0,
+        volume: 1.0,
+        isMuted: false,
+      };
 
-      audioPreview.stop();
-      setVideo(asset);
-      setActiveDraftID(null);
-      draftToRestore.current = null;
-      setTrimStartMS(0);
-      setTrimEndMS(durationMS);
-      setTrimPreview(false);
-    } catch (captureError) {
-      setError(errorMessage(captureError));
+      editor.addClips([clip]);
+    } catch (err) {
+      Alert.alert("Error", "Could not record video.");
     }
   };
 
-  const selectTrack = (track: MusicTrack) => {
-    audioPreview.stop();
-
-    setSelectedTrackID(track.id === selectedTrackID ? null : track.id);
+  // Save current project as a draft
+  const handleSaveDraft = async () => {
+    if (editor.clips.length === 0) return;
+    try {
+      const id = activeDraftID ?? `editor-draft-${Date.now()}`;
+      const manifest: EditorProjectManifest = {
+        id,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        caption,
+        visibility: "PUBLIC",
+        clips: editor.clips,
+        audioTrack: editor.audioTrack,
+        originalAudioVolume: editor.originalAudioVolume,
+        originalAudioMuted: editor.originalAudioMuted,
+        textOverlays: editor.textOverlays,
+        stickers: editor.stickers,
+        filter: editor.filter,
+      };
+      await saveEditorDraft(manifest);
+      setActiveDraftID(id);
+      Alert.alert("Draft Saved", "Your video project has been saved to drafts.");
+    } catch (err) {
+      Alert.alert("Draft Error", "Failed to save draft on device.");
+    }
   };
 
-  const removeMusic = () => {
-    audioPreview.stop();
-
-    setSelectedTrackID(null);
-    editor.resetMusic();
-  };
-
-  const previewEdit = async () => {
-    await audioPreview.preview(editor.musicStartMS, editor.musicEndMS);
-  };
-
-  const submit = async () => {
-    if (status !== "authenticated") {
-      navigation.navigate("LoginGate", {
-        message: "Sign in to create a Reel.",
-      });
+  // Safe Close confirmation
+  const handleClose = () => {
+    if (editor.clips.length === 0) {
+      navigation.goBack();
       return;
     }
 
-    if (!video) {
-      setError("Choose a video before posting.");
+    Alert.alert(
+      "Unsaved Changes",
+      "Do you want to save this video project to drafts before leaving?",
+      [
+        {
+          text: "Save Draft",
+          onPress: async () => {
+            await handleSaveDraft();
+            navigation.goBack();
+          },
+        },
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: () => navigation.goBack(),
+        },
+        { text: "Cancel", style: "cancel" },
+      ]
+    );
+  };
+
+  // Export and Upload workflow
+  const handleExport = async () => {
+    if (editor.clips.length === 0) {
+      Alert.alert("No Clips", "Please add at least one video clip to export.");
       return;
     }
 
-    if (trimEndMS - trimStartMS > MAX_REEL_DURATION_MS) {
-      setError("Reels must be 3 minutes or shorter.");
+    if (editor.totalDurationMS <= 0) {
+      Alert.alert("Invalid Duration", "The video project duration is too short.");
       return;
     }
 
-    if (videoDurationMS <= 0) {
-      setError(
-        "Could not determine this video's duration. Choose the video again.",
+    if (editor.totalDurationMS > MAX_REEL_DURATION_MS) {
+      Alert.alert(
+        "Duration Limit",
+        "Reels cannot exceed 3 minutes (180s). Please trim your clips."
       );
       return;
     }
 
-    if (caption.trim().length > 2200) {
-      setError("Caption must not exceed 2200 characters.");
-      return;
-    }
-
-    if (selectedTrackID != null && editor.musicEndMS <= editor.musicStartMS) {
-      setError("Wait for the selected song to finish loading before posting.");
-      return;
-    }
-
-    if (trimEndMS <= trimStartMS || trimEndMS > videoDurationMS) {
-      setError("Select a valid video trim range.");
-      return;
-    }
-
-    setUploading(true);
-    setError("");
-
-    audioPreview.stop();
+    setExportModalVisible(true);
+    setExportStage("validating");
+    setExportProgressText("Validating video project and settings...");
+    setExportError("");
 
     try {
-      // Fail closed: never upload the original file when a requested trim fails.
-      const requiresTrim = trimStartMS > 0 || trimEndMS < videoDurationMS;
-      const uploadURI = requiresTrim
-        ? await trimReelVideo(video.uri, trimStartMS, trimEndMS)
-        : video.uri;
+      // Step 1: Compose video clips
+      setExportStage("composing");
+      setExportProgressText("Composing clips and rendering sequence...");
+      const composed = await composeVideoClips(editor.clips);
+
+      // Step 2: Prepare Edit Manifest for server-side audio rendering & filter complex
+      const manifestPayload = {
+        clips: editor.clips.map((c) => ({
+          name: c.name,
+          start_ms: c.trimStartMS,
+          end_ms: c.trimEndMS,
+          speed: c.speed,
+          volume: c.volume,
+          is_muted: c.isMuted,
+        })),
+        filter: editor.filter !== "normal" ? editor.filter : undefined,
+        filter_intensity: editor.filter !== "normal" ? editor.filterIntensity : undefined,
+        text_overlays: editor.textOverlays.length > 0 ? editor.textOverlays : undefined,
+        stickers: editor.stickers.length > 0 ? editor.stickers : undefined,
+        audio_track: editor.audioTrack
+          ? {
+              music_id: editor.audioTrack.musicID,
+              start_ms: editor.audioTrack.startMS,
+              end_ms: editor.audioTrack.endMS,
+              offset_ms: editor.audioTrack.offsetMS || 0,
+              volume: editor.audioTrack.volume,
+            }
+          : undefined,
+      };
+
+      // Step 3: Pass additional clips if not locally pre-composed
+      const clipFiles =
+        !composed.isComposed && editor.clips.length > 1
+          ? editor.clips.slice(1).map((c, i) => ({
+              uri: c.uri,
+              name: c.name || `salemx-clip-${i + 2}.mp4`,
+              type: "video/mp4",
+            }))
+          : undefined;
+
+      // Step 4: Upload to SalemX backend
+      setExportStage("uploading");
+      setExportProgressText("Uploading Reel to SalemX storage...");
+
       await createReelUpload({
         video: {
-          uri: uploadURI,
-          name: requiresTrim ? `salemx-trim-${Date.now()}.mp4` : (video.fileName ?? `salemx-reel-${Date.now()}.mp4`),
-          type: requiresTrim ? "video/mp4" : (video.mimeType ?? "video/mp4"),
+          uri: composed.uri,
+          name: composed.name,
+          type: "video/mp4",
         },
-
+        clipFiles,
         caption,
-        musicID: selectedTrackID,
-        durationMS: trimEndMS - trimStartMS,
-
-        musicStartMS: selectedTrackID != null ? editor.musicStartMS : null,
-
-        musicEndMS: selectedTrackID != null ? editor.musicEndMS : null,
-
-        musicVolume: editor.musicVolume,
-
+        musicID: editor.audioTrack?.musicID ?? null,
+        durationMS: Math.round(editor.totalDurationMS),
+        musicStartMS: editor.audioTrack ? editor.audioTrack.startMS : null,
+        musicEndMS: editor.audioTrack ? editor.audioTrack.endMS : null,
+        musicVolume: editor.audioTrack ? editor.audioTrack.volume : 1.0,
         originalAudioVolume: editor.originalAudioVolume,
-
         originalAudioMuted: editor.originalAudioMuted,
-
-        visibility,
+        visibility: "PUBLIC",
+        editManifest: JSON.stringify(manifestPayload),
       });
 
+      // Step 5: Cleanup active draft
       if (activeDraftID) {
-        try { await deleteReelDraft(activeDraftID); } catch {
-          // Upload succeeded; an old local draft may remain.
+        try {
+          await deleteEditorDraft(activeDraftID);
+        } catch {
+          // ignore draft cleanup failure
         }
       }
-      navigation.replace("MyReels");
-    } catch (uploadError) {
-      setError(errorMessage(uploadError));
-    } finally {
-      setUploading(false);
+
+      setExportStage("done");
+      setTimeout(() => {
+        setExportModalVisible(false);
+        navigation.replace("MyReels");
+      }, 1200);
+    } catch (err) {
+      setExportStage("error");
+      setExportError(err instanceof Error ? err.message : "Failed to export Reel.");
     }
   };
 
-  const musicError = musicLoadError || audioPreview.error;
+  const hasClips = editor.clips.length > 0;
+
+  const handleSelectClip = (clipId: string) => {
+    editor.selectClip(clipId);
+    let accumulated = 0;
+    for (const c of editor.clips) {
+      const effDur = (c.trimEndMS - c.trimStartMS) / (c.speed || 1);
+      if (c.id === clipId) {
+        if (editor.playheadMS < accumulated || editor.playheadMS >= accumulated + effDur) {
+          editor.setPlayheadMS(accumulated);
+        }
+        break;
+      }
+      accumulated += effDur;
+    }
+  };
+
+  const selectedClipTimeline = useMemo(() => {
+    let accumulated = 0;
+    for (const c of editor.clips) {
+      const effDur = (c.trimEndMS - c.trimStartMS) / (c.speed || 1);
+      if (c.id === editor.selectedClipId) {
+        const offset = (editor.playheadMS - accumulated) * (c.speed || 1);
+        const localMS = c.trimStartMS + offset;
+        const isInside = editor.playheadMS >= accumulated && editor.playheadMS <= accumulated + effDur;
+        return {
+          clip: c,
+          localMS: Math.max(c.trimStartMS, Math.min(c.trimEndMS, localMS)),
+          isInside,
+          startGlobalMS: accumulated,
+          endGlobalMS: accumulated + effDur,
+        };
+      }
+      accumulated += effDur;
+    }
+    return null;
+  }, [editor.clips, editor.selectedClipId, editor.playheadMS]);
+
+  const activeClip = editor.activeTimelineInfo.clip;
+  const effectiveVolume = editor.originalAudioMuted || activeClip?.isMuted ? 0 : editor.originalAudioVolume * (activeClip?.volume ?? 1);
+  const effectiveMuted = editor.originalAudioMuted || Boolean(activeClip?.isMuted);
 
   return (
-    <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={uploading}
-          onPress={() => navigation.goBack()}
-          style={styles.headerSide}
-        >
-          <Text style={styles.cancel}>Cancel</Text>
-        </Pressable>
-
-        <Text style={styles.headerTitle}>Create Reel</Text>
-
-        <View style={styles.headerSide} />
-      </View>
-
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}
-      >
-        <Text style={{ color: "#FFFFFF", marginBottom: 10, fontSize: 12 }}>
-          Maximum Reel length: 3 minutes (180 seconds)
-        </Text>
-
-        <View style={{ flexDirection: "row", gap: 12, marginBottom: 16 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Record a Reel with the camera"
-            disabled={uploading}
-            onPress={() => void recordVideo()}
-            style={{ flex: 1, borderRadius: 12, padding: 14, backgroundColor: "#6D5BD0", alignItems: "center", opacity: uploading ? 0.5 : 1 }}
-          >
-            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Record video</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Choose a Reel from your gallery"
-            disabled={uploading}
-            onPress={() => void chooseVideo()}
-            style={{ flex: 1, borderRadius: 12, padding: 14, backgroundColor: "#282735", alignItems: "center", opacity: uploading ? 0.5 : 1 }}
-          >
-            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Upload video</Text>
-          </Pressable>
-        </View>
-
-        <ReelVideoPreview
-          video={video}
-          trimStartMS={trimPreview ? trimStartMS : undefined}
-          trimEndMS={trimPreview ? trimEndMS : undefined}
-          originalAudioVolume={editor.originalAudioVolume}
-          originalAudioMuted={editor.originalAudioMuted}
-          restartToken={videoRestartToken}
-          musicPreviewing={audioPreview.previewing}
-          musicCurrentMS={audioPreview.currentMS}
-          musicStartMS={editor.musicStartMS}
-          musicEndMS={editor.musicEndMS}
-          musicTitle={selectedTrack?.song_title}
-          musicArtist={selectedTrack?.artist_name}
-          onChooseVideo={() => void chooseVideo()}
+    <SafeAreaView style={styles.safeContainer}>
+      <View style={styles.mainContainer}>
+        {/* Header */}
+        <EditorHeader
+          onClose={handleClose}
+          onExport={handleExport}
+          exporting={exportModalVisible && exportStage !== "error" && exportStage !== "done"}
         />
 
-        {video ? (
-          <View style={styles.section}>
-            <Text style={styles.label}>Trim video</Text>
-            <Text style={styles.sectionHint}>Drag the pink handles to choose the start and end of your video.</Text>
-            <ReelVideoTrimTimeline
-              durationMS={videoDurationMS}
-              startMS={trimStartMS}
-              endMS={trimEndMS}
-              maxDurationMS={180000}
-              onChange={(start, end) => {
-                setTrimStartMS(start);
-                setTrimEndMS(end);
+        {hasClips ? (
+          <View style={styles.editorBody}>
+            {/* Central Video Preview */}
+            <View style={styles.previewSection}>
+              <EditorVideoPreview
+                clip={editor.activeTimelineInfo.clip}
+                localMS={editor.activeTimelineInfo.localMS}
+                isPlaying={editor.isPlaying}
+                onTogglePlay={() => editor.setIsPlaying(!editor.isPlaying)}
+                textOverlays={editor.activeTextOverlays}
+                stickers={editor.activeStickers}
+                filter={editor.filter}
+                volume={effectiveVolume}
+                isMuted={effectiveMuted}
+                onUpdateTextOverlay={editor.updateTextOverlay}
+                onRemoveTextOverlay={editor.removeTextOverlay}
+                onUpdateSticker={editor.updateSticker}
+                onRemoveSticker={editor.removeSticker}
+              />
+            </View>
+
+            {/* Playback controls (Play, Timestamp, Undo, Redo) */}
+            <EditorPlaybackBar
+              isPlaying={editor.isPlaying}
+              onTogglePlay={() => editor.setIsPlaying(!editor.isPlaying)}
+              currentMS={editor.playheadMS}
+              totalMS={editor.totalDurationMS}
+              canUndo={editor.canUndo}
+              canRedo={editor.canRedo}
+              onUndo={editor.undo}
+              onRedo={editor.redo}
+            />
+
+            {/* Timeline */}
+            <EditorTimeline
+              clips={editor.clips}
+              selectedClipId={editor.selectedClipId}
+              onSelectClip={handleSelectClip}
+              onAddMedia={() => void handleAddMedia()}
+              onRemoveClip={editor.removeClip}
+              onReorderClips={editor.reorderClips}
+              onPressTrimHandle={() => editor.setActiveTool("trim")}
+              audioTrack={editor.audioTrack}
+              beatMarkers={editor.beatAnalysis?.beats}
+              onPressAudioTrack={() => {
+                editor.setIsPlaying(false);
+                if (editor.audioTrack) {
+                  setMusicEditSheetVisible(true);
+                } else {
+                  setForceOpenCatalogue(true);
+                  editor.setActiveTool("music");
+                }
+              }}
+              onUpdateMusicTimeline={editor.updateMusicTimeline}
+              playheadMS={editor.playheadMS}
+              totalDurationMS={editor.totalDurationMS}
+              onSeek={(ms) => editor.setPlayheadMS(ms)}
+              onTrimClip={editor.trimClip}
+            />
+
+            {/* Bottom Editing Toolbar */}
+            <EditorToolbar
+              activeTool={editor.activeTool}
+              onSelectTool={(tool) => {
+                if (tool !== "none") {
+                  editor.setIsPlaying(false);
+                }
+                editor.setActiveTool(tool);
               }}
             />
-                        <Pressable accessibilityRole="button" onPress={() => setTrimPreview(v => !v)} style={[styles.trimControl, { marginTop: 10 }]}><Text style={styles.trimText}>{trimPreview ? "Stop trim preview" : "Preview selected range"}</Text></Pressable>
-          </View>
-        ) : null}
 
-        {video ? (
-          <Pressable
-            accessibilityRole="button"
-            disabled={draftBusy || uploading}
-            onPress={() => void saveCurrentDraft()}
-            style={{ backgroundColor: "#6D5BD0", padding: 14, borderRadius: 12, marginBottom: 14, alignItems: "center", opacity: draftBusy ? 0.6 : 1 }}
-          >
-            <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>
-              {draftBusy ? "Saving..." : activeDraftID ? "Update saved draft" : "Save to drafts"}
-            </Text>
-          </Pressable>
-        ) : null}
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeading}>
-            <View style={styles.headingCopy}>
-              <Text style={styles.label}>Add sound</Text>
-
-              <Text style={styles.sectionHint}>
-                Choose a Salem-X song and edit the exact section used.
-              </Text>
-            </View>
-
-            {selectedTrack ? (
-              <Pressable onPress={removeMusic}>
-                <Text style={styles.removeMusic}>Remove</Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          <TextInput
-            accessibilityLabel="Search Salemx songs or artists"
-            placeholder="Search songs or artists..."
-            placeholderTextColor="rgba(255,255,255,0.45)"
-            value={soundSearchQuery}
-            onChangeText={setSoundSearchQuery}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            style={{
-              color: "#FFFFFF",
-              backgroundColor: "#282735",
-              borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.18)",
-              borderRadius: 10,
-              minHeight: 44,
-              paddingHorizontal: 14,
-              marginTop: 12,
-              marginBottom: 12,
-              fontSize: 14,
-            }}
-          />
-          {!musicLoading && !musicLoadError && filteredSoundTracks.length === 0 ? (
-            <Text style={styles.sectionHint}>No matching songs found.</Text>
-          ) : null}
-
-          {musicLoading ? (
-            <View style={styles.musicState}>
-              <ActivityIndicator size="small" color={colors.primaryOrange} />
-            </View>
-          ) : musicLoadError ? (
-            <Text style={styles.inlineError}>{musicLoadError}</Text>
-          ) : (
-            <ScrollView
-              horizontal
-              nestedScrollEnabled
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.musicList}
-            >
-              {filteredSoundTracks.map((track) => {
-                const selected = track.id === selectedTrackID;
-
-                return (
-                  <Pressable
-                    key={track.id}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      selected,
-                    }}
-                    onPress={() => selectTrack(track)}
-                    style={({ pressed }) => [
-                      styles.trackCard,
-                      selected && styles.trackCardSelected,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    {track.image_url ? (
-                      <Image
-                        source={{
-                          uri: track.image_url,
-                        }}
-                        style={styles.trackArtwork}
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.trackArtwork,
-                          styles.trackArtworkFallback,
-                        ]}
-                      >
-                        <Text style={styles.musicNote}>♪</Text>
-                      </View>
-                    )}
-
-                    <Text numberOfLines={1} style={styles.trackTitle}>
-                      {track.song_title}
-                    </Text>
-
-                    <Text numberOfLines={1} style={styles.trackArtist}>
-                      {track.artist_name}
-                    </Text>
-
-                    {selected ? (
-                      <View style={styles.selectedBadge}>
-                        <Text style={styles.selectedBadgeText}>✓</Text>
-                      </View>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          )}
-
-          {selectedTrack ? (
-            <View style={styles.editor}>
-              <ReelEditorPreviewControls
-                track={selectedTrack}
-                previewing={audioPreview.previewing}
-                disabled={
-                  !audioPreview.isLoaded ||
-                  editor.musicEndMS <= editor.musicStartMS
-                }
-                onPreview={() => void previewEdit()}
+            {/* Active Tool Bottom Sheets */}
+            {editor.activeTool === "trim" && (
+              <TrimToolSheet
+                clip={editor.selectedClip}
+                onApplyTrim={editor.trimClip}
+                onClose={() => editor.setActiveTool("none")}
+                currentPlayheadMS={selectedClipTimeline ? selectedClipTimeline.localMS : editor.activeTimelineInfo.localMS}
               />
+            )}
 
-              <ReelMusicTimeline
-                musicStartMS={editor.musicStartMS}
-                musicEndMS={editor.musicEndMS}
-                musicDurationMS={audioPreview.durationMS}
-                maximumClipDurationMS={editor.maximumMusicClipDurationMS}
-                minimumClipDurationMS={editor.minimumMusicClipDurationMS}
-                onChange={editor.setMusicRange}
-                onInteractionStart={audioPreview.stop}
+            {editor.activeTool === "split" && (
+              <SplitToolSheet
+                clip={editor.selectedClip}
+                onSplit={(clipId) => editor.splitClip(clipId, editor.playheadMS)}
+                onClose={() => editor.setActiveTool("none")}
+                localMS={selectedClipTimeline ? selectedClipTimeline.localMS : editor.activeTimelineInfo.localMS}
               />
+            )}
 
-              <ReelAudioMixer
-                musicVolume={editor.musicVolume}
+            {editor.activeTool === "speed" && (
+              <SpeedToolSheet
+                clip={editor.selectedClip}
+                onSetSpeed={editor.setClipSpeed}
+                onClose={() => editor.setActiveTool("none")}
+              />
+            )}
+
+            {editor.activeTool === "volume" && (
+              <VolumeToolSheet
                 originalAudioVolume={editor.originalAudioVolume}
                 originalAudioMuted={editor.originalAudioMuted}
-                onMusicVolumeChange={editor.setMusicVolume}
-                onOriginalAudioVolumeChange={editor.setOriginalAudioVolume}
-                onOriginalAudioMutedChange={editor.setOriginalAudioMuted}
+                onSetOriginalAudioVolume={editor.updateOriginalAudioVolume}
+                onSetOriginalAudioMuted={editor.updateOriginalAudioMuted}
+                musicVolume={editor.audioTrack?.volume ?? 1}
+                onSetMusicVolume={editor.updateMusicVolume}
+                hasMusic={editor.audioTrack !== null}
+                onClose={() => editor.setActiveTool("none")}
               />
+            )}
 
-              {musicError ? (
-                <Text style={styles.inlineError}>{musicError}</Text>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
+            {editor.activeTool === "text" && (
+              <TextToolSheet
+                onAddText={editor.addTextOverlay}
+                onClose={() => editor.setActiveTool("none")}
+                currentPlayheadMS={editor.playheadMS}
+                totalDurationMS={editor.totalDurationMS}
+              />
+            )}
 
-        <View style={styles.section}>
-          <Text style={styles.label}>Caption</Text>
+            {editor.activeTool === "stickers" && (
+              <StickerToolSheet
+                onAddSticker={editor.addSticker}
+                onClose={() => editor.setActiveTool("none")}
+                currentPlayheadMS={editor.playheadMS}
+                totalDurationMS={editor.totalDurationMS}
+              />
+            )}
 
-          <TextInput
-            multiline
-            maxLength={2200}
-            value={caption}
-            onChangeText={setCaption}
-            placeholder="Write something about this Reel..."
-            placeholderTextColor="rgba(255,255,255,0.35)"
-            style={styles.caption}
-          />
+            {editor.activeTool === "filters" && (
+              <FilterToolSheet
+                currentFilter={editor.filter}
+                filterIntensity={editor.filterIntensity}
+                onSelectFilter={editor.updateFilter}
+                onSetFilterIntensity={editor.updateFilterIntensity}
+                onClose={() => editor.setActiveTool("none")}
+              />
+            )}
 
-          <Text style={styles.counter}>{caption.length}/2200</Text>
-        </View>
+            {editor.activeTool === "beatsync" && (
+              <BeatSyncSheet
+                visible={editor.activeTool === "beatsync"}
+                audioTrack={editor.audioTrack}
+                clips={editor.clips}
+                beatAnalysis={editor.beatAnalysis}
+                appliedBeatSync={editor.appliedBeatSync}
+                onSetBeatAnalysis={editor.setBeatAnalysis}
+                onApplyBeatSync={editor.applyBeatSync}
+                onClearBeatSync={editor.clearBeatSync}
+                onClose={() => editor.setActiveTool("none")}
+                onOpenMusicModal={() => {
+                  setForceOpenCatalogue(true);
+                  editor.setActiveTool("music");
+                }}
+              />
+            )}
 
-        <View style={styles.section}>
-          <Text style={styles.label}>Who can see this?</Text>
+            {/* Music Catalogue Modal */}
+            <MusicCatalogueModal
+              visible={forceOpenCatalogue || (editor.activeTool === "music" && !editor.audioTrack)}
+              onClose={() => {
+                setForceOpenCatalogue(false);
+                editor.setActiveTool("none");
+              }}
+              currentTrack={editor.audioTrack}
+              onSelectTrack={(t) => {
+                editor.setMusicTrack(t);
+                setForceOpenCatalogue(false);
+                editor.setActiveTool("none");
+              }}
+              videoDurationMS={editor.totalDurationMS}
+            />
 
-          <View style={styles.visibilityRow}>
-            {(
-              [
-                ["PUBLIC", "Public"],
-                ["FOLLOWERS", "Followers"],
-                ["PRIVATE", "Private"],
-              ] as const
-            ).map(([value, label]) => {
-              const selected = visibility === value;
-
-              return (
-                <Pressable
-                  key={value}
-                  onPress={() => setVisibility(value)}
-                  style={({ pressed }) => [
-                    styles.visibilityButton,
-                    selected && styles.visibilityButtonSelected,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.visibilityText,
-                      selected && styles.visibilityTextSelected,
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            {/* Dedicated Full Song Waveform Audio Edit Sheet */}
+            <MusicEditSheet
+              visible={musicEditSheetVisible || (editor.activeTool === "music" && editor.audioTrack !== null && !forceOpenCatalogue)}
+              audioTrack={editor.audioTrack}
+              totalProjectDurationMS={editor.totalDurationMS}
+              onUpdateAudioTrack={(updates) => {
+                editor.updateMusicTimeline(updates.startMS, updates.endMS, updates.offsetMS);
+                if (updates.volume !== undefined) {
+                  editor.updateMusicVolume(updates.volume);
+                }
+              }}
+              onReplaceSong={() => {
+                setMusicEditSheetVisible(false);
+                setForceOpenCatalogue(true);
+              }}
+              onRemoveSong={() => {
+                editor.setMusicTrack(null);
+                setMusicEditSheetVisible(false);
+                editor.setActiveTool("none");
+              }}
+              onClose={() => {
+                setMusicEditSheetVisible(false);
+                editor.setActiveTool("none");
+              }}
+              onOpenBeatSync={() => {
+                setMusicEditSheetVisible(false);
+                editor.setActiveTool("beatsync");
+              }}
+            />
           </View>
-        </View>
+        ) : (
+          /* Empty / Initial Media Picker View */
+          <View style={styles.emptyContainer}>
+            <View style={styles.iconCircle}>
+              <Ionicons name="film-outline" size={54} color="#7C3AED" />
+            </View>
+            <Text style={styles.emptyTitle}>Create a New Reel</Text>
+            <Text style={styles.emptySubtitle}>
+              Select clips from your device or record a new video to start editing.
+            </Text>
 
-        <Text style={styles.identityHint}>
-          {artist
-            ? `Posting as ${artist.name}`
-            : "Posting from your Salem-X account"}
-        </Text>
+            <View style={styles.actionButtonsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Record video"
+                onPress={() => void handleRecordVideo()}
+                style={styles.primaryActionButton}
+              >
+                <Ionicons name="videocam" size={20} color="#FFFFFF" />
+                <Text style={styles.primaryActionText}>Record Video</Text>
+              </Pressable>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Choose from gallery"
+                onPress={() => void handleAddMedia()}
+                style={styles.secondaryActionButton}
+              >
+                <Ionicons name="images" size={20} color="#FFFFFF" />
+                <Text style={styles.secondaryActionText}>Upload Media</Text>
+              </Pressable>
+            </View>
 
-        <Pressable
-          accessibilityRole="button"
-          disabled={uploading || !video}
-          onPress={() => void submit()}
-          style={({ pressed }) => [
-            styles.postButton,
-            (!video || uploading) && styles.postButtonDisabled,
-            pressed && video && !uploading && styles.pressed,
-          ]}
-        >
-          {uploading ? (
-            <ActivityIndicator size="small" color="#312E81" />
-          ) : (
-            <Text style={styles.postButtonText}>Post Reel</Text>
-          )}
-        </Pressable>
+            {/* Drafts Button */}
+            <Pressable
+              onPress={() => navigation.navigate("ReelDrafts")}
+              style={styles.draftsLink}
+            >
+              <Ionicons name="document-text-outline" size={16} color="#A78BFA" />
+              <Text style={styles.draftsLinkText}>Open saved drafts</Text>
+            </Pressable>
+          </View>
+        )}
 
-        <Text style={styles.moderationHint}>
-          Reels publish automatically after a successful upload. Community rules still apply.
-        </Text>
-      </ScrollView>
-    </View>
+        {/* Export Progress / Status Modal */}
+        <EditorExportModal
+          visible={exportModalVisible}
+          stage={exportStage}
+          progressText={exportProgressText}
+          errorMessage={exportError}
+          onRetry={handleExport}
+          onCancel={() => setExportModalVisible(false)}
+        />
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  safeContainer: {
     flex: 1,
-    backgroundColor: colors.background,
-    paddingTop: REEL_TOP_SPACING,
+    backgroundColor: "#131218",
   },
-
-  header: {
-    height: 58,
-    paddingHorizontal: 16,
+  mainContainer: {
+    flex: 1,
+    backgroundColor: "#131218",
+  },
+  editorBody: {
+    flex: 1,
+    justifyContent: "space-between",
+  },
+  previewSection: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+  },
+  iconCircle: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: "rgba(124, 58, 237, 0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 20,
+    borderWidth: 1.5,
+    borderColor: "rgba(124, 58, 237, 0.3)",
+  },
+  emptyTitle: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    marginBottom: 8,
+  },
+  emptySubtitle: {
+    fontSize: 14,
+    color: "rgba(255,255,255,0.6)",
+    textAlign: "center",
+    lineHeight: 20,
+    marginBottom: 28,
+  },
+  actionButtonsRow: {
+    flexDirection: "row",
+    gap: 14,
+    width: "100%",
+  },
+  primaryActionButton: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: 0,
-    borderBottomColor: "#E6BE55",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#7C3AED",
+    paddingVertical: 14,
+    borderRadius: 12,
+    shadowColor: "#7C3AED",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 6,
+    elevation: 4,
   },
-
-  headerSide: {
-    width: 68,
-  },
-
-  headerTitle: {
+  primaryActionText: {
     color: "#FFFFFF",
     fontSize: 15,
-    fontWeight: "800",
+    fontWeight: "700",
   },
-
-  cancel: {
+  secondaryActionButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#242133",
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#3A3650",
+  },
+  secondaryActionText: {
     color: "#FFFFFF",
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
   },
-
-  content: {
-    width: "100%",
-    maxWidth: 520,
-    alignSelf: "center",
-    padding: 16,
-    paddingBottom: 48,
-  },
-
-  section: {
-    marginTop: 22,
-  },
-
-  sectionHeading: {
+  draftsLink: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 16,
-  },
-
-  headingCopy: {
-    flex: 1,
-  },
-
-  label: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "800",
-  },
-
-  sectionHint: {
-    marginTop: 3,
-    color: "rgba(255,255,255,0.48)",
-    fontSize: 10,
-  },
-
-  caption: {
-    minHeight: 90,
-    marginTop: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: "#171719",
-    borderWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
-    color: "#FFFFFF",
-    fontSize: 13,
-    textAlignVertical: "top",
-  },
-
-  counter: {
-    alignSelf: "flex-end",
-    marginTop: 4,
-    color: "rgba(255,255,255,0.35)",
-    fontSize: 9,
-  },
-
-  removeMusic: {
-    color: colors.primaryOrange,
-    fontSize: 10,
-    fontWeight: "700",
-  },
-
-  musicState: {
-    height: 125,
     alignItems: "center",
-    justifyContent: "center",
+    gap: 6,
+    marginTop: 24,
+    paddingVertical: 8,
   },
-
-  musicList: {
-    paddingTop: 10,
-    paddingBottom: 4,
-    gap: 5,
-  },
-
-  trackCard: {
-    position: "relative",
-    width: 52.5,
-  },
-
-  trackCardSelected: {
-    opacity: 1,
-  },
-
-  trackArtwork: {
-    width: 52.5,
-    height: 52.5,
-    borderRadius: 5,
-    backgroundColor: "#202024",
-  },
-
-  trackArtworkFallback: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  musicNote: {
-    color: "rgba(255,255,255,0.55)",
+  draftsLinkText: {
+    color: "#A78BFA",
     fontSize: 14,
-  },
-
-  trackTitle: {
-    marginTop: 3,
-    color: "#FFFFFF",
-    fontSize: 8,
-    fontWeight: "700",
-  },
-
-  trackArtist: {
-    marginTop: 1,
-    color: "rgba(255,255,255,0.48)",
-    fontSize: 8,
-  },
-
-  selectedBadge: {
-    position: "absolute",
-    top: 3,
-    right: 3,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.primaryOrange,
-  },
-
-  selectedBadgeText: {
-    color: "#312E81",
-    fontSize: 12,
-    fontWeight: "900",
-  },
-
-  editor: {
-    marginTop: 16,
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: "#141416",
-    borderWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
-  },
-
-  visibilityRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 9,
-  },
-
-  visibilityButton: {
-    flex: 1,
-    minHeight: 38,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#171719",
-    borderWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
-  },
-
-  visibilityButtonSelected: {
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
-    backgroundColor: "rgba(255,130,60,0.10)",
-  },
-
-  visibilityText: {
-    color: "rgba(255,255,255,0.58)",
-    fontSize: 10,
-    fontWeight: "700",
-  },
-
-  visibilityTextSelected: {
-    color: "#FFFFFF",
-  },
-
-  identityHint: {
-    marginTop: 20,
-    color: "rgba(255,255,255,0.46)",
-    fontSize: 10,
-    textAlign: "center",
-  },
-
-  inlineError: {
-    marginTop: 10,
-    color: "#FF6B6B",
-    fontSize: 10,
-  },
-
-  error: {
-    marginTop: 12,
-    color: "#FF6B6B",
-    fontSize: 11,
-    textAlign: "center",
-  },
-
-  postButton: {
-    height: 46,
-    marginTop: 18,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.primaryOrange,
-  },
-
-  postButtonDisabled: {
-    opacity: 0.42,
-  },
-
-  postButtonText: {
-    color: "#312E81",
-    fontSize: 12,
-    fontWeight: "900",
-  },
-
-  moderationHint: {
-    marginTop: 8,
-    color: "rgba(255,255,255,0.36)",
-    fontSize: 9,
-    textAlign: "center",
-  },
-
-  trimControl: { flex: 1, minHeight: 42, padding: 9, backgroundColor: "#282735", borderRadius: 9, alignItems: "center", justifyContent: "center" },
-  trimText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  pressed: {
-    opacity: 0.72,
+    fontWeight: "600",
   },
 });

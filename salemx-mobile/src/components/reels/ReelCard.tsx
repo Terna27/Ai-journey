@@ -22,12 +22,20 @@ import { createReelComment } from "../../api/reels";
 import { recordAdEvent } from "../../api/ads";
 
 import { useReelViewTracking } from "../../hooks/useReelViewTracking";
-import type { ReelFeedItem } from "../../types/reel";
+import type { ReelFeedItem, ReelLiveBroadcast } from "../../types/reel";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../../navigation/types";
 import { ReelSocialFollowButton } from "./ReelSocialFollowButton";
 import {
   evaluateOrganicPlayCompletion,
   shouldTriggerRepeatedPlayAd,
 } from "../../utils/reelsAdCoordinator";
+import {
+  buildLiveRoomParams,
+  formatScheduledStart,
+  resolveReelLiveState,
+} from "../../utils/reelsLiveIntegration";
 
 type Props = {
   item: ReelFeedItem;
@@ -68,6 +76,8 @@ function countLabel(value: number) {
   return String(value);
 }
 
+export { formatScheduledStart, buildLiveRoomParams };
+
 export function ReelCard({
   item,
   active,
@@ -95,8 +105,11 @@ export function ReelCard({
   restartTrigger,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const isNavigatingToLiveRef = useRef(false);
   const isSponsored = Boolean(item.is_sponsored && item.ad);
   const campaignID = item.ad?.campaign_id;
+  const { isLive, isScheduled, liveBroadcast } = resolveReelLiveState(item);
 
   const [manuallyPaused, setManuallyPaused] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
@@ -589,6 +602,52 @@ export function ReelCard({
     }
   };
 
+  const handleJoinLive = useCallback(() => {
+    if (isNavigatingToLiveRef.current) {
+      return;
+    }
+
+    const live = item.live_broadcast;
+    if (!live || live.status !== "LIVE") {
+      return;
+    }
+
+    isNavigatingToLiveRef.current = true;
+
+    // Explicitly pause the Reel before navigating away so audio does not collide with LiveKit
+    try {
+      player.pause();
+    } catch {
+      // expo-video safety
+    }
+
+    try {
+      navigation.navigate("LiveRoom", buildLiveRoomParams(live));
+    } catch {
+      // Navigation safety
+    }
+
+    // Reset navigation lock after transition delay to prevent rapid double-tap navigation
+    setTimeout(() => {
+      isNavigatingToLiveRef.current = false;
+    }, 1200);
+  }, [item.live_broadcast, navigation, player]);
+
+  const handleScheduledPress = useCallback(() => {
+    const live = item.live_broadcast;
+    if (!live) {
+      return;
+    }
+
+    const formattedTime = formatScheduledStart(live.scheduled_start_at);
+
+    Alert.alert(
+      "Upcoming Live Broadcast",
+      `"${live.episode_title}"\nPodcast: ${live.podcast_title}\nScheduled: ${formattedTime}`,
+      [{ text: "OK" }]
+    );
+  }, [item.live_broadcast]);
+
   const togglePlayback = () => {
     if (!active || !screenFocused) {
       return;
@@ -664,28 +723,111 @@ export function ReelCard({
         keyboardHeight > 0 && { bottom: keyboardHeight + 12 },
       ]}>
         <View pointerEvents="box-none" style={styles.details}>
-          <Pressable
-            disabled={!item.reel.creator_user_id}
-            onPress={openArtist}
-            style={({ pressed }) => [
-              styles.creatorRow,
-              pressed && styles.pressed,
-            ]}
-          >
-            {avatar ? (
-              <Image source={{ uri: avatar }} style={styles.avatar} />
-            ) : (
-              <View style={styles.avatarFallback}>
-                <Text style={styles.avatarFallbackText}>
-                  {displayName.slice(0, 1).toUpperCase()}
-                </Text>
+          <View style={styles.creatorRow}>
+            {/* Avatar (with LIVE ring & badge when creator is broadcasting) */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isLive
+                  ? `Join live broadcast by ${displayName}`
+                  : `View ${displayName}'s profile`
+              }
+              accessibilityHint={
+                isLive ? "Navigates to live audio room" : "Opens creator profile"
+              }
+              disabled={!item.reel.creator_user_id && !item.is_sponsored}
+              onPress={isLive ? handleJoinLive : openArtist}
+              style={({ pressed }) => [
+                styles.avatarPressable,
+                pressed && styles.pressed,
+              ]}
+              hitSlop={4}
+            >
+              <View
+                style={[
+                  styles.avatarWrapper,
+                  isLive && styles.avatarWrapperLive,
+                ]}
+              >
+                {avatar ? (
+                  <Image source={{ uri: avatar }} style={styles.avatar} />
+                ) : (
+                  <View style={styles.avatarFallback}>
+                    <Text style={styles.avatarFallbackText}>
+                      {displayName.slice(0, 1).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
               </View>
-            )}
 
-            <Text numberOfLines={1} style={styles.creatorName}>
-              {displayName}
-            </Text>
+              {isLive ? (
+                <View style={styles.avatarLiveBadge}>
+                  <Text style={styles.avatarLiveBadgeText}>LIVE</Text>
+                </View>
+              ) : null}
+            </Pressable>
 
+            {/* Creator Name */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ${displayName}'s profile`}
+              disabled={!item.reel.creator_user_id && !item.is_sponsored}
+              onPress={openArtist}
+              style={({ pressed }) => [
+                styles.creatorNamePressable,
+                pressed && styles.pressed,
+              ]}
+              hitSlop={4}
+            >
+              <Text numberOfLines={1} style={styles.creatorName}>
+                {displayName}
+              </Text>
+            </Pressable>
+
+            {/* LIVE Badge */}
+            {isLive ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Join live broadcast: ${liveBroadcast?.title || displayName}`}
+                accessibilityHint="Opens live audio room"
+                onPress={handleJoinLive}
+                style={({ pressed }) => [
+                  styles.liveChip,
+                  pressed && styles.pressed,
+                ]}
+                hitSlop={6}
+              >
+                <View style={styles.liveDot} />
+                <Text style={styles.liveChipText}>LIVE</Text>
+              </Pressable>
+            ) : null}
+
+            {/* SCHEDULED Badge */}
+            {isScheduled && liveBroadcast ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Upcoming live broadcast: ${liveBroadcast.title || displayName}. Starts ${formatScheduledStart(liveBroadcast.scheduled_start_at)}`}
+                accessibilityHint="Shows live stream schedule details"
+                onPress={handleScheduledPress}
+                style={({ pressed }) => [
+                  styles.scheduledChip,
+                  pressed && styles.pressed,
+                ]}
+                hitSlop={6}
+              >
+                <Ionicons
+                  name="calendar-outline"
+                  size={11}
+                  color="#FFD700"
+                  style={{ marginRight: 3 }}
+                />
+                <Text style={styles.scheduledChipText}>
+                  {`Live ${formatScheduledStart(liveBroadcast.scheduled_start_at)}`}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {/* Sponsored badge or Follow button */}
             {item.is_sponsored ? (
               <View style={styles.sponsoredBadge}>
                 <Text style={styles.sponsoredBadgeText}>Sponsored</Text>
@@ -699,8 +841,17 @@ export function ReelCard({
               />
             )}
 
-            {!item.is_sponsored && artist?.id ? <Text style={styles.artistArrow}>›</Text> : null}
-          </Pressable>
+            {!item.is_sponsored && artist?.id ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View artist profile"
+                onPress={openArtist}
+                style={({ pressed }) => [pressed && styles.pressed]}
+              >
+                <Text style={styles.artistArrow}>›</Text>
+              </Pressable>
+            ) : null}
+          </View>
 
           {item.reel.caption ? (
             <View pointerEvents="none">
@@ -830,7 +981,7 @@ export function ReelCard({
                   ]}
                 >
                   <View style={[styles.actionButton, styles.adActionButton]}>
-                    <Ionicons name="open-outline" size={20} color="#FFFFFF" />
+                    <Ionicons name="open-outline" size={24} color="#FFFFFF" />
                   </View>
                   <Text style={styles.actionCount}>
                     {item.ad.cta_label || "Visit"}
@@ -848,7 +999,7 @@ export function ReelCard({
                 ]}
               >
                 <View style={styles.actionButton}>
-                  <Ionicons name="arrow-redo-outline" size={20} color="#FFFFFF" />
+                  <Ionicons name="arrow-redo-outline" size={24} color="#FFFFFF" />
                 </View>
                 <Text style={styles.actionCount}>Share</Text>
               </Pressable>
@@ -867,7 +1018,7 @@ export function ReelCard({
                 <View style={styles.actionButton}>
                   <Ionicons
                     name={item.viewer.liked ? "thumbs-up" : "thumbs-up-outline"}
-                    size={21}
+                    size={25}
                     color="#FFFFFF"
                   />
                 </View>
@@ -886,7 +1037,7 @@ export function ReelCard({
                 ]}
               >
                 <View style={styles.actionButton}>
-                  <Ionicons name="chatbubble-outline" size={20} color="#FFFFFF" />
+                  <Ionicons name="chatbubble-outline" size={24} color="#FFFFFF" />
                 </View>
                 <Text style={styles.actionCount}>
                   {countLabel(item.reel.comment_count)}
@@ -907,7 +1058,7 @@ export function ReelCard({
                 <View style={styles.actionButton}>
                   <Ionicons
                     name={item.viewer.saved ? "bookmark" : "bookmark-outline"}
-                    size={21}
+                    size={25}
                     color="#FFFFFF"
                   />
                 </View>
@@ -926,7 +1077,7 @@ export function ReelCard({
                 ]}
               >
                 <View style={styles.actionButton}>
-                  <Ionicons name="arrow-redo-outline" size={20} color="#FFFFFF" />
+                  <Ionicons name="arrow-redo-outline" size={24} color="#FFFFFF" />
                 </View>
                 <Text style={styles.actionCount}>
                   {countLabel(item.reel.share_count)}
@@ -940,7 +1091,7 @@ export function ReelCard({
                 style={styles.action}
               >
                 <View style={styles.actionButton}>
-                  <Ionicons name="eye-outline" size={21} color="#FFFFFF" />
+                  <Ionicons name="eye-outline" size={25} color="#FFFFFF" />
                 </View>
                 <Text style={styles.actionCount}>
                   {countLabel(Math.max(0, item.reel.view_count ?? 0))}
@@ -1098,6 +1249,84 @@ const styles = StyleSheet.create({
     gap: 8,
   },
 
+  avatarPressable: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  avatarWrapper: {
+    padding: 2,
+    borderRadius: 13,
+  },
+
+  avatarWrapperLive: {
+    borderWidth: 2,
+    borderColor: "#FF2B56",
+  },
+
+  avatarLiveBadge: {
+    position: "absolute",
+    bottom: -4,
+    backgroundColor: "#FF2B56",
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: "#000000",
+  },
+
+  avatarLiveBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
+
+  creatorNamePressable: {
+    flexShrink: 1,
+  },
+
+  liveChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FF2B56",
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#FFFFFF",
+    marginRight: 4,
+  },
+
+  liveChipText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+
+  scheduledChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(20, 20, 30, 0.85)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 215, 0, 0.5)",
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+
+  scheduledChipText: {
+    color: "#FFD700",
+    fontSize: 11,
+    fontWeight: "600",
+  },
+
   avatar: {
     width: 34,
     height: 34,
@@ -1211,8 +1440,8 @@ const styles = StyleSheet.create({
   },
 
   actionButton: {
-    width: 42,
-    height: 28,
+    width: 44,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -4,6 +4,20 @@ export const colors = {
   ember: "#818CF8",
   amber: "#818CF8",
 
+  // Premium SalemX Dark & Turquoise / Cyan System
+  accentTurquoise: "#00F2FE",
+  accentCyan: "#00E5FF",
+  accentCyanMuted: "rgba(0, 242, 254, 0.15)",
+  accentCyanGlow: "rgba(0, 242, 254, 0.35)",
+
+  // Sophisticated dark surfaces (deep charcoal & graphite)
+  darkCharcoal: "#0E1015",
+  cardGraphite: "#181B22",
+  cardGraphiteElevated: "#212530",
+  cardGraphiteSubtle: "#14171E",
+  cardBorder: "transparent",
+  cardBorderTurquoise: "rgba(0, 242, 254, 0.28)",
+
   background: "#000000",
   nightshade: "#000000",
   surface: "#171719",

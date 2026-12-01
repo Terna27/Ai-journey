@@ -3,17 +3,45 @@ import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 
 import type { MusicTrack } from "../types/music";
 
-type Options = {
-  track: MusicTrack | null;
-  musicVolume: number;
+export type ReelAudioPreviewOptions = {
+  track?: MusicTrack | null;
+  musicVolume?: number;
   onPreviewStart?: () => void;
 };
 
-export function useReelAudioPreview({
-  track,
-  musicVolume,
-  onPreviewStart,
-}: Options) {
+export type ReelAudioPreview = {
+  durationMS: number;
+  currentMS: number;
+  isLoaded: boolean;
+  previewing: boolean;
+  isPlaying: boolean;
+  trackURL: string | null;
+  error: string;
+  preview: (
+    urlOrStartMS?: string | number,
+    startMS?: number,
+    endMS?: number
+  ) => Promise<void>;
+  stop: () => void;
+  pause: () => void;
+};
+
+/**
+ * Stable, Android-compatible audio preview hook for reel editing and music catalogue browsing.
+ *
+ * Supports both:
+ * 1. Modal / Catalogue mode: `useReelAudioPreview()` where any track can be previewed on demand.
+ * 2. Bound track mode: `useReelAudioPreview({ track, musicVolume, onPreviewStart })`
+ */
+export function useReelAudioPreview(
+  options: ReelAudioPreviewOptions = {}
+): ReelAudioPreview {
+  const {
+    track = null,
+    musicVolume = 1.0,
+    onPreviewStart,
+  } = options ?? {};
+
   const player = useAudioPlayer(null, {
     updateInterval: 100,
   });
@@ -21,11 +49,18 @@ export function useReelAudioPreview({
   const status = useAudioPlayerStatus(player);
 
   const [previewing, setPreviewing] = useState(false);
+  const [currentTrackURL, setCurrentTrackURL] = useState<string | null>(
+    track?.audio_url?.trim() || null
+  );
+  const currentTrackURLRef = useRef<string | null>(currentTrackURL);
+  currentTrackURLRef.current = currentTrackURL;
 
   const [error, setError] = useState("");
 
   const mountedRef = useRef(true);
   const previewGenerationRef = useRef(0);
+  const previewStartMSRef = useRef(0);
+  const previewEndMSRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -33,157 +68,195 @@ export function useReelAudioPreview({
     return () => {
       mountedRef.current = false;
       previewGenerationRef.current += 1;
+      /*
+       * On unmount, protect against calling native methods on released resources.
+       * useAudioPlayer automatically disposes the native player.
+       */
+      try {
+        player.pause();
+      } catch {
+        // Player may already be released by native lifecycle
+      }
     };
-  }, []);
+  }, [player]);
 
-  const previewStartMSRef = useRef(0);
-
-  const previewEndMSRef = useRef(0);
-
-  /*
-   * Do not manually pause this player during component
-   * unmount. useAudioPlayer owns the native resource and
-   * releases it automatically.
-   *
-   * Calling pause() from cleanup can race against that
-   * release and produce:
-   *
-   * "Cannot use shared object that was already released".
-   */
-
+  // Synchronize player volume safely
   useEffect(() => {
     try {
-      player.volume = musicVolume;
+      player.volume = Math.max(0, Math.min(1, musicVolume));
     } catch {
-      /*
-       * Ignore a lifecycle race if the native player
-       * has already begun releasing.
-       */
+      // Ignore native lifecycle race if player is releasing
     }
   }, [musicVolume, player]);
 
+  // Synchronize bound track changes when used in bound mode
   useEffect(() => {
-    previewGenerationRef.current += 1;
-    setPreviewing(false);
-    setError("");
-
     const audioURL = track?.audio_url?.trim();
-
     if (!audioURL) {
       return;
     }
 
+    setCurrentTrackURL(audioURL);
+    currentTrackURLRef.current = audioURL;
+    previewGenerationRef.current += 1;
+    setPreviewing(false);
+    setError("");
+
     try {
-      /*
-       * replace() is enough here.
-       * Do not pause first — the old native object may
-       * already be transitioning during navigation.
-       */
       player.replace({
         uri: audioURL,
       });
     } catch {
       setError("This song could not be prepared for preview.");
     }
-  }, [player, track]);
+  }, [player, track?.audio_url]);
 
-  /*
-   * Stop exactly at the selected END indicator.
-   */
+  // Stop playback when reached custom preview end marker or track finishes
   useEffect(() => {
     if (!previewing) {
       return;
     }
 
-    const currentMS = Math.max(0, Math.round(status.currentTime * 1000));
-
-    if (
-      previewEndMSRef.current <= previewStartMSRef.current ||
-      currentMS < previewEndMSRef.current
-    ) {
+    if (status.playbackState === "ended" || (status as any).didJustFinish) {
+      setPreviewing(false);
       return;
     }
 
-    try {
-      player.pause();
-
-      void player.seekTo(previewStartMSRef.current / 1000);
-    } catch {
-      /*
-       * If navigation already released the player,
-       * there is nothing left to stop.
-       */
+    const currentMS = Math.max(0, Math.round(status.currentTime * 1000));
+    if (
+      previewEndMSRef.current > previewStartMSRef.current &&
+      currentMS >= previewEndMSRef.current
+    ) {
+      try {
+        player.pause();
+        void player.seekTo(previewStartMSRef.current / 1000);
+      } catch {
+        // Safe ignore
+      }
+      setPreviewing(false);
     }
-
-    setPreviewing(false);
-  }, [player, previewing, status.currentTime]);
+  }, [player, previewing, status.currentTime, status.playbackState]);
 
   const stop = useCallback(() => {
     previewGenerationRef.current += 1;
+    try {
+      player.pause();
+      if (previewStartMSRef.current > 0) {
+        void player.seekTo(previewStartMSRef.current / 1000);
+      }
+    } catch {
+      // Safe ignore
+    }
+    setPreviewing(false);
+  }, [player]);
 
-    /*
-     * stop() is called only from active editor actions.
-     * Still protect against native lifecycle races.
-     */
+  const pause = useCallback(() => {
+    previewGenerationRef.current += 1;
     try {
       player.pause();
     } catch {
-      // Native player may already be released.
+      // Safe ignore
     }
-
     setPreviewing(false);
   }, [player]);
 
   const preview = useCallback(
-    async (musicStartMS: number, musicEndMS: number) => {
-      if (!track?.audio_url?.trim() || musicEndMS <= musicStartMS) {
+    async (
+      urlOrStartMS?: string | number,
+      startMS?: number,
+      endMS?: number
+    ) => {
+      let targetURL: string | null = null;
+      let targetStartMS = 0;
+      let targetEndMS = 0;
+
+      if (typeof urlOrStartMS === "string") {
+        targetURL = urlOrStartMS.trim() || null;
+        targetStartMS = typeof startMS === "number" ? startMS : 0;
+        targetEndMS = typeof endMS === "number" ? endMS : 0;
+      } else if (typeof urlOrStartMS === "number") {
+        targetURL = track?.audio_url?.trim() ?? currentTrackURLRef.current ?? null;
+        targetStartMS = urlOrStartMS;
+        targetEndMS = typeof startMS === "number" ? startMS : 0;
+      } else {
+        targetURL = track?.audio_url?.trim() ?? currentTrackURLRef.current ?? null;
+        targetStartMS = 0;
+        targetEndMS = 0;
+      }
+
+      if (!targetURL) {
+        setError("No audio preview URL available.");
+        setPreviewing(false);
         return;
       }
 
-      if (previewing) {
-        stop();
+      const isHTTP = targetURL.startsWith("http://") || targetURL.startsWith("https://");
+      const isLocal =
+        targetURL.startsWith("file://") ||
+        targetURL.startsWith("content://") ||
+        targetURL.startsWith("/");
+      if (!isHTTP && !isLocal) {
+        setError("Invalid audio preview URL.");
+        setPreviewing(false);
         return;
       }
 
       setError("");
-
       const generation = ++previewGenerationRef.current;
 
-      previewStartMSRef.current = Math.max(0, musicStartMS);
-
-      previewEndMSRef.current = Math.max(previewStartMSRef.current, musicEndMS);
+      previewStartMSRef.current = Math.max(0, targetStartMS);
+      previewEndMSRef.current = Math.max(previewStartMSRef.current, targetEndMS);
+      setCurrentTrackURL(targetURL);
+      currentTrackURLRef.current = targetURL;
 
       try {
-        /*
-         * START indicator is authoritative.
-         */
-        await player.seekTo(previewStartMSRef.current / 1000);
+        player.pause();
+      } catch {
+        // Safe ignore
+      }
 
-        if (
-          !mountedRef.current ||
-          generation !== previewGenerationRef.current
-        ) {
-          return;
+      try {
+        player.replace({
+          uri: targetURL,
+        });
+      } catch {
+        if (mountedRef.current && generation === previewGenerationRef.current) {
+          setPreviewing(false);
+          setError("This song could not be prepared for preview.");
         }
+        return;
+      }
 
-        player.volume = musicVolume;
+      try {
+        if (previewStartMSRef.current > 0) {
+          await player.seekTo(previewStartMSRef.current / 1000);
+        }
+      } catch {
+        // Safe ignore seek errors
+      }
 
-        /*
-         * Restart the video preview immediately
-         * before the soundtrack begins.
-         */
+      if (!mountedRef.current || generation !== previewGenerationRef.current) {
+        return;
+      }
+
+      try {
+        player.volume = Math.max(0, Math.min(1, musicVolume));
+      } catch {
+        // Safe ignore
+      }
+
+      try {
         onPreviewStart?.();
-
         player.play();
-
         setPreviewing(true);
       } catch {
-        setPreviewing(false);
-
-        setError("Could not preview the selected music section.");
+        if (mountedRef.current && generation === previewGenerationRef.current) {
+          setPreviewing(false);
+          setError("Could not play audio preview.");
+        }
       }
     },
-    [musicVolume, onPreviewStart, player, previewing, stop, track],
+    [musicVolume, onPreviewStart, player, track?.audio_url]
   );
 
   const durationMS = Number.isFinite(status.duration)
@@ -197,13 +270,13 @@ export function useReelAudioPreview({
   return {
     durationMS,
     currentMS,
-
-    isLoaded: status.isLoaded,
-
+    isLoaded: Boolean(status.isLoaded),
     previewing,
+    isPlaying: previewing,
+    trackURL: currentTrackURL,
     error,
-
     preview,
     stop,
+    pause,
   };
 }

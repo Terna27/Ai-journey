@@ -29,6 +29,7 @@ import { usePlayback } from "../context/PlaybackContext";
 import { LiveAudioRoom, type LiveAudienceMember } from "../live/liveAudioRoom";
 import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
+import { resolveLiveJoinErrorMessage } from "../utils/reelsLiveIntegration";
 
 type RouteProps = NativeStackScreenProps<
   RootStackParamList,
@@ -259,7 +260,12 @@ export function LiveRoomScreen() {
       setStatus("connected");
     } catch (error) {
       setStatus("idle");
-      setError(messageFromError(error));
+      const message = await resolveLiveJoinErrorMessage(
+        error,
+        sessionID,
+        getPublicPodcastLive,
+      );
+      setError(message);
     }
   }
 

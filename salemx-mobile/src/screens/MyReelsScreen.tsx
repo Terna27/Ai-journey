@@ -1,5 +1,5 @@
 import { REEL_TOP_SPACING } from "../styles/reelLayout";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -461,14 +461,16 @@ export function MyReelsScreen() {
 
   const gridItemWidth = Math.floor((availableWidth - gridGap * 2) / 3);
 
-  const loadInitial = useCallback(async (refresh = false) => {
+  const loadInitial = useCallback(async (refresh = false, silent = false) => {
     if (refresh) {
       setRefreshing(true);
-    } else {
+    } else if (!silent) {
       setLoading(true);
     }
 
-    setError("");
+    if (!silent) {
+      setError("");
+    }
 
     try {
       const result = await getMyReels({
@@ -481,9 +483,13 @@ export function MyReelsScreen() {
 
       setHasMore(result.has_more);
     } catch (loadError) {
-      setError(resolveErrorMessage(loadError));
+      if (!silent) {
+        setError(resolveErrorMessage(loadError));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
       setRefreshing(false);
     }
   }, []);
@@ -532,7 +538,46 @@ export function MyReelsScreen() {
     }, [loadInitial]),
   );
 
+  useEffect(() => {
+    const hasPending = items.some(
+      (entry) =>
+        entry.reel.processing_status === "PENDING" ||
+        entry.reel.processing_status === "PROCESSING"
+    );
+
+    if (!hasPending) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      void loadInitial(false, true);
+    }, 4000);
+
+    return () => clearInterval(timer);
+  }, [items, loadInitial]);
+
   const openReel = (item: ReelFeedItem) => {
+    if (
+      item.reel.processing_status === "PENDING" ||
+      item.reel.processing_status === "PROCESSING"
+    ) {
+      Alert.alert(
+        "Rendering Audio",
+        "This Reel is still rendering background audio. It will be ready to play shortly.",
+        [{ text: "OK" }]
+      );
+      return;
+    }
+
+    if (item.reel.processing_status === "FAILED") {
+      Alert.alert(
+        "Processing Failed",
+        "Audio processing failed for this Reel. Please delete or re-upload it.",
+        [{ text: "OK" }]
+      );
+      return;
+    }
+
     normalMusicWasPlayingRef.current = normalMusicPlaying;
 
     if (normalMusicPlaying) {

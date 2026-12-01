@@ -65,9 +65,9 @@ const styles = StyleSheet.create({
   },
 
   action: {
-    color: colors.primaryOrange,
-    fontSize: 11,
-    fontWeight: "700",
+    color: colors.accentTurquoise,
+    fontSize: 12,
+    fontWeight: "800",
   },
 
   pressed: {

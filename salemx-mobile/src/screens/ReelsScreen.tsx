@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   FlatList,
   PanResponder,
+  Platform,
   Pressable,
   Share,
   StyleSheet,
@@ -41,11 +42,18 @@ import type { RootStackParamList } from "../navigation/types";
 import type { ReelFeedItem } from "../types/reel";
 import { fetchAdDelivery } from "../api/ads";
 import type { AdDeliveryItem } from "../types/ads";
+import { colors } from "../theme";
 import {
   coordinateAdTriggers,
   pruneConsumedAdFromFeed,
   buildAdFeedItem,
 } from "../utils/reelsAdCoordinator";
+import {
+  initReelsRecommendation,
+  rankReelsForYou,
+  recordReelInteraction,
+  markReelSeen,
+} from "../utils/reelsRecommendation";
 
 function interleaveAdsIntoFeed(
   organicItems: ReelFeedItem[],
@@ -205,6 +213,8 @@ export function ReelsScreen() {
   const pendingPruneAdIndexRef = useRef<number | null>(null);
   const itemsRef = useRef(items);
   const activeIndexRef = useRef(activeIndex);
+  const dragStartYRef = useRef(0);
+  const dragStartTimeRef = useRef(0);
 
   useEffect(() => {
     itemsRef.current = items;
@@ -253,6 +263,8 @@ export function ReelsScreen() {
     setError("");
 
     try {
+      await initReelsRecommendation();
+
       const [response, ads] = await Promise.all([
         getReels({
           limit: 10,
@@ -261,8 +273,13 @@ export function ReelsScreen() {
         fetchAdDelivery("reels_feed_video", 2, []),
       ]);
 
+      const organicItems =
+        feedMode === "for_you"
+          ? rankReelsForYou(response.items)
+          : response.items;
+
       const { items: interleaved, newlyInsertedCampaignIDs } = interleaveAdsIntoFeed(
-        response.items,
+        organicItems,
         ads,
         new Set(),
         0,
@@ -315,6 +332,11 @@ export function ReelsScreen() {
           return current;
         }
 
+        const rankedOrganic =
+          feedMode === "for_you"
+            ? rankReelsForYou(newOrganic)
+            : newOrganic;
+
         // Count trailing organic reels since last sponsored item to maintain 1:5 ratio across pages
         let trailingOrganicCount = 0;
         for (let i = current.length - 1; i >= 0; i--) {
@@ -325,7 +347,7 @@ export function ReelsScreen() {
         }
 
         const { items: interleaved, newlyInsertedCampaignIDs } = interleaveAdsIntoFeed(
-          newOrganic,
+          rankedOrganic,
           ads,
           seenAdCampaignIDs.current,
           trailingOrganicCount,
@@ -486,6 +508,10 @@ export function ReelsScreen() {
 
       const optimisticLiked = !item.viewer.liked;
 
+      if (optimisticLiked) {
+        void recordReelInteraction(item, "like");
+      }
+
       replaceReelEngagement(reelID, {
         ...previous,
         liked: optimisticLiked,
@@ -538,6 +564,10 @@ export function ReelsScreen() {
       };
 
       const optimisticSaved = !item.viewer.saved;
+
+      if (optimisticSaved) {
+        void recordReelInteraction(item, "save");
+      }
 
       replaceReelEngagement(reelID, {
         ...previous,
@@ -637,6 +667,8 @@ export function ReelsScreen() {
           return;
         }
 
+        void recordReelInteraction(item, "share");
+
         if (authStatus !== "authenticated") {
           return;
         }
@@ -677,6 +709,10 @@ export function ReelsScreen() {
           setIsSwipeLocked(!isUnlocked);
         } else {
           setIsSwipeLocked(false);
+          if (nextItem) {
+            void recordReelInteraction(nextItem, "view");
+            void markReelSeen(nextItem.reel.id);
+          }
         }
       }
     },
@@ -781,6 +817,65 @@ export function ReelsScreen() {
       }
     },
     [hasMore, height, loadMore, loadingMore, pruneConsumedAd],
+  );
+
+  const handleScrollBeginDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      dragStartYRef.current = event.nativeEvent.contentOffset.y;
+      dragStartTimeRef.current = Date.now();
+    },
+    [],
+  );
+
+  const handleScrollEndDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const currentY = event.nativeEvent.contentOffset.y;
+      const deltaY = currentY - dragStartYRef.current;
+      const velocityY = event.nativeEvent.velocity?.y ?? 0;
+      const currentIdx = activeIndexRef.current;
+      const currentItem = itemsRef.current[currentIdx];
+      const locked = Boolean(currentItem?.is_sponsored && isSwipeLocked);
+
+      // Sensitive slide: slight drag of >= 30px or quick flick velocity >= 0.1
+      const isSensitiveSwipeUp = deltaY > 30 || (velocityY > 0.1 && deltaY > 10);
+      const isSensitiveSwipeDown = deltaY < -30 || (velocityY < -0.1 && deltaY < -10);
+
+      if (isSensitiveSwipeUp) {
+        if (locked) {
+          return;
+        }
+        const nextIndex = Math.min(itemsRef.current.length - 1, currentIdx + 1);
+        if (nextIndex > currentIdx) {
+          try {
+            flatListRef.current?.scrollToIndex({
+              index: nextIndex,
+              animated: true,
+            });
+          } catch {
+            flatListRef.current?.scrollToOffset({
+              offset: nextIndex * height,
+              animated: true,
+            });
+          }
+        }
+      } else if (isSensitiveSwipeDown) {
+        const prevIndex = Math.max(0, currentIdx - 1);
+        if (prevIndex < currentIdx) {
+          try {
+            flatListRef.current?.scrollToIndex({
+              index: prevIndex,
+              animated: true,
+            });
+          } catch {
+            flatListRef.current?.scrollToOffset({
+              offset: prevIndex * height,
+              animated: true,
+            });
+          }
+        }
+      }
+    },
+    [height, isSwipeLocked],
   );
 
   const handleMomentumScrollEnd = useCallback(
@@ -918,7 +1013,12 @@ export function ReelsScreen() {
         key={`reels-${feedMode}`}
         data={items}
         scrollEnabled={!effectiveSwipeLocked && !repeatedPlayAd}
+        onScrollBeginDrag={handleScrollBeginDrag}
+        onScrollEndDrag={handleScrollEndDrag}
         onMomentumScrollEnd={handleMomentumScrollEnd}
+        snapToInterval={height}
+        snapToAlignment="start"
+        disableIntervalMomentum={true}
         onScrollToIndexFailed={(info) => {
           flatListRef.current?.scrollToOffset({
             offset: info.index * height,
@@ -1219,7 +1319,7 @@ const styles = StyleSheet.create({
 
   feedTabText: {
     color: "rgba(255,255,255,0.58)",
-    fontSize: 13,
+    fontSize: 14.5,
     fontWeight: "700",
   },
 
@@ -1231,10 +1331,10 @@ const styles = StyleSheet.create({
   feedTabIndicator: {
     position: "absolute",
     bottom: 2,
-    width: 18,
-    height: 2,
+    width: 20,
+    height: 2.5,
     borderRadius: 10,
-    backgroundColor: "#818CF8",
+    backgroundColor: colors.accentTurquoise,
   },
 
   backButton: {
@@ -1268,21 +1368,26 @@ const styles = StyleSheet.create({
   },
 
   myReelsButton: {
-    height: 30,
-    minWidth: 32,
-    paddingHorizontal: 7,
-    borderRadius: 10,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.30)",
+    backgroundColor: "rgba(0,0,0,0.38)",
     borderWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+    borderColor: "transparent",
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    elevation: 4,
   },
 
   myReelsText: {
     color: "#FFFFFF",
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: "800",
+    textAlign: "center",
   },
 
   createReelButton: {

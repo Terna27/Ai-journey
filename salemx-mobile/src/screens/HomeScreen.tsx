@@ -39,6 +39,8 @@ import { MoodFeatureCard } from "../components/discovery/MoodFeatureCard";
 
 import { SectionHeader } from "../components/discovery/SectionHeader";
 
+import { FeaturedMusicCard } from "../components/discovery/FeaturedMusicCard";
+
 import { PlatformBrand } from "../components/layout/PlatformBrand";
 
 import { Screen } from "../components/layout/Screen";
@@ -68,7 +70,7 @@ import type { RootStackParamList } from "../navigation/types";
 
 import { usePlatformSettings } from "../context/PlatformSettingsContext";
 
-import { colors, radius, spacing } from "../theme";
+import { colors, radius, shadows, spacing } from "../theme";
 
 import type { DiscoveryHeroArtist } from "../types/artist";
 
@@ -412,8 +414,12 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
   );
 
   return (
-    <Screen>
-      <View {...homeSwipeResponder.panHandlers} style={[styles.homeSwipeSurface, { paddingTop: 10 }]}>
+    <Screen backgroundColor={colors.darkCharcoal}>
+      <View
+        {...homeSwipeResponder.panHandlers}
+        style={[styles.homeSwipeSurface, { paddingTop: 6 }]}
+      >
+        {/* A. HEADER SECTION */}
         <View style={styles.topBar}>
           <View style={styles.topBarSide}>
             <PlatformBrand showName={false} />
@@ -429,7 +435,6 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
               <Text style={[styles.homeTabText, styles.homeTabTextActive]}>
                 Music
               </Text>
-
               <View style={styles.homeTabIndicator} />
             </Pressable>
 
@@ -470,12 +475,37 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </View>
         </View>
 
-        <Text style={styles.greeting}>
-          {firstName ? `Good to see you, ${firstName}.` : "Good to see you."}
-        </Text>
+        {/* GREETING & PREMIUM STATUS ROW */}
+        <View style={styles.greetingContainer}>
+          <View style={styles.greetingTextCol}>
+            <Text style={styles.greeting}>
+              {firstName ? `Good to see you, ${firstName}.` : "Good to see you."}
+            </Text>
+            <Text style={styles.greetingSub}>
+              Discover and stream premium sound.
+            </Text>
+          </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel="Open Premium subscriptions" onPress={() => navigation.navigate("Premium")} style={{alignSelf:"flex-start",minHeight:44,justifyContent:"center",paddingHorizontal:12,backgroundColor:colors.nightshade,borderRadius:10,marginBottom:12}}><Text style={{color:colors.primaryOrange,fontWeight:"800"}}>✦ Premium · View plans</Text></Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open Premium subscriptions"
+            onPress={() => navigation.navigate("Premium")}
+            style={({ pressed }) => [
+              styles.premiumPill,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.premiumPillText}>✦ Premium</Text>
+          </Pressable>
+        </View>
 
+        {/* B. FEATURED MUSIC SECTION (Inspired by top card in reference screenshot) */}
+        <FeaturedMusicCard
+          featuredTrack={discovery.trending_tracks[0] || listeningHistory[0]?.music}
+          queue={discovery.trending_tracks}
+        />
+
+        {/* FEATURED ARTIST VIDEO HERO */}
         {featuredArtist ? (
           <FeaturedArtistHero
             key={featuredArtist.id}
@@ -508,69 +538,14 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </View>
         )}
 
-        <HomeCollectionCards
-          onPlaylists={() => {
-            if (authStatus !== "authenticated") {
-              navigation.navigate("LoginGate", { message: "Sign in to see your playlists." });
-              return;
-            }
-            navigation.navigate("Playlists");
-          }}
-          onOpen={(collection) =>
-            navigation.navigate("HomeCollection", { collection })
-          }
-          onLikedSongs={() => {
-            if (authStatus !== "authenticated") {
-              navigation.navigate("LoginGate", {
-                message: "Sign in to see your liked songs.",
-              });
-              return;
-            }
-            navigation.navigate("LikedSongs");
-          }}
-        />
-
-        {homePromotions.after_new_music[0] ? (
-          <HomePromoVideo
-            promotion={homePromotions.after_new_music[0]}
-            onPress={() => {
-              void openPromotion(homePromotions.after_new_music[0]);
-            }}
-            onRequestAudiblePlayback={() => {
-              pauseMusicForPromotion();
-            }}
-          />
-        ) : null}
-
-        <PersonalHomeCards />
-        <HomePodcastSpotlight />
-
-        {discoveryState === "loading" && !hasDiscovery ? (
-          <View style={styles.stateSpacing}>
-            <LoadingState
-              title="Loading your music"
-              message={`Fetching the latest catalog from ${settings.platform_name}.`}
-            />
-          </View>
-        ) : null}
-
-        {discoveryState === "error" && !hasDiscovery ? (
-          <View style={styles.stateSpacing}>
-            <ErrorState
-              title="Music is temporarily unavailable"
-              message={discoveryError}
-              onRetry={() => {
-                void loadHome();
-              }}
-            />
-          </View>
-        ) : null}
-
+        {/* RECENTLY PLAYED SECTION */}
         {listeningHistory.length > 0 ? (
           <>
             <SectionHeader
               title="Recently played"
               subtitle="Pick up from your listening history"
+              actionLabel="View all"
+              onActionPress={() => navigation.navigate("RecentlyPlayed")}
             />
 
             <ScrollView
@@ -608,6 +583,70 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </>
         ) : null}
 
+        {/* HOME COLLECTIONS GRID */}
+        <HomeCollectionCards
+          onPlaylists={() => {
+            if (authStatus !== "authenticated") {
+              navigation.navigate("LoginGate", {
+                message: "Sign in to see your playlists.",
+              });
+              return;
+            }
+            navigation.navigate("Playlists");
+          }}
+          onOpen={(collection) =>
+            navigation.navigate("HomeCollection", { collection })
+          }
+          onLikedSongs={() => {
+            if (authStatus !== "authenticated") {
+              navigation.navigate("LoginGate", {
+                message: "Sign in to see your liked songs.",
+              });
+              return;
+            }
+            navigation.navigate("LikedSongs");
+          }}
+        />
+
+        {homePromotions.after_new_music[0] ? (
+          <HomePromoVideo
+            promotion={homePromotions.after_new_music[0]}
+            onPress={() => {
+              void openPromotion(homePromotions.after_new_music[0]);
+            }}
+            onRequestAudiblePlayback={() => {
+              pauseMusicForPromotion();
+            }}
+          />
+        ) : null}
+
+        {/* PERSONALIZED USER CARDS */}
+        <PersonalHomeCards />
+
+        {/* PODCASTS SPOTLIGHT */}
+        <HomePodcastSpotlight />
+
+        {discoveryState === "loading" && !hasDiscovery ? (
+          <View style={styles.stateSpacing}>
+            <LoadingState
+              title="Loading your music"
+              message={`Fetching the latest catalog from ${settings.platform_name}.`}
+            />
+          </View>
+        ) : null}
+
+        {discoveryState === "error" && !hasDiscovery ? (
+          <View style={styles.stateSpacing}>
+            <ErrorState
+              title="Music is temporarily unavailable"
+              message={discoveryError}
+              onRetry={() => {
+                void loadHome();
+              }}
+            />
+          </View>
+        ) : null}
+
         {homePromotions.after_new_releases[0] ? (
           <HomePromoVideo
             promotion={homePromotions.after_new_releases[0]}
@@ -622,6 +661,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
         <MusicFeedAdBanner ad={adBanner} />
 
+        {/* D. POPULAR ARTISTS SECTION */}
         {discovery.popular_artists.length > 0 ? (
           <>
             <SectionHeader
@@ -649,6 +689,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </>
         ) : null}
 
+        {/* GENRES & MOODS */}
         {discovery.genres.length > 0 ? (
           <GenreVideoSection>
             {discovery.genres.map((genre) => (
@@ -696,7 +737,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
             ]}
           >
             <Text style={styles.refreshText}>
-              {discoveryState === "loading" ? "Refreshing..." : "Refresh"}
+              {discoveryState === "loading" ? "Refreshing..." : "Refresh Catalog"}
             </Text>
           </Pressable>
         ) : null}
@@ -728,60 +769,104 @@ const styles = StyleSheet.create({
   },
 
   homeTabs: {
-    marginTop: 8,
+    marginTop: 2,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 18,
+    gap: 20,
   },
 
   homeTab: {
-    minHeight: 38,
-    paddingHorizontal: 2,
+    minHeight: 40,
+    paddingHorizontal: 6,
+    paddingBottom: 4,
     alignItems: "center",
     justifyContent: "center",
   },
 
   homeTabText: {
-    color: "rgba(255,255,255,0.58)",
-    fontSize: 13,
+    color: colors.textSecondary,
+    fontSize: 18,
     fontWeight: "700",
+    letterSpacing: -0.3,
   },
 
   homeTabTextActive: {
-    color: "#FFFFFF",
+    color: colors.textPrimary,
     fontWeight: "900",
   },
 
   homeTabIndicator: {
     position: "absolute",
-    bottom: 2,
-    width: 18,
-    height: 2,
-    borderRadius: 10,
-    backgroundColor: "#818CF8",
+    bottom: 0,
+    width: 24,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: colors.accentTurquoise,
   },
 
   homeTabPressed: {
     opacity: 0.68,
   },
 
+  greetingContainer: {
+    marginTop: spacing.md,
+    marginBottom: spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  greetingTextCol: {
+    flex: 1,
+    marginRight: spacing.sm,
+  },
+
   greeting: {
-    marginTop: spacing.sm,
-    marginBottom: spacing.xl,
-    color: colors.textSecondary,
-    fontSize: 12,
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: "900",
+    letterSpacing: -0.3,
+  },
+
+  greetingSub: {
+    marginTop: 2,
+    color: colors.textMuted,
+    fontSize: 11,
+  },
+
+  premiumPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: colors.cardGraphite,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.cardBorderTurquoise,
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.button,
+  },
+
+  premiumPillText: {
+    color: colors.accentTurquoise,
+    fontSize: 11,
+    fontWeight: "800",
   },
 
   avatar: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+    borderWidth: 1.5,
+    borderColor: colors.accentTurquoise,
     borderRadius: radius.pill,
-    backgroundColor: colors.surfaceSoft,
+    backgroundColor: colors.cardGraphiteElevated,
+    shadowColor: colors.accentTurquoise,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 5,
+    elevation: 4,
   },
 
   avatarText: {
@@ -798,13 +883,15 @@ const styles = StyleSheet.create({
   fallbackHero: {
     position: "relative",
     overflow: "hidden",
-    minHeight: 270,
+    minHeight: 250,
     justifyContent: "flex-end",
     padding: spacing.xl,
     borderWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
-    borderRadius: radius.xl,
-    backgroundColor: colors.surface,
+    borderColor: "transparent",
+    borderRadius: radius.card,
+    backgroundColor: colors.cardGraphite,
+    ...shadows.cardElevated,
+    marginBottom: spacing.lg,
   },
 
   heroGlow: {
@@ -814,22 +901,22 @@ const styles = StyleSheet.create({
     width: 240,
     height: 240,
     borderRadius: radius.pill,
-    backgroundColor: "rgba(214,40,40,0.32)",
+    backgroundColor: "rgba(0, 242, 254, 0.15)",
   },
 
   eyebrow: {
     marginBottom: spacing.sm,
-    color: colors.primaryOrange,
+    color: colors.accentTurquoise,
     fontSize: 10,
-    fontWeight: "800",
+    fontWeight: "900",
     letterSpacing: 1.5,
   },
 
   heroTitle: {
     color: colors.textPrimary,
-    fontSize: 34,
-    fontWeight: "800",
-    lineHeight: 38,
+    fontSize: 32,
+    fontWeight: "900",
+    lineHeight: 36,
     letterSpacing: -1,
   },
 
@@ -842,34 +929,38 @@ const styles = StyleSheet.create({
   },
 
   stateSpacing: {
-    marginTop: spacing.xxxl,
+    marginTop: spacing.xl,
   },
 
   horizontalList: {
     gap: spacing.md,
     paddingRight: spacing.lg,
+    paddingVertical: 6,
   },
 
   refreshButton: {
     alignSelf: "center",
-    minHeight: 40,
-    marginTop: spacing.xxxl,
-    paddingHorizontal: spacing.xl,
+    minHeight: 42,
+    marginTop: spacing.xxl,
+    marginBottom: spacing.xxl,
+    paddingHorizontal: spacing.xxl,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 0,
-    borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,
+    borderColor: "transparent",
     borderRadius: radius.pill,
-    backgroundColor: colors.surfaceSoft,
+    backgroundColor: colors.cardGraphite,
+    ...shadows.card,
   },
 
   refreshText: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    fontWeight: "700",
+    color: colors.accentTurquoise,
+    fontSize: 12,
+    fontWeight: "800",
   },
 
   pressed: {
-    opacity: 0.72,
+    opacity: 0.75,
+    transform: [{ scale: 0.98 }],
   },
 });

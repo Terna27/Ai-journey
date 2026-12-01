@@ -110,9 +110,9 @@ export function MiniPlayer({ onPress }: Props) {
           <View
             accessibilityLabel="Buffering"
             accessibilityRole="progressbar"
-            style={styles.controlButton}
+            style={[styles.controlButton, styles.playButtonCircle]}
           >
-            <ActivityIndicator size="small" color={colors.primaryOrange} />
+            <ActivityIndicator size="small" color={colors.accentTurquoise} />
           </View>
         ) : (
           <Pressable
@@ -122,10 +122,11 @@ export function MiniPlayer({ onPress }: Props) {
             onPress={togglePlayPause}
             style={({ pressed }) => [
               styles.controlButton,
+              styles.playButtonCircle,
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.controlIcon}>{isPlaying ? "Ⅱ" : "▶"}</Text>
+            <Text style={styles.playIcon}>{isPlaying ? "❚❚" : "▶"}</Text>
           </Pressable>
         )}
         {playableKind === "music" && <PlaybackQueue compact />}
@@ -136,27 +137,31 @@ export function MiniPlayer({ onPress }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: colors.nightshade,
-    borderRadius: 0,
-    shadowOpacity: 0,
-    elevation: 0,
-    borderTopWidth: 0,
-    borderTopColor: "transparent",
+    backgroundColor: colors.cardGraphiteElevated,
+    borderRadius: radius.card,
+    borderWidth: 0,
+    borderColor: "transparent",
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.65,
+    shadowRadius: 20,
+    elevation: 14,
+    overflow: "hidden",
   },
 
   progressTrack: {
-    height: 2,
-    backgroundColor: colors.border,
+    height: 2.5,
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
     overflow: "hidden",
   },
 
   progressFill: {
     height: "100%",
-    backgroundColor: colors.primaryOrange,
+    backgroundColor: colors.accentTurquoise,
   },
 
   content: {
-    minHeight: 62,
+    minHeight: 60,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: spacing.md,
@@ -178,14 +183,15 @@ const styles = StyleSheet.create({
 
   title: {
     color: colors.textPrimary,
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: -0.2,
   },
 
   artist: {
     marginTop: 2,
     color: colors.textSecondary,
-    fontSize: 12,
+    fontSize: 11,
   },
 
   errorText: {
@@ -193,21 +199,38 @@ const styles = StyleSheet.create({
   },
 
   controlButton: {
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.pill,
-    marginLeft: spacing.sm,
+    marginLeft: spacing.xs,
+  },
+
+  playButtonCircle: {
+    backgroundColor: colors.accentTurquoise,
+    shadowColor: colors.accentTurquoise,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+
+  playIcon: {
+    color: colors.darkCharcoal,
+    fontSize: 14,
+    fontWeight: "900",
+    marginLeft: 1,
   },
 
   controlIcon: {
     color: colors.textPrimary,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "800",
   },
 
   pressed: {
-    opacity: 0.62,
+    opacity: 0.75,
+    transform: [{ scale: 0.95 }],
   },
 });

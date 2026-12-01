@@ -183,39 +183,44 @@ export async function apiRequest<T>(
 }
 
 export const authApi = {
-  get<T>(path: string) {
+  get<T>(path: string, options: RequestOptions = {}) {
     return apiRequest<T>(path, {
+      ...options,
       method: "GET",
       authenticated: true,
     });
   },
 
-  post<T>(path: string, body?: unknown) {
+  post<T>(path: string, body?: unknown, options: RequestOptions = {}) {
     return apiRequest<T>(path, {
+      ...options,
       method: "POST",
       body,
       authenticated: true,
     });
   },
 
-  patch<T>(path: string, body?: unknown) {
+  patch<T>(path: string, body?: unknown, options: RequestOptions = {}) {
     return apiRequest<T>(path, {
+      ...options,
       method: "PATCH",
       body,
       authenticated: true,
     });
   },
 
-  put<T>(path: string, body?: unknown) {
+  put<T>(path: string, body?: unknown, options: RequestOptions = {}) {
     return apiRequest<T>(path, {
+      ...options,
       method: "PUT",
       body,
       authenticated: true,
     });
   },
 
-  delete<T>(path: string) {
+  delete<T>(path: string, options: RequestOptions = {}) {
     return apiRequest<T>(path, {
+      ...options,
       method: "DELETE",
       authenticated: true,
     });

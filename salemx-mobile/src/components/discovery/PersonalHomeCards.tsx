@@ -12,7 +12,7 @@ import type { ListeningHistoryItem } from "../../types/playback";
 import type { PodcastListeningHistoryItem } from "../../types/podcast";
 import { loadMix, loadMostPlayed, mixes, mixKey, personalKey, readCache, writeCache, type LastMix, type MixID } from "../../utils/homeMixes";
 import { Artwork } from "../music/Artwork";
-import { colors, radius } from "../../theme";
+import { colors, radius, shadows } from "../../theme";
 
 type Personal = { lastMix: LastMix | null; podcast: PodcastListeningHistoryItem | null; favourite: ListeningHistoryItem | null };
 const empty: Personal = { lastMix: null, podcast: null, favourite: null };
@@ -106,32 +106,112 @@ export function PersonalHomeCards() {
       } },
   ];
 
-  return <View style={styles.section}>
-    <Text style={styles.heading}>Made for your listening</Text>
-    <View style={styles.grid}>
-      {cards.map((card, index) => <Pressable key={card.title} accessibilityRole="button" accessibilityLabel={`${card.title}. ${card.subtitle}`}
-        onPress={card.onPress} style={({ pressed }) => [styles.card, index >= 2 && { width: "100%" }, { backgroundColor: card.color }, pressed && { opacity: 0.75 }]}>
-        <View style={styles.copy}>
-          <Text numberOfLines={1} style={styles.title}>{card.title}</Text>
-          <Text numberOfLines={2} style={styles.subtitle}>{card.subtitle}</Text>
-        </View>
-        <Artwork uri={card.artwork} label={`${card.title} artwork`} size={48} radiusValue={8} />
-      </Pressable>)}
+  return (
+    <View style={styles.section}>
+      <View style={styles.headerRow}>
+        <Text style={styles.heading}>Made for your listening</Text>
+        <Text style={styles.headerTag}>✦ Personal</Text>
+      </View>
+      <View style={styles.grid}>
+        {cards.map((card, index) => (
+          <Pressable
+            key={card.title}
+            accessibilityRole="button"
+            accessibilityLabel={`${card.title}. ${card.subtitle}`}
+            onPress={card.onPress}
+            style={({ pressed }) => [
+              styles.card,
+              index >= 2 && styles.fullWidthCard,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.copy}>
+              <Text numberOfLines={1} style={styles.title}>
+                {card.title}
+              </Text>
+              <Text numberOfLines={2} style={styles.subtitle}>
+                {card.subtitle}
+              </Text>
+            </View>
+            <Artwork
+              uri={card.artwork}
+              label={`${card.title} artwork`}
+              size={52}
+              radiusValue={radius.tile}
+            />
+          </Pressable>
+        ))}
+      </View>
+      {failed ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setAttempt((value) => value + 1)}
+          style={styles.retry}
+        >
+          <Text style={styles.notice}>
+            Some cards couldn't refresh. Showing saved details. Tap to retry.
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
-    {failed ? <Pressable accessibilityRole="button" onPress={() => setAttempt(value => value + 1)} style={styles.retry}>
-      <Text style={styles.notice}>Some cards couldn't refresh. Showing saved details. Tap to retry.</Text>
-    </Pressable> : null}
-  </View>;
+  );
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: 20 },
-  heading: { color: colors.textPrimary, fontSize: 18, fontWeight: "800", marginBottom: 12 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  card: { width: "48%", flexGrow: 1, height: 74, borderRadius: radius.xl, padding: 10, flexDirection: "row", alignItems: "center", gap: 8 },
+  section: { marginTop: 24, marginBottom: 12 },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  heading: {
+    color: colors.textPrimary,
+    fontSize: 18,
+    fontWeight: "900",
+    letterSpacing: -0.3,
+  },
+  headerTag: {
+    color: colors.accentTurquoise,
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  card: {
+    width: "48%",
+    flexGrow: 1,
+    height: 76,
+    borderRadius: radius.card,
+    backgroundColor: colors.cardGraphite,
+    borderWidth: 0,
+    borderColor: "transparent",
+    padding: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    ...shadows.card,
+  },
+  fullWidthCard: {
+    width: "100%",
+  },
   copy: { flex: 1, minWidth: 0 },
-  title: { color: "#FFFFFF", fontSize: 12, lineHeight: 16, fontWeight: "800" },
-  subtitle: { color: "#F0F3F2", fontSize: 10, lineHeight: 13, marginTop: 3 },
+  title: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+  },
+  subtitle: {
+    color: colors.textSecondary,
+    fontSize: 10.5,
+    lineHeight: 14,
+    marginTop: 3,
+  },
+  pressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.98 }],
+  },
   retry: { paddingVertical: 12, minHeight: 44 },
   notice: { color: colors.textSecondary, fontSize: 12 },
 });

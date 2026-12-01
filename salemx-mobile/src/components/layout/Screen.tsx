@@ -6,16 +6,26 @@ import { colors, spacing } from "../../theme";
 
 type ScreenProps = PropsWithChildren<{
   scroll?: boolean;
+  backgroundColor?: string;
 }>;
 
-export function Screen({ children, scroll = true }: ScreenProps) {
+export function Screen({
+  children,
+  scroll = true,
+  backgroundColor,
+}: ScreenProps) {
+  const containerStyle = [
+    styles.screen,
+    backgroundColor ? { backgroundColor } : null,
+  ];
+
   if (!scroll) {
-    return <View style={styles.screen}>{children}</View>;
+    return <View style={containerStyle}>{children}</View>;
   }
 
   return (
     <ScrollView
-      style={styles.screen}
+      style={containerStyle}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"

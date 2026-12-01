@@ -29,25 +29,26 @@ export function TabIcon({ name, focused }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    width: 30,
-    height: 26,
+    width: 38,
+    height: 28,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 10,
+    borderRadius: 14,
   },
 
   focusedContainer: {
-    backgroundColor: "rgba(129,140,248,0.11)",
+    backgroundColor: colors.accentCyanMuted,
   },
 
   icon: {
     color: colors.textMuted,
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: "600",
-    lineHeight: 23,
+    lineHeight: 22,
   },
 
   focusedIcon: {
-    color: colors.primaryOrange,
+    color: colors.accentTurquoise,
+    fontWeight: "800",
   },
 });

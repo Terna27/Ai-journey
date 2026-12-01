@@ -80,7 +80,7 @@ function MainTabs() {
 
           tabBarHideOnKeyboard: true,
 
-          tabBarActiveTintColor: colors.primaryOrange,
+          tabBarActiveTintColor: colors.accentTurquoise,
 
           tabBarInactiveTintColor: colors.textMuted,
 
@@ -88,10 +88,10 @@ function MainTabs() {
             height: 68,
             paddingTop: 6,
             paddingBottom: 7,
-            borderTopWidth: 0,
-            borderTopColor: "#E6BE55",
-            backgroundColor: colors.nightshade,
-            elevation: 0,
+            borderTopWidth: 1,
+            borderTopColor: "rgba(255, 255, 255, 0.06)",
+            backgroundColor: colors.darkCharcoal,
+            elevation: 8,
           },
 
           tabBarLabelStyle: {
