@@ -83,10 +83,6 @@ export function PlatformSettingsProvider({
     void refreshPlatformSettings();
   }, [refreshPlatformSettings]);
 
-  useEffect(() => {
-    document.title = platformName;
-  }, [platformName]);
-
   const value = useMemo(
     () => ({
       platformName,

@@ -2,6 +2,7 @@ import ListeningPartiesPage from "./pages/ListeningPartiesPage";
 import ArtistPageTheme from "./components/layout/ArtistPageTheme";
 import { Navigate, Route, Routes } from "react-router-dom";
 
+import { RouteSeo } from "./components/seo/RouteSeo";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import AdminRoute from "./components/auth/AdminRoute";
 import AppLayout from "./components/layout/AppLayout";
@@ -73,7 +74,9 @@ import AdvertiserCampaignDetailsPage from "./pages/ads/AdvertiserCampaignDetails
 import AdvertiserBillingPage from "./pages/ads/AdvertiserBillingPage";
 function App() {
   return (
-    <Routes>
+    <>
+      <RouteSeo />
+      <Routes>
       <Route element={<AppLayout />}>
         <Route path="/" element={<HomePage />} />
 
@@ -209,6 +212,7 @@ function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </>
   );
 }
 
