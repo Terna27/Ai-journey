@@ -529,6 +529,8 @@ func DetectContentType(filename string) string {
 		return "image/gif"
 	case ".svg":
 		return "image/svg+xml"
+	case ".ico":
+		return "image/x-icon"
 	case ".mp3":
 		return "audio/mpeg"
 	case ".wav":

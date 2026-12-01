@@ -12,12 +12,14 @@ import {
   getPlatformSettings,
   type PublicPlatformSettings,
 } from "../lib/api";
+import { applyDocumentFavicon } from "../lib/favicon";
 
 const FALLBACK_PLATFORM_NAME = "Salem-X";
 
 type PlatformSettingsContextValue = {
   platformName: string;
   logoURL: string | null;
+  faviconURL: string | null;
   isLoadingPlatformSettings: boolean;
   refreshPlatformSettings: () => Promise<void>;
 };
@@ -37,6 +39,8 @@ function normalizePlatformSettings(
         : FALLBACK_PLATFORM_NAME,
     logo_url:
       settings.logo_url?.trim() || null,
+    favicon_url:
+      settings.favicon_url?.trim() || null,
   };
 }
 
@@ -49,6 +53,9 @@ export function PlatformSettingsProvider({
     useState(FALLBACK_PLATFORM_NAME);
 
   const [logoURL, setLogoURL] =
+    useState<string | null>(null);
+
+  const [faviconURL, setFaviconURL] =
     useState<string | null>(null);
 
   const [
@@ -66,6 +73,7 @@ export function PlatformSettingsProvider({
 
         setPlatformName(settings.platform_name);
         setLogoURL(settings.logo_url);
+        setFaviconURL(settings.favicon_url);
       } catch (error) {
         // Branding is non-critical application configuration.
         // Keep the last known/fallback identity if the public
@@ -83,16 +91,22 @@ export function PlatformSettingsProvider({
     void refreshPlatformSettings();
   }, [refreshPlatformSettings]);
 
+  useEffect(() => {
+    applyDocumentFavicon(faviconURL);
+  }, [faviconURL]);
+
   const value = useMemo(
     () => ({
       platformName,
       logoURL,
+      faviconURL,
       isLoadingPlatformSettings,
       refreshPlatformSettings,
     }),
     [
       platformName,
       logoURL,
+      faviconURL,
       isLoadingPlatformSettings,
       refreshPlatformSettings,
     ],

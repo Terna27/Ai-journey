@@ -152,6 +152,7 @@ export const APP_DOWNLOAD_URL =
 export type PublicPlatformSettings = {
   platform_name: string;
   logo_url: string | null;
+  favicon_url: string | null;
 };
 
 export type PlatformMoodMedia = {
@@ -244,6 +245,34 @@ export async function updateAdminPlatformLogo(
       Authorization: `Bearer ${token}`,
     },
     body: formData,
+  });
+}
+
+export async function updateAdminPlatformFavicon(
+  favicon: File,
+  token: string,
+): Promise<PublicPlatformSettings> {
+  const formData = new FormData();
+
+  formData.append("favicon", favicon);
+
+  return request<PublicPlatformSettings>("/admin/platform/settings/favicon", {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+}
+
+export async function resetAdminPlatformFavicon(
+  token: string,
+): Promise<PublicPlatformSettings> {
+  return request<PublicPlatformSettings>("/admin/platform/settings/favicon", {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
   });
 }
 

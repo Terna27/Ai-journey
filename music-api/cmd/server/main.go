@@ -163,6 +163,13 @@ func main() {
 			db.Pool,
 		)
 
+	if schemaErr := platformSettingsRepo.EnsureFaviconSchema(ctx); schemaErr != nil {
+		log.Printf(
+			"warning: failed to ensure platform_settings favicon columns: %v",
+			schemaErr,
+		)
+	}
+
 	platformMoodMediaRepo :=
 		repository.NewPlatformMoodMediaRepository(
 			db.Pool,
@@ -1694,6 +1701,32 @@ func main() {
 				userRepo,
 				http.HandlerFunc(
 					platformSettingsHandler.UpdateLogoForAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"PATCH /api/v1/admin/platform/settings/favicon",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformSettingsHandler.UpdateFaviconForAdmin,
+				),
+			),
+		),
+	)
+
+	mux.Handle(
+		"DELETE /api/v1/admin/platform/settings/favicon",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireSuperAdmin(
+				userRepo,
+				http.HandlerFunc(
+					platformSettingsHandler.ResetFaviconForAdmin,
 				),
 			),
 		),
