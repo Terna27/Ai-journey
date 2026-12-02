@@ -545,6 +545,12 @@ func main() {
 			os.Getenv("FFMPEG_PATH"),
 		)
 
+	beatDetectorService :=
+		services.NewBeatDetectorService(
+			os.Getenv("FFMPEG_PATH"),
+			cloudinaryService,
+		)
+
 	reelViewService :=
 		services.NewReelViewService(
 			reelViewRepo,
@@ -664,6 +670,13 @@ func main() {
 	adminReelHandler :=
 		handler.NewAdminReelHandler(
 			adminReelService,
+		)
+
+	beatSyncHandler :=
+		handler.NewBeatSyncHandler(
+			beatDetectorService,
+			musicRepo,
+			cloudinaryService,
 		)
 
 	podcastHandler :=
@@ -998,6 +1011,17 @@ func main() {
 			middleware.RequireVerifiedUser(
 				userRepo,
 				http.HandlerFunc(reelHandler.DeleteMyReel),
+			),
+		),
+	)
+
+	mux.Handle(
+		"POST /api/v1/reels/editor/beats",
+		middleware.JWTAuth(
+			jwtService,
+			middleware.RequireVerifiedUser(
+				userRepo,
+				http.HandlerFunc(beatSyncHandler.DetectBeats),
 			),
 		),
 	)

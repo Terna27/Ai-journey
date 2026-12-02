@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useScreenTopSpacing } from "../../components/layout/Screen";
 import {
   ActivityIndicator,
   Pressable,
@@ -21,6 +23,8 @@ import type { AuthStackParamList } from "../../navigation/types";
 type Props = NativeStackScreenProps<AuthStackParamList, "LoginMethod">;
 
 export function LoginMethodScreen({ navigation }: Props) {
+  const topPadding = useScreenTopSpacing();
+  const insets = useSafeAreaInsets();
   const { signInWithGoogle } = useAuth();
 
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -65,7 +69,7 @@ export function LoginMethodScreen({ navigation }: Props) {
   }
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingTop: topPadding, paddingBottom: insets.bottom + spacing.md }]}>
       <View style={styles.content}>
         <Text style={styles.eyebrow}>SALEM-X</Text>
 

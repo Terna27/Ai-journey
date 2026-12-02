@@ -399,6 +399,19 @@ func (r *ownershipTestRepo) GetByArtistID(
 	return []models.Music{}, nil
 }
 
+func (r *ownershipTestRepo) CheckReelsSyncPermission(
+	ctx context.Context,
+	musicID int,
+	artistID *int64,
+) (bool, bool, error) {
+	if r.deleted || musicID != r.music.ID {
+		return false, false, pgx.ErrNoRows
+	}
+	isOwner := artistID != nil && int(*artistID) == r.ownerID
+	allowed := isOwner || r.music.AllowReelsSync
+	return allowed, isOwner, nil
+}
+
 func generateOwnershipTestToken(
 	t *testing.T,
 	jwtService *services.JWTService,

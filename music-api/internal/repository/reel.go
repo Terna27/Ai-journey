@@ -48,6 +48,9 @@ func reelColumns(prefix string) string {
 		` + prefix + `visibility,
 		` + prefix + `processing_status,
 		` + prefix + `moderation_status,
+		` + prefix + `render_attempts,
+		` + prefix + `render_error,
+		` + prefix + `edit_manifest::text,
 		` + prefix + `published_at,
 		` + prefix + `view_count,
 		` + prefix + `like_count,
@@ -86,6 +89,9 @@ func scanReel(
 		&reel.Visibility,
 		&reel.ProcessingStatus,
 		&reel.ModerationStatus,
+		&reel.RenderAttempts,
+		&reel.RenderError,
+		&reel.EditManifest,
 		&reel.PublishedAt,
 		&reel.ViewCount,
 		&reel.LikeCount,
@@ -128,6 +134,7 @@ func (r *ReelRepository) Create(
 			visibility,
 			processing_status,
 			moderation_status,
+			edit_manifest,
 			published_at
 		)
 		VALUES (
@@ -150,7 +157,8 @@ func (r *ReelRepository) Create(
 			$17,
 			$18,
 			$19,
-			$20
+			$20::jsonb,
+			$21
 		)
 		RETURNING
 	` + reelColumns("")
@@ -178,6 +186,7 @@ func (r *ReelRepository) Create(
 			reel.Visibility,
 			reel.ProcessingStatus,
 			reel.ModerationStatus,
+			reel.EditManifest,
 			reel.PublishedAt,
 		),
 	)
@@ -204,6 +213,45 @@ func (r *ReelRepository) GetByID(
 	)
 }
 
+const reelLiveBroadcastJoin = `
+	LEFT JOIN LATERAL (
+		SELECT
+			pls.id AS live_session_id,
+			pls.status AS live_session_status,
+			pls.episode_id AS live_episode_id,
+			pe.title AS live_episode_title,
+			p.title AS live_podcast_title,
+			NULLIF(BTRIM(COALESCE(NULLIF(BTRIM(pe.artwork_url), ''), p.artwork_url)), '') AS live_artwork_url,
+			pls.scheduled_start_at AS live_scheduled_start_at,
+			(
+				SELECT COUNT(*)
+				FROM podcast_live_listeners pl
+				WHERE pl.live_session_id = pls.id
+			) AS live_total_listener_entries
+		FROM podcast_live_sessions pls
+		JOIN podcast_episodes pe
+		  ON pe.id = pls.episode_id
+		JOIN podcasts p
+		  ON p.id = pe.podcast_id
+		WHERE pls.host_user_id = r.creator_user_id
+		  AND pls.status IN ('LIVE', 'SCHEDULED')
+		  AND p.status = 'PUBLISHED'
+		  AND pe.status IN ('LIVE', 'SCHEDULED')
+		  AND NOT p.is_moderated
+		  AND NOT pe.is_moderated
+		  AND (
+			pls.status = 'LIVE'
+			OR pls.id = r.live_session_id
+		  )
+		ORDER BY
+			(pls.status = 'LIVE') DESC,
+			(r.live_session_id IS NOT NULL AND pls.id = r.live_session_id) DESC,
+			pls.scheduled_start_at ASC,
+			pls.id ASC
+		LIMIT 1
+	) live_sess ON TRUE
+`
+
 func (r *ReelRepository) GetPublicByID(
 	ctx context.Context,
 	id int64,
@@ -219,6 +267,7 @@ func (r *ReelRepository) GetPublicByID(
 		  ON a.id = r.artist_id
 		LEFT JOIN music m
 		  ON m.id = r.music_id
+	` + reelLiveBroadcastJoin + `
 		WHERE r.id = $1
 		  AND r.visibility = 'PUBLIC'
 		  AND r.processing_status = 'READY'
@@ -277,6 +326,7 @@ func (r *ReelRepository) GetPublicFeed(
 		  ON a.id = r.artist_id
 		LEFT JOIN music m
 		  ON m.id = r.music_id
+	` + reelLiveBroadcastJoin + `
 		WHERE r.visibility = 'PUBLIC'
 		  AND r.processing_status = 'READY'
 		  AND r.moderation_status = 'APPROVED'
@@ -366,6 +416,7 @@ func (r *ReelRepository) GetByCreator(
 		  ON a.id = r.artist_id
 		LEFT JOIN music m
 		  ON m.id = r.music_id
+	` + reelLiveBroadcastJoin + `
 		WHERE r.creator_user_id = $1
 		  AND r.deleted_at IS NULL
 		  AND (
@@ -525,6 +576,9 @@ func reelFeedColumns(
 		r.visibility,
 		r.processing_status,
 		r.moderation_status,
+		r.render_attempts,
+		r.render_error,
+		r.edit_manifest::text,
 		r.published_at,
 		r.view_count,
 		r.like_count,
@@ -567,7 +621,16 @@ func reelFeedColumns(
 			FROM artist_follows af
 			WHERE af.user_id = ` + viewerUserPlaceholder + `
 			  AND af.artist_id = r.artist_id
-		)
+		),
+
+		live_sess.live_session_id::text,
+		live_sess.live_session_status,
+		live_sess.live_episode_id,
+		live_sess.live_episode_title,
+		live_sess.live_podcast_title,
+		live_sess.live_artwork_url,
+		live_sess.live_scheduled_start_at,
+		COALESCE(live_sess.live_total_listener_entries, 0)
 	`
 }
 
@@ -589,6 +652,15 @@ func scanReelFeedItem(
 		musicArtistName *string
 		musicImageURL   *string
 		musicAudioURL   *string
+
+		liveSessionID            *string
+		liveSessionStatus        *string
+		liveEpisodeID            *int64
+		liveEpisodeTitle         *string
+		livePodcastTitle         *string
+		liveArtworkURL           *string
+		liveScheduledStartAt     *time.Time
+		liveTotalListenerEntries int64
 	)
 
 	err := row.Scan(
@@ -612,6 +684,9 @@ func scanReelFeedItem(
 		&item.Reel.Visibility,
 		&item.Reel.ProcessingStatus,
 		&item.Reel.ModerationStatus,
+		&item.Reel.RenderAttempts,
+		&item.Reel.RenderError,
+		&item.Reel.EditManifest,
 		&item.Reel.PublishedAt,
 		&item.Reel.ViewCount,
 		&item.Reel.LikeCount,
@@ -638,6 +713,15 @@ func scanReelFeedItem(
 		&item.Viewer.Liked,
 		&item.Viewer.Saved,
 		&item.Viewer.FollowedCreator,
+
+		&liveSessionID,
+		&liveSessionStatus,
+		&liveEpisodeID,
+		&liveEpisodeTitle,
+		&livePodcastTitle,
+		&liveArtworkURL,
+		&liveScheduledStartAt,
+		&liveTotalListenerEntries,
 	)
 	if err != nil {
 		return models.ReelFeedItem{}, err
@@ -667,6 +751,25 @@ func scanReelFeedItem(
 			ArtistName: *musicArtistName,
 			ImageURL:   musicImageURL,
 			AudioURL:   musicAudioURL,
+		}
+	}
+
+	if liveSessionID != nil && *liveSessionID != "" &&
+		liveSessionStatus != nil &&
+		liveEpisodeID != nil &&
+		liveEpisodeTitle != nil &&
+		livePodcastTitle != nil &&
+		liveScheduledStartAt != nil {
+		item.LiveBroadcast = &models.ReelLiveBroadcast{
+			SessionID:            *liveSessionID,
+			Status:               *liveSessionStatus,
+			Title:                *liveEpisodeTitle,
+			EpisodeID:            *liveEpisodeID,
+			EpisodeTitle:         *liveEpisodeTitle,
+			PodcastTitle:         *livePodcastTitle,
+			ArtworkURL:           liveArtworkURL,
+			ScheduledStartAt:     *liveScheduledStartAt,
+			TotalListenerEntries: liveTotalListenerEntries,
 		}
 	}
 

@@ -10,6 +10,7 @@ import { ErrorState, LoadingState } from "../../components/states";
 import { usePlayTrackQueue } from "../../hooks/usePlayTrackQueue";
 import type { RootStackParamList } from "../../navigation/types";
 import { colors, spacing } from "../../theme";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 import type { MusicTrack } from "../../types/music";
 
 type Props = NativeStackScreenProps<RootStackParamList, "GenreBrowse">;
@@ -24,6 +25,7 @@ function messageFromError(error: unknown) {
 
 export function GenreBrowseScreen({ route, navigation }: Props) {
   const { genre } = route.params;
+  const displayGenre = formatDisplayLabel(genre);
 
   const playTrackQueue = usePlayTrackQueue();
 
@@ -54,16 +56,16 @@ export function GenreBrowseScreen({ route, navigation }: Props) {
 
   useEffect(() => {
     navigation.setOptions({
-      title: genre,
+      title: displayGenre,
     });
 
     void load();
-  }, [genre, load, navigation]);
+  }, [displayGenre, load, navigation]);
 
   if (loading && tracks.length === 0) {
     return (
       <Screen>
-        <LoadingState message={`Loading ${genre}...`} />
+        <LoadingState message={`Loading ${displayGenre}...`} />
       </Screen>
     );
   }
@@ -87,9 +89,9 @@ export function GenreBrowseScreen({ route, navigation }: Props) {
       <View style={styles.header}>
         <Text style={styles.eyebrow}>GENRE</Text>
 
-        <Text style={styles.title}>{genre}</Text>
+        <Text style={styles.title}>{displayGenre}</Text>
 
-        <Text style={styles.subtitle}>Explore music in {genre}.</Text>
+        <Text style={styles.subtitle}>Explore music in {displayGenre}.</Text>
       </View>
 
       {error ? (
@@ -137,7 +139,6 @@ export function GenreBrowseScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   header: {
-    marginTop: spacing.lg,
     marginBottom: spacing.xxxl,
   },
 

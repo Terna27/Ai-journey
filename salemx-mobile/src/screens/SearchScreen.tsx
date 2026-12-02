@@ -30,6 +30,7 @@ import { ReleaseCard } from "../components/music/ReleaseCard";
 import { TrackCard } from "../components/music/TrackCard";
 
 import { EmptyState, ErrorState, LoadingState } from "../components/states";
+import { formatDisplayLabel } from "../utils/displayLabels";
 
 import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
 
@@ -138,7 +139,7 @@ function TrackResult({
 
         {track.genre ? (
           <Text numberOfLines={1} style={styles.resultMeta}>
-            {track.genre}
+            {formatDisplayLabel(track.genre)}
           </Text>
         ) : null}
       </View>

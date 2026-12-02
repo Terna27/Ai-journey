@@ -11,16 +11,20 @@ import {
   View,
 } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { register } from "../../api/auth";
 import { APIError } from "../../api/errors";
 import { PlatformBrand } from "../../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../../components/layout/Screen";
 import { colors, radius, spacing } from "../../theme";
 import type { AuthStackParamList } from "../../navigation/types";
 
 type Props = NativeStackScreenProps<AuthStackParamList, "Register">;
 
 export function RegisterScreen({ navigation, route }: Props) {
+  const topPadding = useScreenTopSpacing();
+  const insets = useSafeAreaInsets();
   const infoMessage = route.params?.message;
   const [name, setName] = useState("");
 
@@ -107,7 +111,13 @@ export function RegisterScreen({ navigation, route }: Props) {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: Math.max(spacing.xxxl, topPadding),
+            paddingBottom: Math.max(spacing.xxxl, insets.bottom + spacing.lg),
+          },
+        ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}

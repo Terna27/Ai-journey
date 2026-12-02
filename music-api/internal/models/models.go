@@ -18,6 +18,7 @@ type Music struct {
 	Likes         int       `json:"likes"`
 	Loves         int       `json:"loves"`
 	Rating        float64   `json:"rating"`
+	AllowReelsSync bool     `json:"allow_reels_sync"`
 	DatePosted    time.Time `json:"date_posted"`
 }
 

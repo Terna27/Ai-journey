@@ -5,12 +5,14 @@ import { VideoView, useVideoPlayer } from "expo-video";
 
 import { getHeroArtists } from "../../api/discovery";
 import { PlatformBrand } from "../../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../../components/layout/Screen";
 import type { AuthStackParamList } from "../../navigation/types";
 import { colors, radius, spacing } from "../../theme";
 
 type Props = NativeStackScreenProps<AuthStackParamList, "AuthLanding">;
 
 export function AuthLandingScreen({ navigation }: Props) {
+  const topPadding = useScreenTopSpacing();
   const [backgroundVideoURL, setBackgroundVideoURL] = useState<string | null>(
     null,
   );
@@ -79,7 +81,7 @@ export function AuthLandingScreen({ navigation }: Props) {
         style={[StyleSheet.absoluteFill, styles.scrim]}
       />
 
-      <View style={styles.brand}>
+      <View style={[styles.brand, { top: topPadding }]}>
         <PlatformBrand />
       </View>
 

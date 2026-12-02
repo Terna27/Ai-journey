@@ -13,6 +13,8 @@ import { useAuth } from "../../context/AuthContext";
 import { useLikedMusic } from "../../hooks/useLikedMusic";
 import type { RootStackParamList } from "../../navigation/types";
 import { colors } from "../../theme";
+import { useScreenTopSpacing } from "../../components/layout/Screen";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 
 function formatTime(seconds: number) {
   const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
@@ -21,6 +23,7 @@ function formatTime(seconds: number) {
 
 export function NowPlayingScreen() {
   const insets = useSafeAreaInsets();
+  const topPadding = useScreenTopSpacing();
   const { width } = useWindowDimensions();
   const playback = usePlayback();
   const { currentTrack, currentPodcast, currentEpisode, playableKind, source, isPlaying, isBuffering,
@@ -52,11 +55,11 @@ export function NowPlayingScreen() {
   </View>;
 
   return <Animated.ScrollView style={styles.screen} showsVerticalScrollIndicator={false}
-    contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]} scrollEventThrottle={16}
+    contentContainerStyle={[styles.content, { paddingTop: topPadding, paddingBottom: insets.bottom + 32 }]} scrollEventThrottle={16}
     onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}>
     <LinearGradient pointerEvents="none" colors={["rgba(129,140,248,0.18)", "rgba(11,11,13,0)"]}
       style={styles.backdrop} />
-    <Text numberOfLines={1} style={styles.source}>PLAYING FROM {source?.title || (podcast ? "PODCASTS" : "SALEM-X")}</Text>
+    <Text numberOfLines={1} style={styles.source}>PLAYING FROM {formatDisplayLabel(source?.title) || (podcast ? "PODCASTS" : "SALEM-X")}</Text>
     <Animated.View style={[styles.artwork, { transform: [{ scale: scrollY.interpolate({ inputRange: [0, 300], outputRange: [1, 0.94], extrapolate: "clamp" }) }] }]}>
       <Artwork uri={artworkURL} label={title || "Now playing"} size={artworkSize} radiusValue={20} />
     </Animated.View>
@@ -128,7 +131,7 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, width: "100%", maxWidth: 500, alignSelf: "center", paddingHorizontal: 20 },
   backdrop: { position: "absolute", top: 0, left: 0, right: 0, height: 600 },
   empty: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: colors.background, padding: 24 },
-  source: { color: colors.textSecondary, textAlign: "center", fontSize: 10, fontWeight: "800", letterSpacing: 1, marginVertical: 20 },
+  source: { color: colors.textSecondary, textAlign: "center", fontSize: 10, fontWeight: "800", letterSpacing: 1, marginBottom: 20 },
   artwork: { alignSelf: "center", marginBottom: 24, shadowColor: "#000", shadowOffset: { width: 0, height: 16 }, shadowOpacity: 0.4, shadowRadius: 20, elevation: 8 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   copy: { flex: 1 }, title: { color: "#FFF", fontSize: 24, lineHeight: 30, fontWeight: "800" },

@@ -52,6 +52,7 @@ import { GoLiveScreen } from "../screens/GoLiveScreen";
 import { MenuSheet } from "../screens/MenuScreen";
 import { StartLiveScreen } from "../screens/StartLiveScreen";
 import { colors } from "../theme";
+import { formatDisplayLabel } from "../utils/displayLabels";
 import type { RootStackParamList, RootTabParamList } from "./types";
 
 const Tab = createBottomTabNavigator<RootTabParamList>();
@@ -393,7 +394,7 @@ export function RootNavigator() {
         name="GenreBrowse"
         component={GenreBrowseScreen}
         options={({ route }) => ({
-          title: route.params.genre,
+          title: formatDisplayLabel(route.params.genre) || route.params.genre,
         })}
       />
 
@@ -409,7 +410,7 @@ export function RootNavigator() {
         name="MoodDetails"
         component={MoodDetailsScreen}
         options={({ route }) => ({
-          title: route.params.name,
+          title: formatDisplayLabel(route.params.name) || route.params.name,
         })}
       />
     </Stack.Navigator><PersistentMiniPlayer route={activeRoute} tab={activeTab} keyboard={keyboard} onOpen={()=>openPlayer.current()}/></View></ArtistAlertsProvider>

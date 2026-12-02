@@ -13,6 +13,7 @@ import { Screen } from "../../components/layout/Screen";
 import { ErrorState, LoadingState } from "../../components/states";
 
 import { colors, radius, spacing } from "../../theme";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 
 import type { Mood } from "../../types/mood";
 
@@ -89,45 +90,50 @@ export function MoodsScreen({ navigation }: Props) {
       </View>
 
       <View style={styles.grid}>
-        {moods.map((mood, index) => (
-          <Pressable
-            key={mood.id}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${mood.name} mood`}
-            onPress={() => {
-              navigation.navigate("MoodDetails", {
-                slug: mood.slug,
-                name: mood.name,
-              });
-            }}
-            style={({ pressed }) => [
-              styles.card,
-              index % 3 === 1 && styles.cardAmber,
-              index % 3 === 2 && styles.cardRed,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.cardIndex}>
-              {String(index + 1).padStart(2, "0")}
-            </Text>
+        {moods.map((mood, index) => {
+          const displayName = formatDisplayLabel(mood.name);
+          const displayDescription = formatDisplayLabel(mood.description);
 
-            <View>
-              <Text style={styles.cardTitle}>{mood.name}</Text>
-
-              {mood.description ? (
-                <Text numberOfLines={2} style={styles.cardDescription}>
-                  {mood.description}
-                </Text>
-              ) : null}
-
-              <Text style={styles.count}>
-                {mood.track_count} {mood.track_count === 1 ? "track" : "tracks"}
+          return (
+            <Pressable
+              key={mood.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${displayName} mood`}
+              onPress={() => {
+                navigation.navigate("MoodDetails", {
+                  slug: mood.slug,
+                  name: mood.name,
+                });
+              }}
+              style={({ pressed }) => [
+                styles.card,
+                index % 3 === 1 && styles.cardAmber,
+                index % 3 === 2 && styles.cardRed,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.cardIndex}>
+                {String(index + 1).padStart(2, "0")}
               </Text>
-            </View>
 
-            <Text style={styles.arrow}>→</Text>
-          </Pressable>
-        ))}
+              <View>
+                <Text style={styles.cardTitle}>{displayName}</Text>
+
+                {displayDescription ? (
+                  <Text numberOfLines={2} style={styles.cardDescription}>
+                    {displayDescription}
+                  </Text>
+                ) : null}
+
+                <Text style={styles.count}>
+                  {mood.track_count} {mood.track_count === 1 ? "track" : "tracks"}
+                </Text>
+              </View>
+
+              <Text style={styles.arrow}>→</Text>
+            </Pressable>
+          );
+        })}
       </View>
     </Screen>
   );

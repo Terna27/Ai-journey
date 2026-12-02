@@ -72,7 +72,7 @@ export function HomeCollectionScreen({ route, navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  title: { color: colors.textPrimary, fontSize: 28, fontWeight: "800", marginTop: spacing.lg },
+  title: { color: colors.textPrimary, fontSize: 28, fontWeight: "800" },
   subtitle: { color: colors.textSecondary, fontSize: 14, marginTop: spacing.sm, marginBottom: spacing.xl },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.lg },
 });

@@ -27,9 +27,9 @@ FROM alpine:3.22
 
 WORKDIR /app
 
-# TLS certificates are required for HTTPS connections
-# to services such as Neon and Cloudflare R2.
-RUN apk --no-cache add ca-certificates \
+# TLS certificates are required for HTTPS connections.
+# FFmpeg is required for background video rendering and audio mixing.
+RUN apk --no-cache add ca-certificates ffmpeg \
     && addgroup -S app \
     && adduser -S -G app app
 

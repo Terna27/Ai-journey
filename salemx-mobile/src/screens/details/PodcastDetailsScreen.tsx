@@ -144,7 +144,7 @@ export function PodcastDetailsScreen({ route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: "center", paddingTop: spacing.lg },
+  hero: { alignItems: "center" },
   eyebrow: {
     marginTop: spacing.lg,
     color: colors.primaryOrange,

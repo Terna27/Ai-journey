@@ -47,6 +47,7 @@ func (r *ReelRepository) ClaimNextPendingRender(
 			UPDATE reels
 			SET
 				processing_status = 'PROCESSING',
+				render_attempts = render_attempts + 1,
 				updated_at = NOW()
 			WHERE id = $1
 		`,
@@ -96,6 +97,11 @@ func (r *ReelRepository) CompleteRender(
 				video_url = $2,
 				video_public_id = $3,
 				processing_status = 'READY',
+				published_at = CASE
+					WHEN moderation_status = 'APPROVED' AND published_at IS NULL THEN NOW()
+					ELSE published_at
+				END,
+				render_error = NULL,
 				updated_at = NOW()
 			WHERE id = $1
 			  AND processing_status = 'PROCESSING'
@@ -120,19 +126,31 @@ func (r *ReelRepository) CompleteRender(
 func (r *ReelRepository) FailRender(
 	ctx context.Context,
 	reelID int64,
+	errMsg string,
+	maxAttempts int,
 ) error {
+	if maxAttempts <= 0 {
+		maxAttempts = 3
+	}
+
 	tag, err := r.db.Exec(
 		ctx,
 		`
 			UPDATE reels
 			SET
-				processing_status = 'FAILED',
+				processing_status = CASE
+					WHEN render_attempts >= $3 THEN 'FAILED'
+					ELSE 'PENDING'
+				END,
+				render_error = $2,
 				updated_at = NOW()
 			WHERE id = $1
 			  AND processing_status IN ('PENDING', 'PROCESSING')
 			  AND deleted_at IS NULL
 		`,
 		reelID,
+		errMsg,
+		maxAttempts,
 	)
 
 	if err != nil {
@@ -150,7 +168,7 @@ func (r *ReelRepository) FailRender(
 //
 // If the API process dies while FFmpeg is running, those rows would otherwise
 // remain PROCESSING forever. At startup they go back to PENDING and can be
-// claimed again.
+// claimed again. Jobs that have reached or exceeded 3 attempts fail permanently.
 func (r *ReelRepository) RecoverInterruptedRenders(
 	ctx context.Context,
 ) error {
@@ -159,7 +177,14 @@ func (r *ReelRepository) RecoverInterruptedRenders(
 		`
 			UPDATE reels
 			SET
-				processing_status = 'PENDING',
+				processing_status = CASE
+					WHEN render_attempts >= 3 THEN 'FAILED'
+					ELSE 'PENDING'
+				END,
+				render_error = CASE
+					WHEN render_attempts >= 3 THEN 'Rendering failed: exceeded maximum attempts during crash recovery'
+					ELSE 'Render interrupted by worker restart; queued for retry'
+				END,
 				updated_at = NOW()
 			WHERE processing_status = 'PROCESSING'
 			  AND deleted_at IS NULL

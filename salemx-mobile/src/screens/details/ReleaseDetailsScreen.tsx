@@ -373,7 +373,6 @@ const styles = StyleSheet.create({
   header: {
     alignItems: "center",
     gap: spacing.sm,
-    paddingTop: spacing.lg,
     marginBottom: spacing.xxxl,
   },
 

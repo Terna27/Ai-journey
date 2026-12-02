@@ -3,12 +3,13 @@ import {
   Alert,
   Modal,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useScreenTopSpacing } from "../components/layout/Screen";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RouteProp } from "@react-navigation/native";
@@ -445,8 +446,16 @@ export function CreateReelScreen() {
   const effectiveVolume = editor.originalAudioMuted || activeClip?.isMuted ? 0 : editor.originalAudioVolume * (activeClip?.volume ?? 1);
   const effectiveMuted = editor.originalAudioMuted || Boolean(activeClip?.isMuted);
 
+  const insets = useSafeAreaInsets();
+  const topPadding = useScreenTopSpacing();
+
   return (
-    <SafeAreaView style={styles.safeContainer}>
+    <View
+      style={[
+        styles.safeContainer,
+        { paddingTop: topPadding, paddingBottom: insets.bottom },
+      ]}
+    >
       <View style={styles.mainContainer}>
         {/* Header */}
         <EditorHeader
@@ -712,7 +721,7 @@ export function CreateReelScreen() {
           onCancel={() => setExportModalVisible(false)}
         />
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 

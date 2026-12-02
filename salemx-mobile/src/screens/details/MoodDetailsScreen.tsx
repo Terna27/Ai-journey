@@ -17,6 +17,7 @@ import { ErrorState, LoadingState } from "../../components/states";
 import { usePlayTrackQueue } from "../../hooks/usePlayTrackQueue";
 
 import { colors, spacing } from "../../theme";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 
 import type { MoodTracksResponse } from "../../types/mood";
 
@@ -35,6 +36,8 @@ export function MoodDetailsScreen({ route, navigation }: Props) {
 
   const [error, setError] = useState("");
 
+  const displayParamName = formatDisplayLabel(name);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -45,7 +48,7 @@ export function MoodDetailsScreen({ route, navigation }: Props) {
       setResult(response);
 
       navigation.setOptions({
-        title: response.mood.name,
+        title: formatDisplayLabel(response.mood.name),
       });
     } catch (loadError) {
       setResult(null);
@@ -63,17 +66,17 @@ export function MoodDetailsScreen({ route, navigation }: Props) {
 
   useEffect(() => {
     navigation.setOptions({
-      title: name,
+      title: displayParamName,
     });
 
     void load();
-  }, [load, name, navigation]);
+  }, [displayParamName, load, navigation]);
 
   if (loading) {
     return (
       <Screen>
         <LoadingState
-          title={`Loading ${name}`}
+          title={`Loading ${displayParamName}`}
           message="Finding matching songs."
         />
       </Screen>
@@ -98,15 +101,18 @@ export function MoodDetailsScreen({ route, navigation }: Props) {
     return null;
   }
 
+  const displayMoodName = formatDisplayLabel(result.mood.name);
+  const displayMoodDescription = formatDisplayLabel(result.mood.description);
+
   return (
     <Screen>
       <View style={styles.header}>
         <Text style={styles.eyebrow}>MOOD</Text>
 
-        <Text style={styles.title}>{result.mood.name}</Text>
+        <Text style={styles.title}>{displayMoodName}</Text>
 
-        {result.mood.description ? (
-          <Text style={styles.description}>{result.mood.description}</Text>
+        {displayMoodDescription ? (
+          <Text style={styles.description}>{displayMoodDescription}</Text>
         ) : null}
 
         <Text style={styles.count}>
@@ -119,7 +125,7 @@ export function MoodDetailsScreen({ route, navigation }: Props) {
           <Text style={styles.emptyTitle}>No songs here yet</Text>
 
           <Text style={styles.emptyCopy}>
-            Songs assigned to {result.mood.name} will appear here.
+            Songs assigned to {displayMoodName} will appear here.
           </Text>
         </View>
       ) : (

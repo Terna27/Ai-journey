@@ -14,12 +14,14 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { resetPassword } from "../../api/auth";
 import { APIError } from "../../api/errors";
 import { PlatformBrand } from "../../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../../components/layout/Screen";
 import type { AuthStackParamList } from "../../navigation/types";
 import { colors, radius, spacing } from "../../theme";
 
 type Props = NativeStackScreenProps<AuthStackParamList, "ResetPassword">;
 
 export function ResetPasswordScreen({ navigation, route }: Props) {
+  const topPadding = useScreenTopSpacing();
   const { token } = route.params;
 
   const [password, setPassword] = useState("");
@@ -91,7 +93,7 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
   if (complete) {
     return (
       <View style={styles.screen}>
-        <View style={styles.content}>
+        <View style={[styles.content, { paddingTop: Math.max(spacing.xxxl, topPadding) }]}>
           <PlatformBrand />
 
           <View style={styles.successIcon}>
@@ -131,7 +133,7 @@ export function ResetPasswordScreen({ navigation, route }: Props) {
       style={styles.screen}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View style={styles.content}>
+      <View style={[styles.content, { paddingTop: Math.max(spacing.xxxl, topPadding) }]}>
         <PlatformBrand />
 
         <View style={styles.heading}>

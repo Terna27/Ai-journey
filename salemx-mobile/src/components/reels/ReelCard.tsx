@@ -14,7 +14,6 @@ import {
   View,
   Linking,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useEventListener } from "expo";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { Ionicons } from "@expo/vector-icons";
@@ -104,7 +103,6 @@ export function ReelCard({
   onRepeatedPlayTrigger,
   restartTrigger,
 }: Props) {
-  const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const isNavigatingToLiveRef = useRef(false);
   const isSponsored = Boolean(item.is_sponsored && item.ad);
@@ -715,9 +713,6 @@ export function ReelCard({
         ) : null}
       </View>
 
-      <View pointerEvents="none" style={styles.topShade} />
-      <View pointerEvents="none" style={styles.bottomShade} />
-
       <View pointerEvents="box-none" style={[
         styles.content,
         keyboardHeight > 0 && { bottom: keyboardHeight + 12 },
@@ -1105,7 +1100,7 @@ export function ReelCard({
       {isSponsored ? (
         <View
           pointerEvents="box-none"
-          style={[styles.skipOverlay, { top: insets.top + 54 }]}
+          style={[styles.skipOverlay, { top: 48 }]}
         >
           {isUnlocked ? (
             <Pressable
@@ -1161,7 +1156,7 @@ const styles = StyleSheet.create({
 
   videoRegion: {
     position: "absolute",
-    top: "8%",
+    top: 0,
     bottom: "8%",
     left: 0,
     right: 0,
@@ -1195,24 +1190,6 @@ const styles = StyleSheet.create({
     marginLeft: 3,
     color: "#FFFFFF",
     fontSize: 22,
-  },
-
-  topShade: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    left: 0,
-    height: "8%",
-    backgroundColor: "rgba(0,0,0,0.18)",
-  },
-
-  bottomShade: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    left: 0,
-    height: "13%",
-    backgroundColor: "rgba(0,0,0,0.38)",
   },
 
   content: {

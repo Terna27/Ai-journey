@@ -24,6 +24,7 @@ import {
 } from "../api/podcasts";
 import { APIError } from "../api/errors";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../components/layout/Screen";
 import { useAuth } from "../context/AuthContext";
 import { usePlayback } from "../context/PlaybackContext";
 import { LiveAudioRoom, type LiveAudienceMember } from "../live/liveAudioRoom";
@@ -61,6 +62,7 @@ function messageFromError(error: unknown) {
 }
 
 export function LiveRoomScreen() {
+  const topPadding = useScreenTopSpacing();
   const route = useRoute<RouteProps>();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -320,7 +322,7 @@ export function LiveRoomScreen() {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: topPadding }]}
       showsVerticalScrollIndicator={false}
     >
       <PlatformBrand compact />

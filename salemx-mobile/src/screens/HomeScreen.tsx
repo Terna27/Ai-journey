@@ -5,6 +5,9 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
   Linking,
   PanResponder,
   Pressable,
@@ -13,6 +16,8 @@ import {
   Text,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getDiscovery, getHeroArtists } from "../api/discovery";
 
@@ -42,8 +47,16 @@ import { SectionHeader } from "../components/discovery/SectionHeader";
 import { FeaturedMusicCard } from "../components/discovery/FeaturedMusicCard";
 
 import { PlatformBrand } from "../components/layout/PlatformBrand";
-
-import { Screen } from "../components/layout/Screen";
+import { SCREEN_TOP_PADDING } from "../components/layout/screenSpacing";
+import {
+  computeDampedPullOffset,
+  computePullProgress,
+  HOME_PULL_MAX_OFFSET,
+  HOME_PULL_THRESHOLD,
+  HOME_REFRESH_SUCCESS_FADE_FROM,
+  shouldCapturePullGesture,
+  shouldTriggerPullRefresh,
+} from "../utils/homePullToRefresh";
 
 import { ArtistCard } from "../components/music/ArtistCard";
 
@@ -136,6 +149,7 @@ type HomeScreenProps = {
 };
 
 export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
+  const insets = useSafeAreaInsets();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
@@ -203,67 +217,379 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
   const [adBanner, setAdBanner] = useState<AdDeliveryItem | null>(null);
 
-  const loadHome = useCallback(async () => {
-    setDiscoveryState("loading");
-    setDiscoveryError("");
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [thresholdReached, setThresholdReached] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
 
-    const [discoveryResult, heroResult, promotionsResult, adsResult] =
-      await Promise.allSettled([
-        getDiscovery(),
-        getHeroArtists(),
-        getHomePromotions(),
-        fetchAdDelivery("music_feed_banner", 1),
-      ]);
+  const loadInFlightRef = useRef(false);
+  const isRefreshingRef = useRef(false);
+  const thresholdReachedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const reducedMotionRef = useRef(false);
+  const scrollOffsetYRef = useRef(0);
+  const pullStartDyRef = useRef(0);
+  const pullOffsetRef = useRef(0);
+  const pullTranslateY = useRef(new Animated.Value(0)).current;
+  const indicatorOpacity = useRef(new Animated.Value(0)).current;
+  const indicatorOffsetY = useRef(new Animated.Value(-18)).current;
+  const spinProgress = useRef(new Animated.Value(0)).current;
+  const spinLoopRef = useRef<Animated.CompositeAnimation | null>(null);
+  const contentFadeOpacity = useRef(new Animated.Value(1)).current;
 
-    if (discoveryResult.status === "fulfilled") {
-      setDiscovery(discoveryResult.value);
+  reducedMotionRef.current = reducedMotion;
 
-      setDiscoveryState("ready");
-    } else {
-      setDiscoveryState("error");
+  const stopSpinLoop = useCallback(() => {
+    spinLoopRef.current?.stop();
+    spinLoopRef.current = null;
+    spinProgress.stopAnimation();
+    spinProgress.setValue(0);
+  }, [spinProgress]);
 
-      setDiscoveryError(
-        getAPIErrorMessage(discoveryResult.reason, {
-          network:
-            "Cannot load music right now. Check your connection and try again.",
-          fallback: "Discovery could not be loaded.",
-        }),
-      );
+  const startSpinLoop = useCallback(() => {
+    stopSpinLoop();
+    if (reducedMotionRef.current) {
+      return;
     }
 
-    if (heroResult.status === "fulfilled") {
-      setFeaturedArtistIndex(0);
+    const loop = Animated.loop(
+      Animated.timing(spinProgress, {
+        toValue: 1,
+        duration: 720,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    spinLoopRef.current = loop;
+    loop.start();
+  }, [spinProgress, stopSpinLoop]);
 
-      setHeroArtists((current) => {
-        const currentArtistID =
-          current[featuredArtistIndex]?.id ?? current[0]?.id;
+  useEffect(() => {
+    mountedRef.current = true;
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (active) {
+          setReducedMotion(enabled);
+        }
+      })
+      .catch(() => {});
 
-        return shuffleHeroArtists(heroResult.value.artists, currentArtistID);
-      });
+    const subscription = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      (enabled) => {
+        if (active) {
+          setReducedMotion(enabled);
+        }
+      },
+    );
+
+    return () => {
+      active = false;
+      mountedRef.current = false;
+      subscription.remove();
+      stopSpinLoop();
+      pullTranslateY.stopAnimation();
+      indicatorOpacity.stopAnimation();
+      indicatorOffsetY.stopAnimation();
+      contentFadeOpacity.stopAnimation();
+    };
+  }, [
+    contentFadeOpacity,
+    indicatorOffsetY,
+    indicatorOpacity,
+    pullTranslateY,
+    stopSpinLoop,
+  ]);
+
+  const easePageBackToOrigin = useCallback(() => {
+    pullOffsetRef.current = 0;
+    pullTranslateY.stopAnimation();
+
+    if (reducedMotionRef.current) {
+      pullTranslateY.setValue(0);
+      return;
     }
 
-    if (promotionsResult.status === "fulfilled") {
-      setHomePromotions(promotionsResult.value);
-    } else {
-      /*
-       * Promotions are optional content
-       * and must never make Home fail.
-       */
-      setHomePromotions(emptyPromotions);
+    Animated.timing(pullTranslateY, {
+      toValue: 0,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [pullTranslateY]);
+
+  const resetShortPull = useCallback(() => {
+    pullOffsetRef.current = 0;
+    thresholdReachedRef.current = false;
+    setThresholdReached(false);
+    pullTranslateY.stopAnimation();
+    indicatorOpacity.stopAnimation();
+    indicatorOffsetY.stopAnimation();
+
+    if (reducedMotionRef.current) {
+      pullTranslateY.setValue(0);
+      indicatorOpacity.setValue(0);
+      indicatorOffsetY.setValue(-18);
+      return;
     }
 
-    if (adsResult.status === "fulfilled" && adsResult.value.length > 0) {
-      const candidate = adsResult.value[0];
-      // Guarantee: strictly image format only.
-      if (candidate.media_type === "image") {
-        setAdBanner(candidate);
-      } else {
-        setAdBanner(null);
+    Animated.parallel([
+      Animated.timing(pullTranslateY, {
+        toValue: 0,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(indicatorOpacity, {
+        toValue: 0,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(indicatorOffsetY, {
+        toValue: -18,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [indicatorOffsetY, indicatorOpacity, pullTranslateY]);
+
+  const loadHome = useCallback(
+    async (options?: { preserveContentState?: boolean }): Promise<boolean> => {
+      if (loadInFlightRef.current) {
+        return false;
       }
-    } else {
-      setAdBanner(null);
+
+      loadInFlightRef.current = true;
+      const preserveContentState = options?.preserveContentState ?? false;
+
+      if (!preserveContentState) {
+        setDiscoveryState("loading");
+      }
+      setDiscoveryError("");
+
+      try {
+        const [discoveryResult, heroResult, promotionsResult, adsResult] =
+          await Promise.allSettled([
+            getDiscovery(),
+            getHeroArtists(),
+            getHomePromotions(),
+            fetchAdDelivery("music_feed_banner", 1),
+          ]);
+
+        const discoverySucceeded = discoveryResult.status === "fulfilled";
+
+        if (discoveryResult.status === "fulfilled") {
+          setDiscovery(discoveryResult.value);
+
+          setDiscoveryState("ready");
+        } else {
+          setDiscoveryState("error");
+
+          setDiscoveryError(
+            getAPIErrorMessage(discoveryResult.reason, {
+              network:
+                "Cannot load music right now. Check your connection and try again.",
+              fallback: "Discovery could not be loaded.",
+            }),
+          );
+        }
+
+        if (heroResult.status === "fulfilled") {
+          setFeaturedArtistIndex(0);
+
+          setHeroArtists((current) => {
+            const currentArtistID =
+              current[featuredArtistIndex]?.id ?? current[0]?.id;
+
+            return shuffleHeroArtists(heroResult.value.artists, currentArtistID);
+          });
+        }
+
+        if (promotionsResult.status === "fulfilled") {
+          setHomePromotions(promotionsResult.value);
+        } else {
+          /*
+           * Promotions are optional content
+           * and must never make Home fail.
+           */
+          setHomePromotions(emptyPromotions);
+        }
+
+        if (adsResult.status === "fulfilled" && adsResult.value.length > 0) {
+          const candidate = adsResult.value[0];
+          // Guarantee: strictly image format only.
+          if (candidate.media_type === "image") {
+            setAdBanner(candidate);
+          } else {
+            setAdBanner(null);
+          }
+        } else {
+          setAdBanner(null);
+        }
+
+        return discoverySucceeded;
+      } finally {
+        loadInFlightRef.current = false;
+      }
+    },
+    [featuredArtistIndex],
+  );
+
+  const handleRefresh = useCallback(async () => {
+    if (loadInFlightRef.current || isRefreshingRef.current) {
+      return;
     }
-  }, [featuredArtistIndex]);
+
+    isRefreshingRef.current = true;
+    setIsRefreshing(true);
+    indicatorOpacity.stopAnimation();
+    indicatorOpacity.setValue(1);
+    indicatorOffsetY.stopAnimation();
+    if (reducedMotionRef.current) {
+      indicatorOffsetY.setValue(6);
+    } else {
+      Animated.timing(indicatorOffsetY, {
+        toValue: 6,
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }
+    startSpinLoop();
+
+    let succeeded = false;
+
+    try {
+      succeeded = await loadHome({ preserveContentState: true });
+    } finally {
+      isRefreshingRef.current = false;
+      stopSpinLoop();
+      if (mountedRef.current) {
+        setIsRefreshing(false);
+        thresholdReachedRef.current = false;
+        setThresholdReached(false);
+
+        if (reducedMotionRef.current || !succeeded) {
+          indicatorOpacity.stopAnimation();
+          indicatorOpacity.setValue(0);
+          indicatorOffsetY.stopAnimation();
+          indicatorOffsetY.setValue(-18);
+          contentFadeOpacity.setValue(1);
+        } else {
+          contentFadeOpacity.setValue(HOME_REFRESH_SUCCESS_FADE_FROM);
+          Animated.parallel([
+            Animated.timing(indicatorOpacity, {
+              toValue: 0,
+              duration: 220,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(contentFadeOpacity, {
+              toValue: 1,
+              duration: 240,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ]).start(({ finished }) => {
+            if (finished && mountedRef.current && !isRefreshingRef.current) {
+              indicatorOffsetY.setValue(-18);
+            }
+          });
+        }
+      }
+    }
+  }, [
+    contentFadeOpacity,
+    indicatorOffsetY,
+    indicatorOpacity,
+    loadHome,
+    startSpinLoop,
+    stopSpinLoop,
+  ]);
+
+  const handleRefreshRef = useRef(handleRefresh);
+  handleRefreshRef.current = handleRefresh;
+
+  const pullPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: () => false,
+
+      onMoveShouldSetPanResponderCapture: (_, gesture) =>
+        shouldCapturePullGesture({
+          scrollOffsetY: scrollOffsetYRef.current,
+          dx: gesture.dx,
+          dy: gesture.dy,
+          isRefreshing: isRefreshingRef.current || loadInFlightRef.current,
+        }),
+
+      onPanResponderTerminationRequest: () => false,
+
+      onPanResponderGrant: (_, gesture) => {
+        pullStartDyRef.current = Math.max(0, gesture.dy);
+        pullTranslateY.stopAnimation();
+        indicatorOpacity.stopAnimation();
+        indicatorOffsetY.stopAnimation();
+      },
+
+      onPanResponderMove: (_, gesture) => {
+        const effectiveDy = Math.max(0, gesture.dy - pullStartDyRef.current);
+        const damped = computeDampedPullOffset(effectiveDy);
+        const progress = computePullProgress(damped);
+        const reached = shouldTriggerPullRefresh({
+          pullOffset: damped,
+          isRefreshing: isRefreshingRef.current || loadInFlightRef.current,
+        });
+
+        pullOffsetRef.current = damped;
+        pullTranslateY.setValue(damped);
+        indicatorOpacity.setValue(progress);
+        indicatorOffsetY.setValue(-18 + progress * 24);
+
+        if (reached !== thresholdReachedRef.current) {
+          thresholdReachedRef.current = reached;
+          setThresholdReached(reached);
+        }
+      },
+
+      onPanResponderRelease: () => {
+        const triggerRefresh = shouldTriggerPullRefresh({
+          pullOffset: pullOffsetRef.current,
+          isRefreshing: isRefreshingRef.current || loadInFlightRef.current,
+        });
+
+        if (triggerRefresh) {
+          easePageBackToOrigin();
+          void handleRefreshRef.current();
+          return;
+        }
+
+        resetShortPull();
+      },
+
+      onPanResponderTerminate: () => {
+        if (!isRefreshingRef.current) {
+          resetShortPull();
+        }
+      },
+    }),
+  ).current;
+
+  const pullRotateProgress = pullTranslateY.interpolate({
+    inputRange: [0, HOME_PULL_MAX_OFFSET],
+    outputRange: [0, 0.75],
+    extrapolate: "clamp",
+  });
+
+  const indicatorRotate = Animated.add(
+    pullRotateProgress,
+    spinProgress,
+  ).interpolate({
+    inputRange: [0, 1, 2],
+    outputRange: ["0deg", "360deg", "720deg"],
+  });
 
   useEffect(() => {
     void loadHome();
@@ -413,12 +739,75 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
     [navigation],
   );
 
+  const indicatorActive = thresholdReached || isRefreshing;
+
   return (
-    <Screen backgroundColor={colors.darkCharcoal}>
+    <View
+      {...pullPanResponder.panHandlers}
+      style={[styles.screenShell, { backgroundColor: colors.darkCharcoal }]}
+    >
       <View
-        {...homeSwipeResponder.panHandlers}
-        style={[styles.homeSwipeSurface, { paddingTop: 6 }]}
-      >
+        pointerEvents="none"
+        style={[
+          styles.statusBarSpacer,
+          { height: insets.top, backgroundColor: colors.darkCharcoal },
+        ]}
+      />
+
+      <View style={styles.contentViewport}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.refreshIndicatorWrap,
+            {
+              opacity: indicatorOpacity,
+              transform: [{ translateY: indicatorOffsetY }],
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.refreshIndicatorCircle,
+              indicatorActive && styles.refreshIndicatorCircleActive,
+            ]}
+          >
+            <Animated.View
+              style={{ transform: [{ rotate: indicatorRotate }] }}
+            >
+              <Ionicons
+                name="refresh"
+                size={18}
+                color={
+                  indicatorActive ? colors.accentTurquoise : colors.textSecondary
+                }
+              />
+            </Animated.View>
+          </View>
+        </Animated.View>
+
+        <Animated.View
+          style={[
+            styles.animatedPage,
+            {
+              transform: [{ translateY: pullTranslateY }],
+              opacity: contentFadeOpacity,
+            },
+          ]}
+        >
+          <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={16}
+            onScroll={(event) => {
+              scrollOffsetYRef.current = event.nativeEvent.contentOffset.y;
+            }}
+          >
+            <View
+              {...homeSwipeResponder.panHandlers}
+              style={styles.homeSwipeSurface}
+            >
         {/* A. HEADER SECTION */}
         <View style={styles.topBar}>
           <View style={styles.topBarSide}>
@@ -722,37 +1111,75 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
             />
           </View>
         ) : null}
-
-        {hasDiscovery ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Refresh Home"
-            onPress={() => {
-              void loadHome();
-            }}
-            disabled={discoveryState === "loading"}
-            style={({ pressed }) => [
-              styles.refreshButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.refreshText}>
-              {discoveryState === "loading" ? "Refreshing..." : "Refresh Catalog"}
-            </Text>
-          </Pressable>
-        ) : null}
+            </View>
+          </ScrollView>
+        </Animated.View>
       </View>
-    </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screenShell: {
+    flex: 1,
+  },
+
+  statusBarSpacer: {
+    width: "100%",
+  },
+
+  contentViewport: {
+    flex: 1,
+    overflow: "hidden",
+    position: "relative",
+  },
+
+  refreshIndicatorWrap: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    zIndex: 20,
+    elevation: 8,
+  },
+
+  refreshIndicatorCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.cardGraphiteElevated,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.14)",
+    ...shadows.card,
+  },
+
+  refreshIndicatorCircleActive: {
+    borderColor: colors.accentTurquoise,
+  },
+
+  animatedPage: {
+    flex: 1,
+  },
+
+  scrollView: {
+    flex: 1,
+  },
+
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.lg,
+    paddingTop: SCREEN_TOP_PADDING,
+    paddingBottom: 120,
+  },
+
   homeSwipeSurface: {
     flexGrow: 1,
   },
 
   topBar: {
-    marginTop: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -936,27 +1363,6 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingRight: spacing.lg,
     paddingVertical: 6,
-  },
-
-  refreshButton: {
-    alignSelf: "center",
-    minHeight: 42,
-    marginTop: spacing.xxl,
-    marginBottom: spacing.xxl,
-    paddingHorizontal: spacing.xxl,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 0,
-    borderColor: "transparent",
-    borderRadius: radius.pill,
-    backgroundColor: colors.cardGraphite,
-    ...shadows.card,
-  },
-
-  refreshText: {
-    color: colors.accentTurquoise,
-    fontSize: 12,
-    fontWeight: "800",
   },
 
   pressed: {

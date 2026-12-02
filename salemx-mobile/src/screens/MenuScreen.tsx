@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 
 import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
+import { SCREEN_TOP_PADDING } from "../components/layout/screenSpacing";
 
 const menuItems = [
   { symbol: "✦", title: "Premium", subtitle: "Plans and subscription management", route: "Premium" as const },
@@ -189,7 +190,7 @@ const styles = StyleSheet.create({
     elevation: 20,
   },
   headingRow: {
-    marginTop: spacing.lg,
+    marginTop: SCREEN_TOP_PADDING,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",

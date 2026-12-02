@@ -66,6 +66,12 @@ type MusicRepo interface {
 		musicID int,
 		likerID string,
 	) (models.Music, error)
+
+	CheckReelsSyncPermission(
+		ctx context.Context,
+		musicID int,
+		artistID *int64,
+	) (allowed bool, isOwner bool, err error)
 }
 
 // UserMusicLikeRepo defines authenticated-user library operations.
@@ -253,6 +259,28 @@ func (s *MusicService) GetMusic(
 	}
 
 	return music, nil
+}
+
+// CheckReelsSyncPermission checks whether a music track may be synchronized into a Reel.
+// A track is permitted if:
+// 1. The creator is the verified owner/artist of the track (master rights holder).
+// 2. The track has explicit allow_reels_sync permission cleared.
+func (s *MusicService) CheckReelsSyncPermission(
+	ctx context.Context,
+	musicID int,
+	artistID *int64,
+) (bool, bool, error) {
+	if musicID <= 0 {
+		return false, false, ErrMusicNotFound
+	}
+	allowed, isOwner, err := s.repo.CheckReelsSyncPermission(ctx, musicID, artistID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, false, ErrMusicNotFound
+		}
+		return false, false, err
+	}
+	return allowed, isOwner, nil
 }
 
 // UpdateMusic fully updates a track.

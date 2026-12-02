@@ -43,6 +43,8 @@ import type { ReelFeedItem } from "../types/reel";
 import { fetchAdDelivery } from "../api/ads";
 import type { AdDeliveryItem } from "../types/ads";
 import { colors } from "../theme";
+import { useScreenTopSpacing } from "../components/layout/Screen";
+import { resolveAvailableViewportHeight } from "../components/layout/screenSpacing";
 import {
   coordinateAdTriggers,
   pruneConsumedAdFromFeed,
@@ -140,7 +142,15 @@ export function ReelsScreen() {
 
   const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const topContentOffset = useScreenTopSpacing();
+  const { height: windowHeight } = useWindowDimensions();
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const height = resolveAvailableViewportHeight({
+    measuredHeight: viewportHeight,
+    windowHeight,
+    topOffset: topContentOffset,
+    bottomOffset: insets.bottom,
+  });
   const {
     status: authStatus,
     user: currentUser,
@@ -973,7 +983,12 @@ export function ReelsScreen() {
 
   if (loading) {
     return (
-      <View style={styles.stateScreen}>
+      <View
+        style={[
+          styles.stateScreen,
+          { paddingTop: topContentOffset, paddingBottom: insets.bottom },
+        ]}
+      >
         <ActivityIndicator size="small" color="#818CF8" />
         <Text style={styles.stateText}>Loading Reels…</Text>
       </View>
@@ -982,7 +997,12 @@ export function ReelsScreen() {
 
   if (error) {
     return (
-      <View style={styles.stateScreen}>
+      <View
+        style={[
+          styles.stateScreen,
+          { paddingTop: topContentOffset, paddingBottom: insets.bottom },
+        ]}
+      >
         <Text style={styles.errorTitle}>Couldn&apos;t load Reels</Text>
 
         <Text style={styles.stateText}>{error}</Text>
@@ -1007,8 +1027,23 @@ export function ReelsScreen() {
   const effectiveSwipeLocked = Boolean(currentItem?.is_sponsored && isSwipeLocked);
 
   return (
-    <View {...reelsToMusicSwipeResponder.panHandlers} style={styles.screen}>
-      <FlatList
+    <View
+      {...reelsToMusicSwipeResponder.panHandlers}
+      style={[
+        styles.screen,
+        { paddingTop: topContentOffset, paddingBottom: insets.bottom },
+      ]}
+    >
+      <View
+        style={styles.viewport}
+        onLayout={(event) => {
+          const nextHeight = Math.round(event.nativeEvent.layout.height);
+          if (nextHeight > 0 && nextHeight !== viewportHeight) {
+            setViewportHeight(nextHeight);
+          }
+        }}
+      >
+        <FlatList
         ref={flatListRef}
         key={`reels-${feedMode}`}
         data={items}
@@ -1177,12 +1212,7 @@ export function ReelsScreen() {
 
       <View
         pointerEvents="box-none"
-        style={[
-          styles.topBar,
-          {
-            paddingTop: insets.top + 6,
-          },
-        ]}
+        style={styles.topBar}
       >
         <Pressable
           accessibilityLabel="Close Reels"
@@ -1270,6 +1300,7 @@ export function ReelsScreen() {
 
         </View>
       </View>
+      </View>
       <ReelCelebrationOverlay enabled={isFocused && authStatus === "authenticated"} />
     </View>
   );
@@ -1279,6 +1310,11 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: "#000000",
+  },
+
+  viewport: {
+    flex: 1,
+    position: "relative",
   },
 
   repeatedPlayOverlay: {

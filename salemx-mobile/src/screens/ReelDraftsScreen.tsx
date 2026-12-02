@@ -10,7 +10,7 @@ import {
   deleteReelDraft, loadReelDrafts, type ReelDraft,
 } from "../api/reelDrafts";
 import type { RootStackParamList } from "../navigation/types";
-import { REEL_TOP_SPACING } from "../styles/reelLayout";
+import { useScreenTopSpacing } from "../components/layout/Screen";
 
 function DraftTile({
   draft, width, onOpen, onDelete,
@@ -68,6 +68,7 @@ function DraftTile({
 
 export function ReelDraftsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const topPadding = useScreenTopSpacing();
   const [drafts, setDrafts] = useState<ReelDraft[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -105,7 +106,7 @@ export function ReelDraftsScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingTop: topPadding }]}>
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={() => navigation.goBack()}>
           <Text style={styles.back}>‹ Back</Text>
@@ -140,8 +141,7 @@ export function ReelDraftsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#15151B",
-    paddingTop: REEL_TOP_SPACING },
+  screen: { flex: 1, backgroundColor: "#15151B" },
   header: { paddingHorizontal: 16, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   back: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
   title: { color: "#FFFFFF", fontSize: 18, fontWeight: "800" },

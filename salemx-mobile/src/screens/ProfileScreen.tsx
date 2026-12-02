@@ -14,6 +14,7 @@ import {
 
 import { APIError } from "../api/errors";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../components/layout/Screen";
 import { useAuth } from "../context/AuthContext";
 import { colors, radius, spacing } from "../theme";
 import type { RootStackParamList } from "../navigation/types";
@@ -43,6 +44,7 @@ function getRoleLabel(role?: string) {
 export function ProfileScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const topPadding = useScreenTopSpacing();
 
   const { user, artist, refreshProfile, signOut } = useAuth();
 
@@ -141,7 +143,7 @@ export function ProfileScreen() {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: topPadding }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl

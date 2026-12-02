@@ -13,6 +13,7 @@ import type { PodcastListeningHistoryItem } from "../../types/podcast";
 import { loadMix, loadMostPlayed, mixes, mixKey, personalKey, readCache, writeCache, type LastMix, type MixID } from "../../utils/homeMixes";
 import { Artwork } from "../music/Artwork";
 import { colors, radius, shadows } from "../../theme";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 
 type Personal = { lastMix: LastMix | null; podcast: PodcastListeningHistoryItem | null; favourite: ListeningHistoryItem | null };
 const empty: Personal = { lastMix: null, podcast: null, favourite: null };
@@ -87,7 +88,7 @@ export function PersonalHomeCards() {
       artwork: covers[id]?.image_url, color: id === "afromix" ? "#174D41" : "#713443",
       onPress: () => navigation.navigate("HomeMix", { mix: id }),
     })),
-    { title: "Last mix played", subtitle: data.lastMix ? `${data.lastMix.source.title || "Mix"} · ${data.lastMix.track.artist_name}` : emptyLabel("Play a mix to start"),
+    { title: "Last mix played", subtitle: data.lastMix ? `${formatDisplayLabel(data.lastMix.source.title) || "Mix"} · ${data.lastMix.track.artist_name}` : emptyLabel("Play a mix to start"),
       artwork: data.lastMix?.track.image_url, color: "#254D70", onPress: openLastMix },
     { title: "Last podcast", subtitle: data.podcast?.episode.title || emptyLabel("Find your next podcast"),
       artwork: data.podcast?.episode.artwork_url || data.podcast?.podcast.artwork_url, color: "#4338CA",

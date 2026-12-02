@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MusicTrack } from "../../types/music";
 
 import { colors, radius, shadows, spacing } from "../../theme";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 
 import { Artwork } from "./Artwork";
 
@@ -43,7 +44,7 @@ export function TrackCard({ track, onPress }: TrackCardProps) {
         {track.genre ? (
           <View style={styles.genrePill}>
             <Text numberOfLines={1} style={styles.meta}>
-              {track.genre}
+              {formatDisplayLabel(track.genre)}
             </Text>
           </View>
         ) : null}

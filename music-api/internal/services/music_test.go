@@ -129,6 +129,20 @@ func (f *fakeRepo) RecordLike(
 	return f.recordLikeResult, f.recordLikeErr
 }
 
+func (f *fakeRepo) CheckReelsSyncPermission(
+	ctx context.Context,
+	musicID int,
+	artistID *int64,
+) (bool, bool, error) {
+	if f.getByIDErr != nil {
+		return false, false, f.getByIDErr
+	}
+	track := f.getByIDResult
+	isOwner := artistID != nil && track.ArtistID != nil && *track.ArtistID == int(*artistID)
+	allowed := isOwner || track.AllowReelsSync
+	return allowed, isOwner, nil
+}
+
 func strptr(s string) *string {
 	return &s
 }

@@ -679,3 +679,38 @@ func (r *MusicRepository) listByArtistID(ctx context.Context, artistID int, incl
 
 	return tracks, nil
 }
+
+// CheckReelsSyncPermission queries whether a music track exists, is not moderated,
+// and whether synchronization is authorized for the given artist ID.
+func (r *MusicRepository) CheckReelsSyncPermission(
+	ctx context.Context,
+	musicID int,
+	artistID *int64,
+) (bool, bool, error) {
+	query := `
+		SELECT
+			artist_id,
+			COALESCE(allow_reels_sync, FALSE)
+		FROM music
+		WHERE id = $1
+		  AND NOT is_moderated
+	`
+
+	var (
+		trackArtistID *int64
+		allowSync     bool
+	)
+
+	err := r.DB.QueryRow(ctx, query, musicID).Scan(&trackArtistID, &allowSync)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, false, pgx.ErrNoRows
+		}
+		return false, false, err
+	}
+
+	isOwner := artistID != nil && trackArtistID != nil && *trackArtistID == *artistID
+	allowed := isOwner || allowSync
+
+	return allowed, isOwner, nil
+}

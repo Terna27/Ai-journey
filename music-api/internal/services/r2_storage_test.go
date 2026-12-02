@@ -20,6 +20,18 @@ type mockR2S3Client struct {
 	putCalls    []*s3.PutObjectInput
 	deleteCalls []*s3.DeleteObjectInput
 	headCalls   []*s3.HeadObjectInput
+	getObjectFn func(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error)
+	getCalls    []*s3.GetObjectInput
+}
+
+func (m *mockR2S3Client) GetObject(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	m.getCalls = append(m.getCalls, params)
+	if m.getObjectFn != nil {
+		return m.getObjectFn(ctx, params, optFns...)
+	}
+	return &s3.GetObjectOutput{
+		Body: io.NopCloser(bytes.NewReader(nil)),
+	}, nil
 }
 
 func (m *mockR2S3Client) PutObject(ctx context.Context, params *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error) {

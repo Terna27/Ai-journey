@@ -2,22 +2,24 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import { LinearGradient } from "expo-linear-gradient";
 import type { DiscoveryGenre } from "../../types/discovery";
 import { getGenrePalette } from "../../utils/genrePalette";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 
 type GenreCardProps = { genre: DiscoveryGenre; onPress?: () => void };
 
 export function GenreCard({ genre, onPress }: GenreCardProps) {
   const { width } = useWindowDimensions();
   const palette = getGenrePalette(genre.name);
+  const displayName = formatDisplayLabel(genre.name);
   return (
     <Pressable accessibilityRole="button"
-      accessibilityLabel={`Browse ${genre.name}, ${genre.track_count} ${genre.track_count === 1 ? "track" : "tracks"}`}
+      accessibilityLabel={`Browse ${displayName}, ${genre.track_count} ${genre.track_count === 1 ? "track" : "tracks"}`}
       onPress={onPress}
       style={({ pressed }) => [styles.card, width <= 480 && styles.smallCard, pressed && styles.pressed]}>
       <LinearGradient pointerEvents="none" colors={[palette.start, palette.end]}
         start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
       <View pointerEvents="none" style={[styles.corner, { backgroundColor: palette.accent }]} />
       <View style={styles.copy}>
-        <Text numberOfLines={1} style={styles.name}>{genre.name}</Text>
+        <Text numberOfLines={1} style={styles.name}>{displayName}</Text>
         <Text numberOfLines={1} style={styles.count}>
           {genre.track_count} {genre.track_count === 1 ? "track" : "tracks"}
         </Text>

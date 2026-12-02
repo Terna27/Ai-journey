@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { MusicTrack } from "../../types/music";
 import { colors, radius, spacing } from "../../theme";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 import { Artwork } from "./Artwork";
 
 type Props = {
@@ -70,7 +71,7 @@ export function CatalogTrackRow({
 
           {track.genre ? (
             <Text numberOfLines={1} style={styles.meta}>
-              {track.genre}
+              {formatDisplayLabel(track.genre)}
             </Text>
           ) : null}
         </View>

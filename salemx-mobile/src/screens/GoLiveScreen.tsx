@@ -41,6 +41,7 @@ import { uploadPodcastArtworkNative } from "../api/podcastArtworkNative";
 import { preparePodcastArtworkUpload } from "../utils/podcastArtworkUpload";
 import { APIError } from "../api/errors";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../components/layout/Screen";
 import { useAuth } from "../context/AuthContext";
 import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
@@ -631,13 +632,14 @@ export function GoLiveScreen() {
   }
 
   const selectedPodcast = selectedDetails?.podcast ?? null;
+  const topPadding = useScreenTopSpacing();
 
   return (
     <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
     <SchedulePicker mode={pickerMode} value={pickerValue} onChoose={chooseSchedule} onClose={()=>setPickerMode(null)}/>
     <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" scrollEventThrottle={16} onScroll={event=>{scrollOffset.current=event.nativeEvent.contentOffset.y}}
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: topPadding }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl

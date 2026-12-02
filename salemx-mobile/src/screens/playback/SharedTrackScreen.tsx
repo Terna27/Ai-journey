@@ -10,9 +10,11 @@ import { usePlayback } from '../../context/PlaybackContext';
 import { Artwork } from '../../components/music/Artwork';
 import { parseSharedMoment, formatLyricMoment } from '../../lib/lyricSharing';
 import { colors } from '../../theme';
+import { useScreenTopSpacing } from '../../components/layout/Screen';
 
 export const PENDING_SHARED_MOMENT = '@salemx:pending-shared-moment';
 export function SharedTrackScreen({ route, navigation }: NativeStackScreenProps<AppStackParamList, 'SharedTrack'>) {
+  const topPadding = useScreenTopSpacing();
   const [track, setTrack] = useState<MusicTrack | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -46,7 +48,7 @@ export function SharedTrackScreen({ route, navigation }: NativeStackScreenProps<
       navigation.navigate('Root');
     } catch { setError('Unable to start this song. Try again.'); }
   }
-  return <View style={styles.screen}>
+  return <View style={[styles.screen, { paddingTop: Math.max(24, topPadding) }]}>
     <Text style={styles.brand}>SALEM-X · SHARED LYRIC</Text>
     {!moment ? <Text style={styles.notice}>This song link is invalid.</Text> : <>
       {loading && <ActivityIndicator color={colors.primaryOrange} />}

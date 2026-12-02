@@ -6,6 +6,7 @@ import type { NativeStackScreenProps as AppNativeStackScreenProps } from "@react
 import { VideoView, useVideoPlayer } from "expo-video";
 
 import { PlatformBrand } from "../../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../../components/layout/Screen";
 import { colors, radius, spacing } from "../../theme";
 import type { RootStackParamList } from "../../navigation/types";
 import type { AppStackParamList } from "../../navigation/AppNavigator";
@@ -19,6 +20,7 @@ const authVideoURL =
   process.env.EXPO_PUBLIC_AUTH_BACKGROUND_VIDEO_URL?.trim() || null;
 
 export function LoginGateScreen({ navigation, route }: Props) {
+  const topPadding = useScreenTopSpacing();
   const message =
     route.params?.message ?? "Create a free account or log in to continue.";
 
@@ -56,7 +58,7 @@ export function LoginGateScreen({ navigation, route }: Props) {
         style={[StyleSheet.absoluteFill, styles.videoFade]}
       />
 
-      <View style={styles.brand}>
+      <View style={[styles.brand, { top: topPadding }]}>
         <PlatformBrand />
       </View>
 

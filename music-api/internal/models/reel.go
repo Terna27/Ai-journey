@@ -58,6 +58,10 @@ type Reel struct {
 	ProcessingStatus ReelProcessingStatus `json:"processing_status"`
 	ModerationStatus ReelModerationStatus `json:"moderation_status"`
 
+	RenderAttempts int     `json:"render_attempts,omitempty"`
+	RenderError    *string `json:"render_error,omitempty"`
+	EditManifest   *string `json:"edit_manifest,omitempty"`
+
 	PublishedAt *time.Time `json:"published_at,omitempty"`
 
 	ViewCount    int64 `json:"view_count"`
@@ -71,12 +75,29 @@ type Reel struct {
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
+type ReelLiveBroadcast struct {
+	SessionID        string    `json:"session_id"`
+	Status           string    `json:"status"`
+	Title            string    `json:"title"`
+	EpisodeID        int64     `json:"episode_id"`
+	EpisodeTitle     string    `json:"episode_title"`
+	PodcastTitle     string    `json:"podcast_title"`
+	ArtworkURL       *string   `json:"artwork_url,omitempty"`
+	ScheduledStartAt time.Time `json:"scheduled_start_at"`
+	// TotalListenerEntries records cumulative token-authorized entry issuances from
+	// podcast_live_listeners. It represents total historical entries, not verified
+	// real-time concurrent attendees.
+	TotalListenerEntries int64 `json:"total_listener_entries"`
+}
+
 type ReelFeedItem struct {
 	Reel Reel `json:"reel"`
 
 	Creator *ReelCreatorSummary `json:"creator,omitempty"`
 	Artist  *ReelArtistSummary  `json:"artist,omitempty"`
 	Music   *ReelMusicSummary   `json:"music,omitempty"`
+
+	LiveBroadcast *ReelLiveBroadcast `json:"live_broadcast"`
 
 	Viewer ReelViewerState `json:"viewer"`
 }
@@ -111,4 +132,52 @@ type ReelFeedResponse struct {
 	Items      []ReelFeedItem `json:"items"`
 	NextCursor *string        `json:"next_cursor,omitempty"`
 	HasMore    bool           `json:"has_more"`
+}
+
+type ReelEditClip struct {
+	URL      string  `json:"url"`
+	PublicID *string `json:"public_id,omitempty"`
+	StartMS  int64   `json:"start_ms"`
+	EndMS    int64   `json:"end_ms"`
+	Speed    float64 `json:"speed"`
+	Volume   float64 `json:"volume"`
+	IsMuted  bool    `json:"is_muted"`
+}
+
+type ReelEditTextOverlay struct {
+	ID        string  `json:"id"`
+	Text      string  `json:"text"`
+	FontSize  int     `json:"font_size"`
+	Color     string  `json:"color"`
+	PositionX float64 `json:"position_x"`
+	PositionY float64 `json:"position_y"`
+	StartMS   int64   `json:"start_ms"`
+	EndMS     int64   `json:"end_ms"`
+}
+
+type ReelEditSticker struct {
+	ID        string  `json:"id"`
+	Emoji     string  `json:"emoji"`
+	PositionX float64 `json:"position_x"`
+	PositionY float64 `json:"position_y"`
+	Scale     float64 `json:"scale"`
+	StartMS   int64   `json:"start_ms"`
+	EndMS     int64   `json:"end_ms"`
+}
+
+type ReelEditAudioTrack struct {
+	MusicID  *int64  `json:"music_id,omitempty"`
+	StartMS  int64   `json:"start_ms"`   // Project timeline start (ms)
+	EndMS    int64   `json:"end_ms"`     // Project timeline end (ms)
+	OffsetMS int64   `json:"offset_ms"`  // Source song offset start (ms)
+	Volume   float64 `json:"volume"`     // Music volume level (0 to 1)
+}
+
+type ReelEditManifest struct {
+	Clips           []ReelEditClip        `json:"clips,omitempty"`
+	Filter          string                `json:"filter,omitempty"`
+	FilterIntensity *float64              `json:"filter_intensity,omitempty"`
+	TextOverlays    []ReelEditTextOverlay `json:"text_overlays,omitempty"`
+	Stickers        []ReelEditSticker     `json:"stickers,omitempty"`
+	AudioTrack      *ReelEditAudioTrack   `json:"audio_track,omitempty"`
 }

@@ -190,7 +190,7 @@ export function LiveRoomScreen({ route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: "center", paddingTop: spacing.lg },
+  hero: { alignItems: "center" },
   badge: {
     marginTop: spacing.lg,
     paddingHorizontal: 10,

@@ -1,4 +1,3 @@
-import { REEL_TOP_SPACING } from "../styles/reelLayout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -14,6 +13,9 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useScreenTopSpacing } from "../components/layout/Screen";
+import { resolveScreenTopPadding } from "../components/layout/screenSpacing";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { VideoView, useVideoPlayer } from "expo-video";
@@ -251,6 +253,12 @@ function MyReelPlayer({
     }
   };
 
+  const insets = useSafeAreaInsets();
+  const modalTopPadding = resolveScreenTopPadding({
+    insetTop: insets.top,
+    headerShown: false,
+  });
+
   if (!item) {
     return null;
   }
@@ -319,6 +327,7 @@ function MyReelPlayer({
           onPress={onClose}
           style={({ pressed }) => [
             styles.closeButton,
+            { top: modalTopPadding },
             pressed && styles.pressed,
           ]}
         >
@@ -369,6 +378,11 @@ function SalemxReelInsightsPanel({
   item: ReelFeedItem;
   onClose: () => void;
 }) {
+  const insets = useSafeAreaInsets();
+  const modalTopPadding = resolveScreenTopPadding({
+    insetTop: insets.top,
+    headerShown: false,
+  });
   const reel = item.reel;
   const metrics = [
     ["Views", reel.view_count],
@@ -379,7 +393,7 @@ function SalemxReelInsightsPanel({
   ] as const;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "#000000", padding: 20, paddingTop: 64 }}>
+      <View style={{ flex: 1, backgroundColor: "#000000", padding: 20, paddingTop: modalTopPadding }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close Insights"
           onPress={onClose} style={{ alignSelf: "flex-end", padding: 12 }}>
           <Text style={{ color: "#FFFFFF", fontSize: 18 }}>Close ×</Text>
@@ -415,6 +429,12 @@ function SalemxReelInsightsPanel({
 export function MyReelsScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const topPadding = useScreenTopSpacing();
+  const insets = useSafeAreaInsets();
+  const modalTopPadding = resolveScreenTopPadding({
+    insetTop: insets.top,
+    headerShown: false,
+  });
   const { user, artist } = useAuth();
 
   const { width: screenWidth } = useWindowDimensions();
@@ -688,7 +708,7 @@ export function MyReelsScreen() {
   );
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingTop: topPadding }]}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -827,7 +847,7 @@ export function MyReelsScreen() {
       </Modal>
       <Modal visible={profileInsightsOpen} animationType="slide"
         onRequestClose={() => setProfileInsightsOpen(false)}>
-        <View style={styles.profileInsightsScreen}>
+        <View style={[styles.profileInsightsScreen, { paddingTop: modalTopPadding }]}>
           <Pressable accessibilityRole="button" onPress={() => setProfileInsightsOpen(false)}
             style={styles.profileInsightsClose}>
             <Text style={styles.profileActionText}>Close ×</Text>
@@ -916,7 +936,6 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: "#000000",
-    paddingTop: REEL_TOP_SPACING,
   },
 
   header: {

@@ -13,6 +13,7 @@ import {
 
 import { APIError } from "../../api/errors";
 import { PlatformBrand } from "../../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../../components/layout/Screen";
 import {
   EmailVerificationRequiredError,
   useAuth,
@@ -23,6 +24,7 @@ import { colors, radius, spacing } from "../../theme";
 type Props = NativeStackScreenProps<AuthStackParamList, "Login">;
 
 export function LoginScreen({ navigation }: Props) {
+  const topPadding = useScreenTopSpacing();
   const { signIn } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -89,7 +91,7 @@ export function LoginScreen({ navigation }: Props) {
       style={styles.screen}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-      <View style={styles.content}>
+      <View style={[styles.content, { paddingTop: Math.max(spacing.xxxl, topPadding) }]}>
         <View style={styles.brand}>
           <PlatformBrand />
         </View>
