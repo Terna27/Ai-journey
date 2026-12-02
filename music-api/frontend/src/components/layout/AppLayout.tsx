@@ -334,9 +334,9 @@ function AppLayout() {
           <div className="compact-download">
             <a
             href={APP_DOWNLOAD_URL}
-            download="salemx-mobile.apk"
+            download="salemx-mobile-v1.0.3-arm64-release.apk"
             className="nav-link download-sidebar-link"
-            title="Download Salem-X Mobile (salemx-mobile Android App)"
+            title="Download Salem-X Mobile v1.0.3 (arm64, 30.11 MB)"
           >
 <svg className="compact-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg>
 <span className="compact-nav-label">Salem-X Mobile</span>

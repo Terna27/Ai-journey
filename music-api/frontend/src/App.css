@@ -14210,8 +14210,22 @@ body {
   border-radius: 999px;
   font-size: 14px;
   font-weight: 650;
+  text-decoration: none;
   cursor: pointer;
   transition: all 0.2s ease;
+}
+
+.app-download-compat-note {
+  margin: -14px 0 22px;
+  max-width: 620px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.app-download-compat-note a {
+  color: #ff8a00;
+  text-decoration: underline;
 }
 
 .app-download-secondary-btn:hover {

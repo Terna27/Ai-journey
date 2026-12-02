@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { APP_DOWNLOAD_URL } from "../../lib/api";
+import { APP_DOWNLOAD_URL, APP_UNIVERSAL_DOWNLOAD_URL } from "../../lib/api";
 
 export default function AppDownloadSection() {
   const [showQrModal, setShowQrModal] = useState(false);
@@ -40,9 +40,9 @@ export default function AppDownloadSection() {
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                   <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.551 0 .9993.4482.9993.9993.0001.5511-.4483.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 0 0-.1521-.5676.416.416 0 0 0-.5676.1521l-2.0223 3.503C15.5802 8.4116 13.8407 8.125 12 8.125s-3.5802.2866-5.1368.8247L4.8409 5.4467a.4161.4161 0 0 0-.5676-.1521.4157.4157 0 0 0-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.825h24c-.3432-4.1661-2.6889-7.6383-6.1185-9.5036" />
                 </svg>
-                salemx-mobile APK
+                salemx-mobile arm64 APK
               </span>
-              <span className="app-version-badge">v1.0.2 Standalone Android App</span>
+              <span className="app-version-badge">v1.0.3 (Build 7) · arm64 · 30.11 MB</span>
             </div>
 
             <h2>Salem-X Mobile: Listen, stream &amp; connect on the go</h2>
@@ -69,7 +69,7 @@ export default function AppDownloadSection() {
             <div className="app-download-actions">
               <a
                 href={APP_DOWNLOAD_URL}
-                download="salemx-mobile.apk"
+                download="salemx-mobile-v1.0.3-arm64-release.apk"
                 className="app-download-primary-btn"
                 id="home-download-apk-btn"
               >
@@ -88,8 +88,18 @@ export default function AppDownloadSection() {
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                <span>Download Salem-X Mobile</span>
-                <span className="app-btn-meta">salemx-mobile.apk</span>
+                <span>Download Salem-X Mobile (arm64)</span>
+                <span className="app-btn-meta">v1.0.3 · 30.11 MB</span>
+              </a>
+
+              <a
+                href={APP_UNIVERSAL_DOWNLOAD_URL}
+                download="salemx-mobile-v1.0.2-release.apk"
+                className="app-download-secondary-btn"
+                id="home-download-universal-apk-btn"
+                title="Compatibility download for older 32-bit or non-arm64 Android devices"
+              >
+                <span>Compatibility: Universal APK (v1.0.2 · 166.81 MB)</span>
               </a>
 
               <button
@@ -126,10 +136,17 @@ export default function AppDownloadSection() {
               </button>
             </div>
 
+            <p className="app-download-compat-note">
+              Recommended for modern Android phones: <strong>v1.0.3 arm64 (30.11 MB)</strong>. Need wider legacy hardware support? Use the{" "}
+              <a href={APP_UNIVERSAL_DOWNLOAD_URL} download="salemx-mobile-v1.0.2-release.apk">
+                Universal APK compatibility download (v1.0.2, 166.81 MB)
+              </a>.
+            </p>
+
             <div className="app-install-guide">
               <span className="app-install-guide-title">How to Install Salem-X Mobile:</span>
               <ol className="app-install-steps">
-                <li>Download <strong>salemx-mobile.apk</strong> directly to your phone.</li>
+                <li>Download <strong>salemx-mobile-v1.0.3-arm64-release.apk</strong> (arm64, 30.11 MB) directly to your phone.</li>
                 <li>Tap the downloaded file in your browser or <strong>Downloads</strong> folder.</li>
                 <li>When prompted by Android, toggle <em>&quot;Allow from this source&quot;</em>.</li>
                 <li>Tap <strong>Install</strong>, then open Salem-X Mobile to access your music!</li>
@@ -165,7 +182,7 @@ export default function AppDownloadSection() {
               ✕
             </button>
             <h3>Scan to Download Salem-X Mobile</h3>
-            <p>Scan with your phone&apos;s camera to download <strong>salemx-mobile.apk</strong> directly to your device.</p>
+            <p>Scan with your phone&apos;s camera to download <strong>v1.0.3 (arm64 · 30.11 MB)</strong> directly to your device.</p>
             <div className="app-modal-qr-box">
               <img
                 src="/apk-qr.png"
@@ -176,11 +193,19 @@ export default function AppDownloadSection() {
             <div className="app-modal-actions">
               <a
                 href={APP_DOWNLOAD_URL}
-                download="salemx-mobile.apk"
+                download="salemx-mobile-v1.0.3-arm64-release.apk"
                 className="primary-button"
                 style={{ textDecoration: "none" }}
               >
-                📥 Direct Download salemx-mobile.apk
+                📥 Download arm64 APK (v1.0.3 · 30.11 MB)
+              </a>
+              <a
+                href={APP_UNIVERSAL_DOWNLOAD_URL}
+                download="salemx-mobile-v1.0.2-release.apk"
+                className="secondary-button"
+                style={{ textDecoration: "none" }}
+              >
+                Compatibility: Universal APK (v1.0.2 · 166.81 MB)
               </a>
               <button
                 type="button"
