@@ -20,7 +20,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.salemx.music",
-      "versionCode": 6,
+      "versionCode": 7,
       "permissions": [
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.CAMERA",
@@ -74,7 +74,8 @@
       "expo-font",
       "expo-sharing",
       "expo-iap",
-      "./plugins/withSalemxReelTrimmer"
+      "./plugins/withSalemxReelTrimmer",
+      "./plugins/withRemoveSystemAlertWindow"
     ],
     "extra": {
       "eas": {
