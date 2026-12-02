@@ -31,6 +31,8 @@ const withSalemxTrimmerSource = (config) => {
     'android',
     async (modConfig) => {
       const projectRoot = modConfig.modRequest.projectRoot;
+      const androidPackage = modConfig.android?.package || 'com.salemx.music';
+      const packageSegments = androidPackage.split('.').filter(Boolean);
       const targetDir = path.join(
         projectRoot,
         'android',
@@ -38,16 +40,19 @@ const withSalemxTrimmerSource = (config) => {
         'src',
         'main',
         'java',
-        'com',
-        'salemx',
-        'music'
+        ...packageSegments
       );
       const targetFile = path.join(targetDir, 'SalemxReelTrimmer.kt');
       const sourceFile = path.join(projectRoot, 'plugins', 'SalemxReelTrimmer.kt');
 
-      if (fs.existsSync(sourceFile) && !fs.existsSync(targetFile)) {
+      if (fs.existsSync(sourceFile)) {
         fs.mkdirSync(targetDir, { recursive: true });
-        fs.copyFileSync(sourceFile, targetFile);
+        const sourceContents = fs.readFileSync(sourceFile, 'utf8');
+        const updatedContents = sourceContents.replace(
+          /^package\s+[^\r\n]+/m,
+          `package ${androidPackage}`
+        );
+        fs.writeFileSync(targetFile, updatedContents, 'utf8');
       }
       return modConfig;
     },
