@@ -72,3 +72,26 @@ func TestDownloadApp_ServeLocalFile(t *testing.T) {
 		t.Fatalf("expected Content-Type application/vnd.android.package-archive, got %s", ct)
 	}
 }
+
+func TestDownloadApp_UniversalCompatibilityRedirect(t *testing.T) {
+	os.Unsetenv("SALEMX_APK_URL")
+	os.Unsetenv("SALEMX_APK_PATH")
+
+	h := &MusicHandler{}
+	for _, target := range []string{
+		"/salemx.apk?arch=universal",
+		"/salemx-mobile-universal.apk",
+		"/salemx-mobile-v1.0.2-release.apk",
+	} {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		rr := httptest.NewRecorder()
+		h.DownloadApp(rr, req)
+
+		if rr.Code != http.StatusFound {
+			t.Fatalf("%s: expected status 302, got %d", target, rr.Code)
+		}
+		if loc := rr.Header().Get("Location"); loc != universalSalemXMobileAPKURL {
+			t.Fatalf("%s: expected redirect to %s, got %s", target, universalSalemXMobileAPKURL, loc)
+		}
+	}
+}
