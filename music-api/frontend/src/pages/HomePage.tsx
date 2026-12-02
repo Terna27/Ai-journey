@@ -983,10 +983,10 @@ function HomePage() {
         <div className="topbar-actions">
           <a
             href={APP_DOWNLOAD_URL}
-            download="salemx-mobile.apk"
+            download="salemx-mobile-v1.0.3-arm64-release.apk"
             className="download-topbar-button"
-            title="Download Salem-X Mobile (salemx-mobile Android App)"
-            aria-label="Download Salem-X Mobile"
+            title="Download Salem-X Mobile v1.0.3 (arm64, 30.11 MB)"
+            aria-label="Download Salem-X Mobile v1.0.3 (arm64, 30.11 MB)"
           >
             <svg
               viewBox="0 0 24 24"
