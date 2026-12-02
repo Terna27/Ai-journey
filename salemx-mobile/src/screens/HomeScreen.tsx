@@ -44,6 +44,8 @@ import { MoodFeatureCard } from "../components/discovery/MoodFeatureCard";
 
 import { SectionHeader } from "../components/discovery/SectionHeader";
 
+import { HorizontalCarousel } from "../components/discovery/HorizontalCarousel";
+
 import { FeaturedMusicCard } from "../components/discovery/FeaturedMusicCard";
 
 import { PlatformBrand } from "../components/layout/PlatformBrand";
@@ -937,38 +939,37 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
               onActionPress={() => navigation.navigate("RecentlyPlayed")}
             />
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.horizontalList}
-            >
-              {listeningHistory.map((item) => (
-                <TrackCard
-                  key={item.music.id}
-                  track={item.music}
-                  onPress={() => {
-                    if (authStatus !== "authenticated") {
-                      navigation.navigate("LoginGate", {
-                        message: "Sign in to play music on Salem-X.",
-                      });
-                      return;
-                    }
+            <HorizontalCarousel>
+              {(cardWidth) =>
+                listeningHistory.map((item) => (
+                  <TrackCard
+                    key={item.music.id}
+                    track={item.music}
+                    width={cardWidth}
+                    onPress={() => {
+                      if (authStatus !== "authenticated") {
+                        navigation.navigate("LoginGate", {
+                          message: "Sign in to play music on Salem-X.",
+                        });
+                        return;
+                      }
 
-                    playTrackQueue({
-                      track: item.music,
-                      queue: listeningHistory.map(
-                        (historyItem) => historyItem.music,
-                      ),
-                      source: {
-                        type: "home",
-                        id: "recently-played",
-                        title: "Recently played",
-                      },
-                    });
-                  }}
-                />
-              ))}
-            </ScrollView>
+                      playTrackQueue({
+                        track: item.music,
+                        queue: listeningHistory.map(
+                          (historyItem) => historyItem.music,
+                        ),
+                        source: {
+                          type: "home",
+                          id: "recently-played",
+                          title: "Recently played",
+                        },
+                      });
+                    }}
+                  />
+                ))
+              }
+            </HorizontalCarousel>
           </>
         ) : null}
 
@@ -1058,23 +1059,22 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
               subtitle="Artists listeners are discovering"
             />
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.horizontalList}
-            >
-              {discovery.popular_artists.map((artist) => (
-                <ArtistCard
-                  key={artist.id}
-                  artist={artist}
-                  onPress={() => {
-                    navigation.navigate("ArtistDetails", {
-                      artistID: artist.id,
-                    });
-                  }}
-                />
-              ))}
-            </ScrollView>
+            <HorizontalCarousel>
+              {(cardWidth) =>
+                discovery.popular_artists.map((artist) => (
+                  <ArtistCard
+                    key={artist.id}
+                    artist={artist}
+                    width={cardWidth}
+                    onPress={() => {
+                      navigation.navigate("ArtistDetails", {
+                        artistID: artist.id,
+                      });
+                    }}
+                  />
+                ))
+              }
+            </HorizontalCarousel>
           </>
         ) : null}
 
@@ -1357,12 +1357,6 @@ const styles = StyleSheet.create({
 
   stateSpacing: {
     marginTop: spacing.xl,
-  },
-
-  horizontalList: {
-    gap: spacing.md,
-    paddingRight: spacing.lg,
-    paddingVertical: 6,
   },
 
   pressed: {

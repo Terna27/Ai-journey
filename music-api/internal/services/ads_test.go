@@ -1,8 +1,15 @@
 package services
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
 	"os"
+	"strings"
 	"testing"
+
+	"music-api/internal/models"
 )
 
 func TestValidateDestinationURL(t *testing.T) {
@@ -199,4 +206,83 @@ func TestValidateR2StorageKey_CampaignFolder(t *testing.T) {
 	if err := ValidateR2StorageKey(oldKey, advID, campaignID); err == nil {
 		t.Fatalf("expected error for key without advertiser prefix %q, got nil", oldKey)
 	}
+}
+
+func TestPrepareCreativeMediaUpload_MP3AudioValidationAndStorage(t *testing.T) {
+	id3MP3 := append([]byte("ID3\x03\x00\x00\x00\x00\x00\x00"), bytes.Repeat([]byte{0xFF, 0xFB, 0x90, 0x00}, 64)...)
+	frameSyncMP3 := bytes.Repeat([]byte{0xFF, 0xFB, 0x90, 0x00}, 64)
+
+	t.Run("accepts ID3-tagged MP3 and stores as audio creative via R2StorageService", func(t *testing.T) {
+		mediaType, mimeType, outName, reader, err := prepareCreativeMediaUpload(
+			bytes.NewReader(id3MP3),
+			"Test Voice Ad.mp3",
+			"audio/mpeg",
+		)
+		if err != nil {
+			t.Fatalf("expected valid ID3 MP3, got error: %v", err)
+		}
+		if mediaType != models.MediaTypeAudio {
+			t.Fatalf("expected mediaType %q, got %q", models.MediaTypeAudio, mediaType)
+		}
+		if mimeType != "audio/mpeg" {
+			t.Fatalf("expected mimeType audio/mpeg, got %q", mimeType)
+		}
+
+		storage := NewTestR2StorageService("https://media.salemx.com.ng", "salemx-test")
+		res, err := storage.UploadAudio(context.Background(), reader, outName, "ads/10/25")
+		if err != nil {
+			t.Fatalf("UploadAudio failed: %v", err)
+		}
+		if !strings.HasPrefix(res.Key, "ads/10/25/") || !strings.HasSuffix(res.Key, ".mp3") {
+			t.Fatalf("unexpected R2 object key %q", res.Key)
+		}
+		if err := ValidateR2StorageKey(res.Key, 10, 25); err != nil {
+			t.Fatalf("ValidateR2StorageKey failed for %q: %v", res.Key, err)
+		}
+		if err := ValidateCreativeMediaURL(res.URL); err != nil {
+			t.Fatalf("ValidateCreativeMediaURL failed for %q: %v", res.URL, err)
+		}
+	})
+
+	t.Run("accepts raw MPEG frame-sync MP3 with audio/mp3 or octet-stream content type", func(t *testing.T) {
+		for _, ct := range []string{"audio/mp3", "application/octet-stream", ""} {
+			mediaType, mimeType, _, reader, err := prepareCreativeMediaUpload(
+				bytes.NewReader(frameSyncMP3),
+				"spot.mp3",
+				ct,
+			)
+			if err != nil {
+				t.Fatalf("expected MP3 with content-type %q to pass, got: %v", ct, err)
+			}
+			if mediaType != models.MediaTypeAudio || mimeType != "audio/mpeg" {
+				t.Fatalf("unexpected result for %q: mediaType=%q mimeType=%q", ct, mediaType, mimeType)
+			}
+			allBytes, err := io.ReadAll(reader)
+			if err != nil || !bytes.Equal(allBytes, frameSyncMP3) {
+				t.Fatalf("expected full byte-for-byte MP3 stream preserved")
+			}
+		}
+	})
+
+	t.Run("rejects empty, disguised, or non-MP3 audio files", func(t *testing.T) {
+		cases := []struct {
+			name string
+			data []byte
+			file string
+			ct   string
+		}{
+			{"empty mp3", []byte{}, "empty.mp3", "audio/mpeg"},
+			{"disguised wav as mp3", []byte("RIFF\x00\x00\x00\x00WAVEfmt "), "fake.mp3", "audio/mpeg"},
+			{"plain text as mp3", []byte("not really an mp3 file"), "notes.mp3", "audio/mpeg"},
+			{"wav file", []byte("RIFF\x00\x00\x00\x00WAVEfmt "), "spot.wav", "audio/wav"},
+			{"ogg file", []byte("OggS\x00\x02"), "spot.ogg", "audio/ogg"},
+		}
+
+		for _, tc := range cases {
+			_, _, _, _, err := prepareCreativeMediaUpload(bytes.NewReader(tc.data), tc.file, tc.ct)
+			if err == nil || !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("%s: expected ErrInvalidInput, got %v", tc.name, err)
+			}
+		}
+	})
 }

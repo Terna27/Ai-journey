@@ -90,6 +90,57 @@ func TestAdDelivery_GetDelivery(t *testing.T) {
 			t.Fatalf("expected public fields populated, got %+v", ad)
 		}
 	})
+
+	t.Run("music_audio_interstitial delivers approved MP3 audio creative", func(t *testing.T) {
+		dur := 8.0
+		audioSvc := &fakeAdDeliveryService{
+			getEligibleAdsFn: func(ctx context.Context, placement string, excludeCampaignIDs []int64, limit int) (*models.AdDeliveryResponse, error) {
+				if placement != "music_audio_interstitial" {
+					t.Fatalf("unexpected placement %q", placement)
+				}
+				return &models.AdDeliveryResponse{
+					Placement: placement,
+					Ads: []models.AdDeliveryItem{
+						{
+							AdID:            "ad_10_52",
+							CampaignID:      10,
+							CreativeID:      52,
+							PlacementID:     1,
+							Placement:       "music_audio_interstitial",
+							Name:            "8s Test Voice Clip",
+							MediaType:       models.MediaTypeAudio,
+							MIMEType:        "audio/mpeg",
+							MediaURL:        "https://media.salemx.com.ng/ads/1/10/test-voice.mp3",
+							DurationSeconds: &dur,
+							DestinationURL:  "https://salemx.com.ng",
+							CTALabel:        "Visit Site",
+							AdvertiserName:  "SalemX",
+						},
+					},
+				}, nil
+			},
+		}
+		audioHandler := NewAdDeliveryHandler(audioSvc)
+		req := httptest.NewRequest("GET", "/api/v1/ads/delivery?placement=music_audio_interstitial", nil)
+		w := httptest.NewRecorder()
+		audioHandler.GetDelivery(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+
+		var resp models.AdDeliveryResponse
+		if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if len(resp.Ads) != 1 {
+			t.Fatalf("expected 1 audio ad, got %d", len(resp.Ads))
+		}
+		ad := resp.Ads[0]
+		if ad.Placement != "music_audio_interstitial" || ad.MediaType != models.MediaTypeAudio || ad.MIMEType != "audio/mpeg" {
+			t.Fatalf("unexpected audio ad payload: %+v", ad)
+		}
+	})
 }
 
 func TestAdDelivery_RecordEvent(t *testing.T) {

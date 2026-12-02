@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/mail"
 	"net/url"
 	"os"
@@ -729,6 +731,87 @@ func (s *adsService) ListCampaignPayments(ctx context.Context, userID int, campa
 	return s.paymentRepo.ListByCampaignID(ctx, campaignID)
 }
 
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+func isMP3ContentType(ct string) bool {
+	switch ct {
+	case "audio/mpeg", "audio/mp3", "audio/x-mpeg", "audio/x-mp3", "audio/mpeg3", "audio/x-mpeg-3":
+		return true
+	default:
+		return false
+	}
+}
+
+func prepareCreativeMediaUpload(
+	file io.Reader,
+	filename string,
+	contentType string,
+) (mediaType string, normalizedMIME string, normalizedFilename string, reader io.Reader, err error) {
+	ext := strings.ToLower(strings.TrimSpace(filepath.Ext(filename)))
+	cleanCT := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+
+	switch {
+	case ext == ".mp3" || isMP3ContentType(cleanCT):
+		if ext != "" && ext != ".mp3" {
+			return "", "", "", nil, fmt.Errorf("%w: audio creatives must use the .mp3 extension", ErrInvalidInput)
+		}
+		if cleanCT != "" && cleanCT != "application/octet-stream" && !isMP3ContentType(cleanCT) {
+			return "", "", "", nil, fmt.Errorf("%w: audio creative content type %q is not a supported MP3 type", ErrInvalidInput, cleanCT)
+		}
+
+		header := make([]byte, 512)
+		n, readErr := io.ReadFull(file, header)
+		if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
+			return "", "", "", nil, fmt.Errorf("failed to read audio file header: %w", readErr)
+		}
+		header = header[:n]
+		if len(header) == 0 {
+			return "", "", "", nil, fmt.Errorf("%w: audio file is empty", ErrInvalidInput)
+		}
+
+		detected := http.DetectContentType(header)
+		if detected != "audio/mpeg" && !hasID3Signature(header) && !hasMPEGFrameSync(header) {
+			return "", "", "", nil, fmt.Errorf("%w: audio content does not match a valid MP3 file", ErrInvalidInput)
+		}
+
+		outName := strings.TrimSpace(filename)
+		if outName == "" {
+			outName = "voice-ad.mp3"
+		} else if ext == "" {
+			outName += ".mp3"
+		}
+
+		return models.MediaTypeAudio, "audio/mpeg", outName, io.MultiReader(bytes.NewReader(header), file), nil
+
+	case strings.HasPrefix(cleanCT, "audio/") || ext == ".wav" || ext == ".ogg" || ext == ".m4a" || ext == ".aac" || ext == ".flac":
+		return "", "", "", nil, fmt.Errorf("%w: audio creatives must be MP3 (.mp3) files", ErrInvalidInput)
+
+	case strings.HasPrefix(cleanCT, "image/"):
+		return models.MediaTypeImage, cleanCT, filename, file, nil
+
+	case strings.HasPrefix(cleanCT, "video/"):
+		return models.MediaTypeVideo, cleanCT, filename, file, nil
+
+	default:
+		if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" {
+			return models.MediaTypeImage, "image/" + strings.TrimPrefix(ext, "."), filename, file, nil
+		}
+		if ext == ".mp4" || ext == ".webm" || ext == ".mov" {
+			return models.MediaTypeVideo, "video/mp4", filename, file, nil
+		}
+		return "", "", "", nil, fmt.Errorf("%w: creative must be an image (jpg, png, webp), video (mp4, webm), or MP3 audio (.mp3)", ErrInvalidInput)
+	}
+}
+
 func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error) {
 	if file == nil {
 		return nil, errors.New("file is required")
@@ -749,25 +832,11 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 		return nil, err
 	}
 
-	cleanCT := strings.ToLower(strings.TrimSpace(contentType))
-	var mediaType string
-	switch {
-	case strings.HasPrefix(cleanCT, "image/"):
-		mediaType = "image"
-	case strings.HasPrefix(cleanCT, "video/"):
-		mediaType = "video"
-	default:
-		ext := strings.ToLower(filepath.Ext(filename))
-		if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" {
-			mediaType = "image"
-			cleanCT = "image/" + strings.TrimPrefix(ext, ".")
-		} else if ext == ".mp4" || ext == ".webm" || ext == ".mov" {
-			mediaType = "video"
-			cleanCT = "video/mp4"
-		} else {
-			return nil, fmt.Errorf("%w: creative must be an image (jpg, png, webp) or video (mp4, webm)", ErrInvalidInput)
-		}
+	mediaType, cleanCT, uploadFilename, preparedReader, err := prepareCreativeMediaUpload(file, filename, contentType)
+	if err != nil {
+		return nil, err
 	}
+	counted := &countingReader{r: preparedReader}
 
 	folder := fmt.Sprintf("ads/%d/%d", campaign.AdvertiserID, campaignID)
 	var publicURL, r2Key, r2Bucket string
@@ -775,10 +844,13 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 
 	if s.mediaStorage != nil {
 		var uploadRes MediaUploadResult
-		if mediaType == "video" {
-			uploadRes, err = s.mediaStorage.UploadVideo(ctx, file, filename, folder)
-		} else {
-			uploadRes, err = s.mediaStorage.UploadImage(ctx, file, filename, folder)
+		switch mediaType {
+		case models.MediaTypeVideo:
+			uploadRes, err = s.mediaStorage.UploadVideo(ctx, counted, uploadFilename, folder)
+		case models.MediaTypeAudio:
+			uploadRes, err = s.mediaStorage.UploadAudio(ctx, counted, uploadFilename, folder)
+		default:
+			uploadRes, err = s.mediaStorage.UploadImage(ctx, counted, uploadFilename, folder)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("storage upload failed: %w", err)
@@ -793,19 +865,23 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 			r2Bucket = s.mediaStorage.BucketName()
 		}
 		sizeBytes = uploadRes.SizeBytes
-		if sizeBytes < 0 {
-			sizeBytes = 0
+		if sizeBytes <= 0 {
+			sizeBytes = counted.n
 		}
 	} else {
 		tokenBytes := make([]byte, 8)
 		_, _ = rand.Read(tokenBytes)
 		randToken := hex.EncodeToString(tokenBytes)
-		cleanBase := sanitizeFilenamePart(strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename)))
-		ext := filepath.Ext(filename)
+		cleanBase := sanitizeFilenamePart(strings.TrimSuffix(filepath.Base(uploadFilename), filepath.Ext(uploadFilename)))
+		ext := filepath.Ext(uploadFilename)
 		r2Key = fmt.Sprintf("%s/%s-%s%s", folder, randToken, cleanBase, ext)
 		r2Bucket = "salemx-r2"
 		publicURL = fmt.Sprintf("https://pub-salemx.r2.dev/%s", r2Key)
-		sizeBytes = 1024
+		if _, err := io.Copy(io.Discard, counted); err == nil && counted.n > 0 {
+			sizeBytes = counted.n
+		} else {
+			sizeBytes = 1024
+		}
 	}
 
 	if err := ValidateR2StorageKey(r2Key, campaign.AdvertiserID, campaignID); err != nil {

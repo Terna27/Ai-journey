@@ -290,9 +290,16 @@ export default function AdvertiserDashboardPage() {
                       <strong>{formatMoney(c.budget_amount, c.currency)}</strong>
                     </td>
                     <td>
-                      <span className={`ad-badge ad-badge-${c.status}`}>
-                        {c.status.replace(/_/g, ' ')}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span className={`ad-badge ad-badge-${c.status}`}>
+                          {c.status.replace(/_/g, ' ')}
+                        </span>
+                        {c.payment_exempt && (
+                          <span className="ad-badge ad-badge-active" style={{ fontSize: '0.68rem' }}>
+                            Payment exempt
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>
                       {c.start_date

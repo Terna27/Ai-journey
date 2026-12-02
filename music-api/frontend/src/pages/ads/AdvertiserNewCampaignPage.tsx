@@ -7,6 +7,11 @@ import {
   getAdvertisingPlacements,
   uploadCreativeMedia,
 } from '../../lib/adsApi';
+import {
+  CREATIVE_UPLOAD_ACCEPT,
+  useMP3PreviewUrl,
+  validateSelectedCreativeFile,
+} from '../../lib/creativeUpload';
 import type { AdPlacement, AdvertisingPlan, CampaignObjective } from '../../types/ads';
 import './AdvertiserPortal.css';
 
@@ -47,7 +52,7 @@ const OBJECTIVES: { value: CampaignObjective; label: string; description: string
 ];
 
 export default function AdvertiserNewCampaignPage() {
-  const { token, user } = useAuth();
+  const { token, isSuperAdmin } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const preselectedPlanId = searchParams.get('plan_id');
@@ -78,6 +83,7 @@ export default function AdvertiserNewCampaignPage() {
 
   // Step 4: Creative Upload (Optional during creation)
   const [creativeFile, setCreativeFile] = useState<File | null>(null);
+  const audioPreviewUrl = useMP3PreviewUrl(creativeFile);
   const [creativeName, setCreativeName] = useState('');
   const [destinationUrl, setDestinationUrl] = useState('');
 
@@ -182,6 +188,11 @@ export default function AdvertiserNewCampaignPage() {
 
     if (step === 4) {
       if (creativeFile) {
+        const fileError = validateSelectedCreativeFile(creativeFile);
+        if (fileError) {
+          setFormError(fileError);
+          return false;
+        }
         if (!destinationUrl.trim()) {
           setFormError('Destination URL is required when uploading a creative asset.');
           return false;
@@ -200,12 +211,14 @@ export default function AdvertiserNewCampaignPage() {
   const handleNextStep = () => {
     if (validateStep(currentStep)) {
       setCurrentStep((prev) => Math.min(prev + 1, 4));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
   const handlePrevStep = () => {
     setFormError(null);
     setCurrentStep((prev) => Math.max(prev - 1, 1));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleCreateCampaign = async () => {
@@ -262,11 +275,16 @@ export default function AdvertiserNewCampaignPage() {
   return (
     <div className="advertiser-container">
       {/* Title */}
-      <div className="advertiser-page-title-row">
+      <div className="advertiser-page-title-row" style={{ marginBottom: 14 }}>
         <div>
-          <h1 className="advertiser-page-heading">Create New Campaign</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h1 className="advertiser-page-heading">Create New Campaign</h1>
+            {isSuperAdmin && (
+              <span className="ad-badge ad-badge-active">Payment exempt</span>
+            )}
+          </div>
           <div className="advertiser-page-subheading">
-            Configure your objective, budget, target placements, and creative assets.
+            Configure your objective, {isSuperAdmin ? 'reference budget' : 'budget'}, target placements, and creative assets.
           </div>
         </div>
 
@@ -275,9 +293,16 @@ export default function AdvertiserNewCampaignPage() {
         </NavLink>
       </div>
 
-      {user?.platform_role === 'SUPER_ADMIN' && <div className="ad-card" style={{padding:16,marginBottom:20}}>Your own campaigns are payment-exempt as super admin. No Paystack payment is required. Package budgets are reference values; creative approval and delivery rules still apply.</div>}
+      {isSuperAdmin && (
+        <div className="ad-notice ad-notice-info" style={{ maxWidth: 760, margin: '0 auto 14px', padding: '10px 14px', fontSize: '0.84rem' }}>
+          <div>
+            <strong>Payment exempt (Super Admin):</strong> No Paystack checkout or payment record is required. Budget values are API reference amounts only; creative approval and placement rules still apply.
+          </div>
+        </div>
+      )}
+
       {/* Stepper Wizard Indicator */}
-      <div className="ad-stepper" style={{ maxWidth: 720, margin: '0 auto 36px' }}>
+      <div className="ad-stepper" style={{ maxWidth: 720, margin: '0 auto 16px' }}>
         <div className={`ad-stepper-item ${currentStep === 1 ? 'active' : currentStep > 1 ? 'completed' : ''}`}>
           <div className="ad-stepper-circle">
             {currentStep > 1 ? '✓' : '1'}
@@ -289,7 +314,7 @@ export default function AdvertiserNewCampaignPage() {
           <div className="ad-stepper-circle">
             {currentStep > 2 ? '✓' : '2'}
           </div>
-          <span className="ad-stepper-label">Budget & Plan</span>
+          <span className="ad-stepper-label">{isSuperAdmin ? 'Reference Budget' : 'Budget & Plan'}</span>
         </div>
 
         <div className={`ad-stepper-item ${currentStep === 3 ? 'active' : currentStep > 3 ? 'completed' : ''}`}>
@@ -305,27 +330,16 @@ export default function AdvertiserNewCampaignPage() {
         </div>
       </div>
 
-      {formError && (
-        <div className="ad-notice ad-notice-warn" style={{ maxWidth: 760, margin: '0 auto 24px' }}>
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0 }}>
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="8" x2="12" y2="12" />
-            <line x1="12" y1="16" x2="12.01" y2="16" />
-          </svg>
-          <div>{formError}</div>
-        </div>
-      )}
-
       {isLoadingMeta ? (
         <div style={{ textAlign: 'center', padding: '60px 20px' }}>
           <div style={{ display: 'inline-block', width: 32, height: 32, border: '3px solid rgba(255, 94, 58, 0.2)', borderTopColor: '#FF5E3A', borderRadius: '50%', animation: 'adSpin 0.8s linear infinite' }} />
           <p style={{ marginTop: 12, color: 'var(--ad-text-muted)' }}>Loading campaign setup options...</p>
         </div>
       ) : (
-        <>
+        <div className="ad-wizard-shell">
           {/* STEP 1: Objective & Name */}
           {currentStep === 1 && (
-        <div className="ad-form-card" style={{ maxWidth: 760, margin: '0 auto' }}>
+        <div className="ad-form-card">
           <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 6px', color: 'var(--ad-text-main)' }}>
             Step 1: Campaign Name & Primary Objective
           </h2>
@@ -348,9 +362,9 @@ export default function AdvertiserNewCampaignPage() {
             <div className="ad-form-hint">A descriptive name to organize your campaigns.</div>
           </div>
 
-          <div className="ad-form-group">
+          <div className="ad-form-group" style={{ marginBottom: 0 }}>
             <label className="ad-form-label">Campaign Objective</label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
               {OBJECTIVES.map((obj) => (
                 <div
                   key={obj.value}
@@ -380,23 +394,24 @@ export default function AdvertiserNewCampaignPage() {
               ))}
             </div>
           </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 32 }}>
-            <button type="button" className="ad-btn ad-btn-primary" onClick={handleNextStep}>
-              Next: Budget & Plan →
-            </button>
-          </div>
         </div>
       )}
 
       {/* STEP 2: Plan & Budget */}
       {currentStep === 2 && (
-        <div className="ad-form-card" style={{ maxWidth: 760, margin: '0 auto' }}>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 6px', color: 'var(--ad-text-main)' }}>
-            Step 2: Select Advertising Plan & Budget
-          </h2>
+        <div className="ad-form-card">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'var(--ad-text-main)' }}>
+              {isSuperAdmin ? 'Step 2: Reference Plan & Reference Budget' : 'Step 2: Select Advertising Plan & Budget'}
+            </h2>
+            {isSuperAdmin && (
+              <span className="ad-badge ad-badge-active">Payment exempt</span>
+            )}
+          </div>
           <p style={{ color: 'var(--ad-text-muted)', fontSize: '0.88rem', margin: '0 0 24px' }}>
-            Choose an official plan package or specify a custom budget for this campaign.
+            {isSuperAdmin
+              ? 'The backend requires a positive budget or package as a reference amount only. No Paystack charge or payment record will be created.'
+              : 'Choose an official plan package or specify a custom budget for this campaign.'}
           </p>
 
           <div className="ad-form-group">
@@ -412,9 +427,11 @@ export default function AdvertiserNewCampaignPage() {
                   cursor: 'pointer',
                 }}
               >
-                <strong>Custom Campaign</strong>
+                <strong>{isSuperAdmin ? 'Custom Reference Amount' : 'Custom Campaign'}</strong>
                 <div style={{ fontSize: '0.8rem', color: 'var(--ad-text-muted)', marginTop: 4 }}>
-                  Set your own custom budget and flight dates.
+                  {isSuperAdmin
+                    ? 'Enter a reference amount and choose flight dates.'
+                    : 'Set your own custom budget and flight dates.'}
                 </div>
               </div>
 
@@ -447,6 +464,11 @@ export default function AdvertiserNewCampaignPage() {
                     </div>
                     <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--ad-primary)', marginTop: 4 }}>
                       {formatMoney(p.price_amount, p.currency)}
+                      {isSuperAdmin && (
+                        <span style={{ fontSize: '0.72rem', color: 'var(--ad-text-muted)', fontWeight: 500, marginLeft: 6 }}>
+                          (reference)
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-muted)', marginTop: 2 }}>
                       {p.duration_days} Days Flight
@@ -458,9 +480,10 @@ export default function AdvertiserNewCampaignPage() {
           </div>
 
           <div className="ad-form-grid-2">
-            <div className="ad-form-group">
+            <div className="ad-form-group" style={{ marginBottom: 0 }}>
               <label className="ad-form-label">
-                Budget Amount ({currency}) <span className="required">*</span>
+                {isSuperAdmin ? `Reference Budget Amount (${currency})` : `Budget Amount (${currency})`}{' '}
+                <span className="required">*</span>
               </label>
               <input
                 type="number"
@@ -473,11 +496,13 @@ export default function AdvertiserNewCampaignPage() {
                 required
               />
               <div className="ad-form-hint">
-                Minor currency conversion: {formatMoney(Math.round(parseFloat(budgetMajor || '0') * 100), currency)}
+                {isSuperAdmin
+                  ? `Reference value required by API (${formatMoney(Math.round(parseFloat(budgetMajor || '0') * 100), currency)}) — ₦0.00 charged.`
+                  : `Minor currency conversion: ${formatMoney(Math.round(parseFloat(budgetMajor || '0') * 100), currency)}`}
               </div>
             </div>
 
-            <div className="ad-form-group">
+            <div className="ad-form-group" style={{ marginBottom: 0 }}>
               <label className="ad-form-label">Currency</label>
               <select
                 className="ad-form-select"
@@ -491,21 +516,12 @@ export default function AdvertiserNewCampaignPage() {
               </select>
             </div>
           </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 32 }}>
-            <button type="button" className="ad-btn ad-btn-secondary" onClick={handlePrevStep}>
-              ← Back
-            </button>
-            <button type="button" className="ad-btn ad-btn-primary" onClick={handleNextStep}>
-              Next: Placements & Schedule →
-            </button>
-          </div>
         </div>
       )}
 
       {/* STEP 3: Placements & Schedule */}
       {currentStep === 3 && (
-        <div className="ad-form-card" style={{ maxWidth: 760, margin: '0 auto' }}>
+        <div className="ad-form-card">
           <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 6px', color: 'var(--ad-text-main)' }}>
             Step 3: Target Placements & Campaign Schedule
           </h2>
@@ -544,13 +560,14 @@ export default function AdvertiserNewCampaignPage() {
                       type="checkbox"
                       checked={isSelected}
                       disabled={isInactive}
+                      onClick={(e) => e.stopPropagation()}
                       onChange={() => {
                         if (!isInactive) togglePlacement(plc.id);
                       }}
                       style={{ marginTop: 4 }}
                     />
                     <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <strong style={{ fontSize: '0.95rem', color: 'var(--ad-text-main)' }}>{plc.name}</strong>
                         {isInactive ? (
                           <span className="ad-badge ad-badge-draft" style={{ fontSize: '0.68rem' }}>
@@ -576,7 +593,7 @@ export default function AdvertiserNewCampaignPage() {
           </div>
 
           <div className="ad-form-grid-2">
-            <div className="ad-form-group">
+            <div className="ad-form-group" style={{ marginBottom: 0 }}>
               <label className="ad-form-label">Flight Start Date (Optional)</label>
               <input
                 type="date"
@@ -587,7 +604,7 @@ export default function AdvertiserNewCampaignPage() {
               <div className="ad-form-hint">Leave blank to start immediately upon approval.</div>
             </div>
 
-            <div className="ad-form-group">
+            <div className="ad-form-group" style={{ marginBottom: 0 }}>
               <label className="ad-form-label">Flight End Date (Optional)</label>
               <input
                 type="date"
@@ -598,21 +615,12 @@ export default function AdvertiserNewCampaignPage() {
               <div className="ad-form-hint">Leave blank for continuous run until budget depleted.</div>
             </div>
           </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 32 }}>
-            <button type="button" className="ad-btn ad-btn-secondary" onClick={handlePrevStep}>
-              ← Back
-            </button>
-            <button type="button" className="ad-btn ad-btn-primary" onClick={handleNextStep}>
-              Next: Creative & Review →
-            </button>
-          </div>
         </div>
       )}
 
       {/* STEP 4: Creative & Review */}
       {currentStep === 4 && (
-        <div className="ad-form-card" style={{ maxWidth: 760, margin: '0 auto' }}>
+        <div className="ad-form-card">
           <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 6px', color: 'var(--ad-text-main)' }}>
             Step 4: Creative Asset & Campaign Review
           </h2>
@@ -622,15 +630,22 @@ export default function AdvertiserNewCampaignPage() {
 
           {/* Creative upload box */}
           <div className="ad-form-group">
-            <label className="ad-form-label">Creative Media File (Images or Videos)</label>
+            <label className="ad-form-label">Creative Media File (Images, Videos, or MP3 Audio)</label>
             <label className="ad-upload-dropzone" style={{ display: 'block' }}>
               <input
                 type="file"
-                accept="image/*,video/mp4,video/quicktime,video/webm"
+                accept={CREATIVE_UPLOAD_ACCEPT}
                 style={{ display: 'none' }}
                 onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
                     const file = e.target.files[0];
+                    const validationError = validateSelectedCreativeFile(file);
+                    if (validationError) {
+                      setFormError(validationError);
+                      e.target.value = '';
+                      return;
+                    }
+                    setFormError(null);
                     setCreativeFile(file);
                     if (!creativeName) setCreativeName(file.name.replace(/\.[^/.]+$/, ''));
                   }
@@ -653,14 +668,26 @@ export default function AdvertiserNewCampaignPage() {
               ) : (
                 <div>
                   <strong style={{ display: 'block', fontSize: '1rem', color: 'var(--ad-text-main)', marginBottom: 4 }}>
-                    Choose image or video file
+                    Choose image, video, or MP3 voice-ad file
                   </strong>
                   <span style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>
-                    JPG, PNG, WebP for banners · MP4, WebM for vertical video reels (Max 50MB)
+                    JPG, PNG, WebP for banners · MP4, WebM for reels · MP3 for music audio interstitials (Max 50MB)
                   </span>
                 </div>
               )}
             </label>
+
+            {audioPreviewUrl && (
+              <div className="ad-audio-upload-preview">
+                <div className="ad-audio-upload-preview-header">
+                  <span className="ad-creative-audio-badge">MP3 VOICE AD PREVIEW</span>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--ad-text-muted)' }}>
+                    Recommended: 5–10s clip for music interstitials
+                  </span>
+                </div>
+                <audio controls preload="metadata" src={audioPreviewUrl} style={{ width: '100%' }} />
+              </div>
+            )}
           </div>
 
           {creativeFile && (
@@ -694,11 +721,11 @@ export default function AdvertiserNewCampaignPage() {
           )}
 
           {/* Campaign Summary Review */}
-          <div style={{ background: 'var(--ad-bg-subtle)', borderRadius: 'var(--ad-radius-md)', padding: 20, margin: '24px 0', border: '1px solid var(--ad-border)' }}>
+          <div style={{ background: 'var(--ad-bg-subtle)', borderRadius: 'var(--ad-radius-md)', padding: 20, margin: '8px 0 0', border: '1px solid var(--ad-border)' }}>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 12px', color: 'var(--ad-text-main)' }}>
               Campaign Summary
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, fontSize: '0.85rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, fontSize: '0.85rem' }}>
               <div>
                 <span style={{ color: 'var(--ad-text-muted)', display: 'block' }}>Name:</span>
                 <strong>{campaignName || '—'}</strong>
@@ -708,32 +735,84 @@ export default function AdvertiserNewCampaignPage() {
                 <strong style={{ textTransform: 'capitalize' }}>{objective.replace(/_/g, ' ')}</strong>
               </div>
               <div>
-                <span style={{ color: 'var(--ad-text-muted)', display: 'block' }}>Budget:</span>
+                <span style={{ color: 'var(--ad-text-muted)', display: 'block' }}>
+                  {isSuperAdmin ? 'Reference Budget:' : 'Budget:'}
+                </span>
                 <strong>{formatMoney(Math.round(parseFloat(budgetMajor || '0') * 100), currency)}</strong>
               </div>
               <div>
                 <span style={{ color: 'var(--ad-text-muted)', display: 'block' }}>Placements:</span>
                 <strong>{selectedPlacementIds.length} Selected</strong>
               </div>
+              {isSuperAdmin && (
+                <div>
+                  <span style={{ color: 'var(--ad-text-muted)', display: 'block' }}>Billing:</span>
+                  <strong style={{ color: '#10B981' }}>Payment exempt</strong>
+                </div>
+              )}
             </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 32 }}>
-            <button type="button" className="ad-btn ad-btn-secondary" onClick={handlePrevStep} disabled={isSubmitting}>
-              ← Back
-            </button>
-            <button
-              type="button"
-              className="ad-btn ad-btn-primary ad-btn-lg"
-              onClick={handleCreateCampaign}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? 'Creating Campaign...' : 'Create Campaign as Draft'}
-            </button>
           </div>
         </div>
       )}
-        </>
+
+          {/* Sticky Wizard Action Footer (visible above player bar on desktop & mobile) */}
+          <div className="ad-wizard-footer">
+            {formError && (
+              <div className="ad-wizard-footer-error" role="alert">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0, marginTop: 1 }}>
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="8" x2="12" y2="12" />
+                  <line x1="12" y1="16" x2="12.01" y2="16" />
+                </svg>
+                <span>{formError}</span>
+              </div>
+            )}
+
+            <div className="ad-wizard-footer-actions">
+              {currentStep > 1 ? (
+                <button
+                  type="button"
+                  className="ad-btn ad-btn-secondary"
+                  onClick={handlePrevStep}
+                  disabled={isSubmitting}
+                >
+                  ← Back
+                </button>
+              ) : (
+                <span className="ad-wizard-step-hint">Step 1 of 4</span>
+              )}
+
+              {currentStep === 1 && (
+                <button type="button" className="ad-btn ad-btn-primary" onClick={handleNextStep}>
+                  Next: {isSuperAdmin ? 'Reference Budget' : 'Budget & Plan'} →
+                </button>
+              )}
+
+              {currentStep === 2 && (
+                <button type="button" className="ad-btn ad-btn-primary" onClick={handleNextStep}>
+                  Next: Placements & Schedule →
+                </button>
+              )}
+
+              {currentStep === 3 && (
+                <button type="button" className="ad-btn ad-btn-primary" onClick={handleNextStep}>
+                  Next: Creative & Review →
+                </button>
+              )}
+
+              {currentStep === 4 && (
+                <button
+                  type="button"
+                  className="ad-btn ad-btn-primary"
+                  onClick={handleCreateCampaign}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? 'Creating Campaign...' : 'Create Campaign as Draft'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

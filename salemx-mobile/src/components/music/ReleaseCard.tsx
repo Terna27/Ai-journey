@@ -3,23 +3,36 @@ import { Pressable, StyleSheet, Text } from "react-native";
 import type { SearchRelease } from "../../types/release";
 
 import { colors, spacing } from "../../theme";
+import { RELEASE_CARD_DEFAULT_WIDTH } from "../../utils/carouselLayout";
 
 import { Artwork } from "./Artwork";
 
 type ReleaseCardProps = {
   release: SearchRelease;
+  width?: number;
   onPress?: () => void;
 };
 
-export function ReleaseCard({ release, onPress }: ReleaseCardProps) {
+export function ReleaseCard({ release, width, onPress }: ReleaseCardProps) {
+  const cardWidth =
+    width !== undefined && width > 0 ? width : RELEASE_CARD_DEFAULT_WIDTH;
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${release.title} by ${release.artist_name}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.card,
+        { width: cardWidth },
+        pressed && styles.pressed,
+      ]}
     >
-      <Artwork uri={release.cover_image_url} label={`${release.title} cover`} />
+      <Artwork
+        uri={release.cover_image_url}
+        label={`${release.title} cover`}
+        size={cardWidth}
+      />
 
       <Text numberOfLines={1} style={styles.title}>
         {release.title}

@@ -91,6 +91,35 @@ func TestAdDeliveryRepository_Eligibility(t *testing.T) {
 		}
 	})
 
+	t.Run("approved MP3 audio creative qualifies for music_audio_interstitial when placement is active in test", func(t *testing.T) {
+		if _, err := db.Exec(ctx, `
+			UPDATE ad_placements SET is_active = TRUE WHERE identifier = 'music_audio_interstitial';
+			INSERT INTO ad_campaign_placements(campaign_id, placement_id)
+			SELECT 10, id FROM ad_placements WHERE identifier = 'music_audio_interstitial';
+			INSERT INTO ad_creatives(id, campaign_id, name, media_type, mime_type, r2_key, r2_bucket, public_url, file_size_bytes, duration_seconds, destination_url, moderation_status)
+			VALUES (103, 10, 'Test Voice Clip 8s', 'audio', 'audio/mpeg', 'ads/1/10/test-voice.mp3', 'b2', 'https://media.salemx.com/ads/1/10/test-voice.mp3', 64000, 8, 'https://salemx.com.ng', 'approved');
+		`); err != nil {
+			t.Fatal(err)
+		}
+
+		ads, err := repo.GetEligibleAds(ctx, "music_audio_interstitial", "test", nil, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundAudio := false
+		for _, ad := range ads {
+			if ad.CreativeID == 101 {
+				t.Fatalf("video creative 101 must not qualify for music_audio_interstitial")
+			}
+			if ad.CreativeID == 103 && ad.MediaType == "audio" && ad.MIMEType == "audio/mpeg" {
+				foundAudio = true
+			}
+		}
+		if !foundAudio {
+			t.Fatalf("expected approved audio creative 103 for music_audio_interstitial, got %+v", ads)
+		}
+	})
+
 	t.Run("exclude_ids prevents duplicate deliveries", func(t *testing.T) {
 		ads, err := repo.GetEligibleAds(ctx, "reels_feed_video", "test", []int64{10}, 10)
 		if err != nil {

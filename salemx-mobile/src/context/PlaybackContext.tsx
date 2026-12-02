@@ -16,6 +16,7 @@ import {
   useAudioPlayer,
   useAudioPlayerStatus,
 } from "expo-audio";
+import { fetchAdDelivery, recordAdEvent } from "../api/ads";
 import { getSongRadio } from "../api/radio";
 import { radioCandidates, rememberRadioTracks } from "../utils/radioQueue";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -32,6 +33,7 @@ import {
 } from "../api/podcasts";
 import type { UpdatePlaybackProgressInput } from "../api/playback";
 
+import type { AdDeliveryItem } from "../types/ads";
 import type { MusicTrack } from "../types/music";
 import type {
   Podcast,
@@ -40,6 +42,22 @@ import type {
 } from "../types/podcast";
 import type { PlaybackRequest, PlaybackSource } from "../types/playback";
 import { useAuth } from "./AuthContext";
+import { usePremium } from "./PremiumContext";
+import {
+  type ActiveAdDisplayState,
+  canCountNaturalTrackCompletion,
+  computeAdTiming,
+  evaluateTrackCompletionTransition,
+  isEligibleForMusicAudioAd,
+  isSeekConsideredEndSkip,
+  MUSIC_AD_FETCH_TIMEOUT_MS,
+  MUSIC_AD_IMPRESSION_MIN_MS,
+  MUSIC_AD_LOAD_TIMEOUT_MS,
+  MUSIC_AUDIO_AD_PLACEMENT,
+  selectEligibleAudioAdCreative,
+  shouldYieldCrossfadeForAdBreak,
+  TRACKS_PER_AUDIO_AD,
+} from "../utils/musicAudioAds";
 import {
   adjacentQueueIndex,
   buildQueueOrder,
@@ -74,6 +92,7 @@ type PlaybackContextValue = {
   currentPodcast: Podcast | null;
   currentEpisode: PodcastEpisode | null;
   playableKind: "music" | "podcast" | null;
+  activeAd: ActiveAdDisplayState | null;
   queue: MusicTrack[];
   currentIndex: number;
   source: PlaybackSource | null;
@@ -177,6 +196,8 @@ function normalizePlaybackRequest(request: PlaybackRequest): PlaybackRequest {
 
 export function PlaybackProvider({ children }: PropsWithChildren) {
   const { status: authStatus, user } = useAuth();
+  const { active: premiumActive, status: premiumStatus } = usePremium();
+  const premiumStatusKnown = premiumStatus !== null;
 
   const previousAuthStatusRef = useRef(authStatus);
 
@@ -206,7 +227,22 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   };
   const setCrossfadeSeconds=useCallback((seconds:number)=>{crossfadeTouched.current=true;failedFade.current='';cancelFade.current();const value=validCrossfadeSeconds(seconds);setCrossfadeValue(value);void AsyncStorage.setItem('@salemx:crossfade-seconds',String(value)).catch(()=>{})},[]);
   useEffect(()=>{let active=true;void AsyncStorage.getItem('@salemx:crossfade-seconds').then(value=>{if(active&&!crossfadeTouched.current)setCrossfadeValue(validCrossfadeSeconds(Number(value)))}).catch(()=>{});return()=>{active=false}},[]);
-  useEffect(()=>{const listener=AppState.addEventListener('change',state=>{if(state!=='active')cancelFade.current()});return()=>{listener.remove();audioLoadGeneration.current++;if(fadeTimer.current)clearInterval(fadeTimer.current);try{firstPlayer.pause();secondPlayer.pause()}catch{}}},[firstPlayer,secondPlayer]);
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state !== "active") cancelFade.current();
+    });
+    return () => {
+      listener.remove();
+      audioLoadGeneration.current++;
+      adBreakGenerationRef.current++;
+      if (adLoadTimeoutRef.current) clearTimeout(adLoadTimeoutRef.current);
+      if (fadeTimer.current) clearInterval(fadeTimer.current);
+      try {
+        firstPlayer.pause();
+        secondPlayer.pause();
+      } catch {}
+    };
+  }, [firstPlayer, secondPlayer]);
   const [sleepMode,setSleepMode]=useState<'off'|'minutes'|'end'>('off');const [sleepRemainingSeconds,setSleepRemainingSeconds]=useState<number|null>(null);
   const sleepRef=useRef<{mode:'off'|'minutes'|'end';deadline:number;key:string}>({mode:'off',deadline:0,key:''});const sleepStop=useRef<()=>void>(()=>{});
   const cancelSleep=useCallback(()=>{sleepRef.current={mode:'off',deadline:0,key:''};setSleepMode('off');setSleepRemainingSeconds(null)},[]);
@@ -216,6 +252,66 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const partySyncGeneration = useRef(0);
   const nativeStatusRef = useRef(playerStatus);
   nativeStatusRef.current = playerStatus;
+
+  type PendingAdResumeTarget =
+    | { kind: "queue"; index: number }
+    | { kind: "radio"; anchorID: number; anchorTitle: string; tracks: MusicTrack[] };
+
+  const [activeAdBreak, setActiveAdBreak] = useState<{
+    ad: AdDeliveryItem;
+    breakID: string;
+    isLoading: boolean;
+  } | null>(null);
+  const activeAdBreakRef = useRef<{
+    ad: AdDeliveryItem;
+    breakID: string;
+    isLoading: boolean;
+  } | null>(null);
+  const pendingAdTargetRef = useRef<PendingAdResumeTarget | null>(null);
+  const completedTracksSinceAdRef = useRef(0);
+  const playbackInstanceIDRef = useRef(0);
+  const countedInstanceIDRef = useRef(0);
+  const seekDisqualifiedRef = useRef(false);
+  const prefetchedAdRef = useRef<{ ad: AdDeliveryItem; fetchedAt: number } | null>(null);
+  const prefetchInstanceIDRef = useRef(0);
+  const adBreakGenerationRef = useRef(0);
+  const adLoadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const adPausedByUserRef = useRef(false);
+  const adImpressionRecordedRef = useRef(false);
+  const adPlayedMSRef = useRef(0);
+  const adLastSampleAtRef = useRef<number | null>(null);
+
+  const clearAdLoadTimeout = useCallback(() => {
+    if (adLoadTimeoutRef.current) {
+      clearTimeout(adLoadTimeoutRef.current);
+      adLoadTimeoutRef.current = null;
+    }
+  }, []);
+
+  const startNewTrackInstance = useCallback(() => {
+    playbackInstanceIDRef.current += 1;
+    seekDisqualifiedRef.current = false;
+  }, []);
+
+  const cancelAdBreak = useCallback(
+    (options?: { pausePlayer?: boolean }) => {
+      adBreakGenerationRef.current += 1;
+      clearAdLoadTimeout();
+      pendingAdTargetRef.current = null;
+      activeAdBreakRef.current = null;
+      setActiveAdBreak(null);
+      adPausedByUserRef.current = false;
+      adImpressionRecordedRef.current = false;
+      adPlayedMSRef.current = 0;
+      adLastSampleAtRef.current = null;
+      if (options?.pausePlayer) {
+        try {
+          player.pause();
+        } catch {}
+      }
+    },
+    [clearAdLoadTimeout, player],
+  );
 
 
   /*
@@ -315,6 +411,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   );
 
   const [queue, setQueue] = useState<MusicTrack[]>([]);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
 
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [shuffleEnabled, setShuffleEnabled] = useState(false);
@@ -530,9 +628,143 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     [player],
   );
 
+  const playQueueIndexRef = useRef<(index: number) => void>(() => {});
+  const commitRadioContinuationRef = useRef<
+    (target: Extract<PendingAdResumeTarget, { kind: "radio" }>) => void
+  >(() => {});
+
+  const isAdEligibleNow = useCallback(
+    () =>
+      isEligibleForMusicAudioAd({
+        authStatus,
+        premiumActive,
+        premiumStatusKnown,
+        playableKind,
+        partyMode,
+      }),
+    [authStatus, partyMode, playableKind, premiumActive, premiumStatusKnown],
+  );
+
+  const resumeAfterAdBreak = useCallback(() => {
+    const target = pendingAdTargetRef.current;
+    adBreakGenerationRef.current += 1;
+    clearAdLoadTimeout();
+    pendingAdTargetRef.current = null;
+    activeAdBreakRef.current = null;
+    setActiveAdBreak(null);
+    adPausedByUserRef.current = false;
+    adImpressionRecordedRef.current = false;
+    adPlayedMSRef.current = 0;
+    adLastSampleAtRef.current = null;
+    previousDidJustFinishRef.current = false;
+    setLocalPlaybackError(null);
+
+    if (!target || partyModeRef.current) {
+      return;
+    }
+
+    if (target.kind === "queue") {
+      playQueueIndexRef.current(target.index);
+    } else {
+      commitRadioContinuationRef.current(target);
+    }
+  }, [clearAdLoadTimeout]);
+
+  const resumeAfterAdBreakRef = useRef(resumeAfterAdBreak);
+  resumeAfterAdBreakRef.current = resumeAfterAdBreak;
+
+  const armAdLoadTimeout = useCallback((breakGen: number) => {
+    clearAdLoadTimeout();
+    adLoadTimeoutRef.current = setTimeout(() => {
+      if (
+        adBreakGenerationRef.current !== breakGen ||
+        !activeAdBreakRef.current?.isLoading ||
+        adPausedByUserRef.current
+      ) {
+        return;
+      }
+      resumeAfterAdBreakRef.current();
+    }, MUSIC_AD_LOAD_TIMEOUT_MS);
+  }, [clearAdLoadTimeout]);
+
+  const startAdBreak = useCallback(
+    async (target: PendingAdResumeTarget) => {
+      const breakGen = ++adBreakGenerationRef.current;
+      clearAdLoadTimeout();
+      cancelFade.current();
+      pendingAdTargetRef.current = target;
+      adPausedByUserRef.current = false;
+      adImpressionRecordedRef.current = false;
+      adPlayedMSRef.current = 0;
+      adLastSampleAtRef.current = null;
+      previousDidJustFinishRef.current = false;
+
+      void finishTrackedSession();
+
+      let candidateAd: AdDeliveryItem | null = null;
+      const prefetched = prefetchedAdRef.current;
+      prefetchedAdRef.current = null;
+
+      if (prefetched && Date.now() - prefetched.fetchedAt < 5 * 60 * 1000) {
+        candidateAd = prefetched.ad;
+      } else {
+        let fetchTimeout: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const ads = await Promise.race([
+            fetchAdDelivery(MUSIC_AUDIO_AD_PLACEMENT, 5),
+            new Promise<AdDeliveryItem[]>((resolve) => {
+              fetchTimeout = setTimeout(
+                () => resolve([]),
+                MUSIC_AD_FETCH_TIMEOUT_MS,
+              );
+            }),
+          ]);
+          candidateAd = selectEligibleAudioAdCreative(ads);
+        } catch {
+          candidateAd = null;
+        } finally {
+          if (fetchTimeout) clearTimeout(fetchTimeout);
+        }
+      }
+
+      if (adBreakGenerationRef.current !== breakGen || partyModeRef.current) {
+        return;
+      }
+
+      if (!candidateAd) {
+        resumeAfterAdBreakRef.current();
+        return;
+      }
+
+      const breakID = `${candidateAd.ad_id}_${Date.now()}_${breakGen}`;
+      const adState = {
+        ad: candidateAd,
+        breakID,
+        isLoading: !adPausedByUserRef.current,
+      };
+      activeAdBreakRef.current = adState;
+      setActiveAdBreak(adState);
+      setLocalPlaybackError(null);
+
+      try {
+        player.replace({ uri: candidateAd.media_url.trim() });
+        if (adPausedByUserRef.current) {
+          player.pause();
+        } else {
+          player.play();
+          armAdLoadTimeout(breakGen);
+        }
+      } catch {
+        resumeAfterAdBreakRef.current();
+      }
+    },
+    [armAdLoadTimeout, clearAdLoadTimeout, finishTrackedSession, player],
+  );
+
   const play = useCallback(
     (request: PlaybackRequest) => {
  if(!request?.track){setLocalPlaybackError("This song is unavailable.");return}
+      cancelAdBreak();
       invalidateRadio();
       radioHistory.current = [request.track.id];
       const normalized = normalizePlaybackRequest(request);
@@ -554,6 +786,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
        * already contains a validated contextual start index
        * from buildPlaybackRequest().
        */
+      startNewTrackInstance();
       setCurrentTrack(normalized.track);
       setCurrentPodcast(null);
       setCurrentEpisode(null);
@@ -573,7 +806,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       const start = request.startPositionSeconds;
       loadAudio(normalized.track.audio_url, typeof start === "number" && Number.isFinite(start) ? Math.max(0, start) : 0);
     },
-    [beginTrackedSession, loadAudio, invalidateRadio],
+    [beginTrackedSession, cancelAdBreak, loadAudio, invalidateRadio, player, startNewTrackInstance],
   );
 
   const playPodcastEpisode = useCallback(
@@ -583,6 +816,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       episodes: PodcastEpisode[],
       startPositionSeconds = 0,
     ) => {
+      cancelAdBreak();
       invalidateRadio();
       if (!(episode.audio_url?.trim?.()??'')) {
         setLocalPlaybackError("This episode does not have playable audio.");
@@ -607,17 +841,19 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       beginTrackedSession("podcast", episode.id);
       loadAudio(episode.audio_url, startPositionSeconds);
     },
-    [beginTrackedSession, loadAudio, invalidateRadio],
+    [beginTrackedSession, cancelAdBreak, loadAudio, invalidateRadio],
   );
 
   const playQueueIndex = useCallback(
     (index: number) => {
+      cancelAdBreak();
       invalidateRadio();
-      if (index < 0 || index >= queue.length) {
+      const activeQueue = queueRef.current;
+      if (index < 0 || index >= activeQueue.length) {
         return;
       }
 
-      const track = queue[index];
+      const track = activeQueue[index];
 
       if (!track) {
         return;
@@ -630,6 +866,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         return;
       }
 
+      startNewTrackInstance();
       radioHistory.current = rememberRadioTracks(radioHistory.current, [track.id]);
       setCurrentTrack(track);
       setCurrentIndex(index);
@@ -637,11 +874,13 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       beginTrackedSession("music", track.id);
       loadAudio(track.audio_url);
     },
-    [beginTrackedSession, loadAudio, queue, invalidateRadio],
+    [beginTrackedSession, cancelAdBreak, loadAudio, invalidateRadio, startNewTrackInstance],
   );
+  playQueueIndexRef.current = playQueueIndex;
 
   const playPodcastQueueIndex = useCallback(
     (index: number) => {
+      cancelAdBreak();
       invalidateRadio();
       const item = podcastQueue[index];
 
@@ -655,7 +894,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       beginTrackedSession("podcast", item.episode.id);
       loadAudio(item.episode.audio_url);
     },
-    [beginTrackedSession, loadAudio, podcastQueue, invalidateRadio],
+    [beginTrackedSession, cancelAdBreak, loadAudio, podcastQueue, invalidateRadio],
   );
 
   useEffect(() => {
@@ -666,28 +905,60 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const resume = useCallback(() => {
     invalidateRadio();
+    if (activeAdBreakRef.current || pendingAdTargetRef.current) {
+      adPausedByUserRef.current = false;
+      if (activeAdBreakRef.current?.isLoading) {
+        armAdLoadTimeout(adBreakGenerationRef.current);
+      }
+      if (activeAdBreakRef.current) {
+        player.play();
+      }
+      return;
+    }
+
     if (!currentTrack && !currentEpisode) {
       return;
     }
 
     player.play();
-  }, [currentEpisode, currentTrack, player, invalidateRadio]);
+  }, [armAdLoadTimeout, currentEpisode, currentTrack, player, invalidateRadio]);
 
   const pause = useCallback(() => {
     invalidateRadio();
+    if (activeAdBreakRef.current || pendingAdTargetRef.current) {
+      adPausedByUserRef.current = true;
+      clearAdLoadTimeout();
+    }
     player.pause();
-  }, [player, invalidateRadio]);
+  }, [clearAdLoadTimeout, player, invalidateRadio]);
 
-  sleepStop.current=()=>{cancelSleep();invalidateRadio();player.pause()};
+  sleepStop.current=()=>{cancelSleep();invalidateRadio();cancelAdBreak({pausePlayer:true});player.pause()};
   const setSleepTimer=useCallback((value:number|'end'|null)=>{
    cancelSleep();if(value===null||partyModeRef.current||(!currentTrack&&!currentEpisode))return;
    if(value==='end'){cancelFade.current();sleepRef.current={mode:'end',deadline:0,key:playableKind==='podcast'?`podcast:${currentEpisode?.id}`:`music:${currentTrack?.id}`};setSleepMode('end');return}
    if(!Number.isFinite(value)||value<1||value>180)return;const seconds=Math.round(value*60);sleepRef.current={mode:'minutes',deadline:performance.now()+seconds*1000,key:''};setSleepMode('minutes');setSleepRemainingSeconds(seconds);
   },[cancelSleep,currentTrack,currentEpisode,playableKind]);
   useEffect(()=>{if(sleepMode!=='minutes')return;const check=()=>{const timer=sleepRef.current;if(timer.mode!=='minutes')return;const remaining=Math.max(0,Math.ceil((timer.deadline-performance.now())/1000));setSleepRemainingSeconds(remaining);if(remaining===0)sleepStop.current()};const timer=setInterval(check,1000);const listener=AppState.addEventListener('change',state=>{if(state==='active')check()});check();return()=>{clearInterval(timer);listener.remove()}},[sleepMode]);
-  useEffect(()=>{if(sleepRef.current.mode!=='end')return;const key=playableKind==='podcast'?`podcast:${currentEpisode?.id}`:`music:${currentTrack?.id}`;if(key!==sleepRef.current.key)cancelSleep()},[playableKind,currentTrack?.id,currentEpisode?.id,cancelSleep]);
+  useEffect(()=>{if(sleepRef.current.mode!=='end'||activeAdBreakRef.current)return;const key=playableKind==='podcast'?`podcast:${currentEpisode?.id}`:`music:${currentTrack?.id}`;if(key!==sleepRef.current.key)cancelSleep()},[playableKind,currentTrack?.id,currentEpisode?.id,cancelSleep]);
   const togglePlayPause = useCallback(() => {
     invalidateRadio();
+    if (activeAdBreakRef.current || pendingAdTargetRef.current) {
+      if (playerStatus.playing) {
+        adPausedByUserRef.current = true;
+        clearAdLoadTimeout();
+        player.pause();
+      } else {
+        adPausedByUserRef.current = false;
+        if (activeAdBreakRef.current?.isLoading) {
+          armAdLoadTimeout(adBreakGenerationRef.current);
+        }
+        if (activeAdBreakRef.current) {
+          player.play();
+        }
+      }
+      return;
+    }
+
     if (!currentTrack && !currentEpisode) {
       return;
     }
@@ -698,10 +969,14 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
 
     player.play();
-  }, [currentEpisode, currentTrack, player, playerStatus.playing, invalidateRadio]);
+  }, [armAdLoadTimeout, clearAdLoadTimeout, currentEpisode, currentTrack, player, playerStatus.playing, invalidateRadio]);
 
   const seek = useCallback(
     async (seconds: number) => {
+      if (activeAdBreakRef.current || pendingAdTargetRef.current) {
+        return;
+      }
+
       invalidateRadio();
       if ((!currentTrack && !currentEpisode) || !Number.isFinite(seconds)) {
         return;
@@ -716,12 +991,25 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           ? Math.min(safeDuration, Math.max(0, seconds))
           : Math.max(0, seconds);
 
+      if (
+        playableKind === "music" &&
+        isSeekConsideredEndSkip({
+          targetSeconds,
+          durationSeconds: safeDuration,
+        })
+      ) {
+        seekDisqualifiedRef.current = true;
+      }
+
       await player.seekTo(targetSeconds);
     },
-    [currentEpisode, currentTrack, player, playerStatus.duration, invalidateRadio],
+    [currentEpisode, currentTrack, playableKind, player, playerStatus.duration, invalidateRadio],
   );
 
   const previous = useCallback(() => {
+    if (activeAdBreakRef.current || pendingAdTargetRef.current) {
+      return;
+    }
     invalidateRadio();
     const target = adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode);
     if (target < 0) {
@@ -735,6 +1023,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
   }, [
     currentIndex,
+    invalidateRadio,
     playableKind,
     playPodcastQueueIndex,
     playQueueIndex,
@@ -742,48 +1031,128 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     repeatMode,
   ]);
 
-  const requestRadio = useCallback(async (mode: 'start' | 'continue') => {
-    if (!currentTrack || playableKind !== 'music' || radioController.current) return;
-    const anchor = currentTrack;
-    const excluded = [...new Set([...radioHistory.current, ...(mode === 'continue' ? queue.map(track => track.id) : []), anchor.id])].slice(-200);
-    const generation = ++radioGeneration.current;
-    const controller = new AbortController();
-    radioController.current = controller;
-    setRadioBusy(true); setRadioError(null);
-    const timeout = setTimeout(() => controller.abort(), 12000);
-    try {
-      const response = await getSongRadio(anchor.id, excluded, controller.signal);
-      if (generation !== radioGeneration.current || controller.signal.aborted) return;
-      const fresh = radioCandidates(response.tracks ?? [], excluded);
-      if (!fresh.length) {
-        setRadioError('No new songs are available for this radio right now.');
+  const commitRadioContinuation = useCallback(
+    (target: { anchorID: number; anchorTitle: string; tracks: MusicTrack[] }) => {
+      const track = target.tracks[0];
+      if (!track || !(track.audio_url?.trim?.() ?? "")) {
         return;
       }
-      if (mode === 'start') {
-        // Keep the current audio running; replace only the upcoming queue.
-        setQueue([anchor, ...fresh]); setCurrentIndex(0); setRepeatMode('off');
-        autoplayRef.current = true; preferenceTouched.current = true; setAutoplayEnabled(true);
-        void AsyncStorage.setItem('@salemx:autoplay-enabled', 'true').catch(() => {});
-      } else {
-        if (!autoplayRef.current) return;
-        const track = fresh[0];
-        setQueue(fresh); setCurrentIndex(0); setCurrentTrack(track);
-        radioHistory.current = rememberRadioTracks(radioHistory.current, [track.id]);
-        beginTrackedSession('music', track.id);
-        loadAudio(track.audio_url);
+
+      startNewTrackInstance();
+      setQueue(target.tracks);
+      setCurrentIndex(0);
+      setCurrentTrack(track);
+      radioHistory.current = rememberRadioTracks(radioHistory.current, [
+        track.id,
+      ]);
+      beginTrackedSession("music", track.id);
+      loadAudio(track.audio_url);
+      setSource({
+        type: "radio",
+        id: target.anchorID,
+        title: `Radio · ${target.anchorTitle}`,
+      });
+    },
+    [beginTrackedSession, loadAudio, startNewTrackInstance],
+  );
+  commitRadioContinuationRef.current = commitRadioContinuation;
+
+  const requestRadio = useCallback(
+    async (
+      mode: "start" | "continue",
+      options?: { shouldPlayAd?: boolean },
+    ) => {
+      if (!currentTrack || playableKind !== "music" || radioController.current)
+        return;
+      const anchor = currentTrack;
+      const excluded = [
+        ...new Set([
+          ...radioHistory.current,
+          ...(mode === "continue" ? queue.map((track) => track.id) : []),
+          anchor.id,
+        ]),
+      ].slice(-200);
+      const generation = ++radioGeneration.current;
+      const controller = new AbortController();
+      radioController.current = controller;
+      setRadioBusy(true);
+      setRadioError(null);
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      try {
+        const response = await getSongRadio(
+          anchor.id,
+          excluded,
+          controller.signal,
+        );
+        if (
+          generation !== radioGeneration.current ||
+          controller.signal.aborted
+        )
+          return;
+        const fresh = radioCandidates(response.tracks ?? [], excluded);
+        if (!fresh.length) {
+          setRadioError("No new songs are available for this radio right now.");
+          return;
+        }
+        if (mode === "start") {
+          // Keep the current audio running; replace only the upcoming queue.
+          setQueue([anchor, ...fresh]);
+          setCurrentIndex(0);
+          setRepeatMode("off");
+          autoplayRef.current = true;
+          preferenceTouched.current = true;
+          setAutoplayEnabled(true);
+          void AsyncStorage.setItem("@salemx:autoplay-enabled", "true").catch(
+            () => {},
+          );
+          setSource({
+            type: "radio",
+            id: anchor.id,
+            title: `Radio · ${anchor.song_title}`,
+          });
+        } else {
+          if (!autoplayRef.current) return;
+          const radioTarget = {
+            kind: "radio" as const,
+            anchorID: anchor.id,
+            anchorTitle: anchor.song_title,
+            tracks: fresh,
+          };
+          if (options?.shouldPlayAd) {
+            void startAdBreak(radioTarget);
+          } else {
+            commitRadioContinuation(radioTarget);
+          }
+        }
+      } catch {
+        if (generation === radioGeneration.current)
+          setRadioError(
+            "Radio could not load. Check your connection and retry.",
+          );
+      } finally {
+        clearTimeout(timeout);
+        if (generation === radioGeneration.current) {
+          radioController.current = null;
+          setRadioBusy(false);
+        }
       }
-      setSource({ type: 'radio', id: anchor.id, title: `Radio · ${anchor.song_title}` });
-    } catch {
-      if (generation === radioGeneration.current) setRadioError('Radio could not load. Check your connection and retry.');
-    } finally {
-      clearTimeout(timeout);
-      if (generation === radioGeneration.current) { radioController.current = null; setRadioBusy(false); }
-    }
-  }, [currentTrack, playableKind, queue, beginTrackedSession, loadAudio]);
+    },
+    [
+      commitRadioContinuation,
+      currentTrack,
+      playableKind,
+      queue,
+      startAdBreak,
+    ],
+  );
   const startRadio = useCallback(() => requestRadio('start'), [requestRadio]);
   const retryRadio = useCallback(() => requestRadio(playerStatus.didJustFinish && autoplayRef.current ? 'continue' : 'start'), [requestRadio, playerStatus.didJustFinish]);
 
   const next = useCallback(() => {
+    if (activeAdBreakRef.current || pendingAdTargetRef.current) {
+      return;
+    }
+
     const target = adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
     if (target < 0) {
       if (playableKind === 'music' && autoplayEnabled && repeatMode === 'off') void requestRadio('continue');
@@ -809,6 +1178,11 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   ]);
 
   const retry = useCallback(() => {
+    if (activeAdBreakRef.current || pendingAdTargetRef.current) {
+      resumeAfterAdBreakRef.current();
+      return;
+    }
+
     invalidateRadio();
     if (!currentTrack && !currentEpisode) {
       return;
@@ -831,6 +1205,9 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const clear = useCallback(() => {
  cancelSleep();
+    cancelAdBreak();
+    completedTracksSinceAdRef.current = 0;
+    prefetchedAdRef.current = null;
     invalidateRadio();
     radioHistory.current = [];
     setShuffleEnabled(false);
@@ -870,6 +1247,52 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
    */
   useEffect(() => {
     const now = Date.now();
+    const activeBreak = activeAdBreakRef.current;
+
+    if (activeBreak) {
+      const previousAdSample = adLastSampleAtRef.current;
+
+      if (playerStatus.error || localPlaybackError) {
+        resumeAfterAdBreakRef.current();
+        return;
+      }
+
+      if (playerStatus.playing) {
+        if (activeBreak.isLoading) {
+          clearAdLoadTimeout();
+          const loadedBreak = { ...activeBreak, isLoading: false };
+          activeAdBreakRef.current = loadedBreak;
+          setActiveAdBreak(loadedBreak);
+        }
+
+        if (previousAdSample !== null) {
+          const elapsedMS = Math.min(1500, Math.max(0, now - previousAdSample));
+          adPlayedMSRef.current += elapsedMS;
+        }
+
+        if (
+          !adImpressionRecordedRef.current &&
+          adPlayedMSRef.current >= MUSIC_AD_IMPRESSION_MIN_MS
+        ) {
+          adImpressionRecordedRef.current = true;
+          void recordAdEvent({
+            campaign_id: activeBreak.ad.campaign_id,
+            creative_id: activeBreak.ad.creative_id,
+            placement: MUSIC_AUDIO_AD_PLACEMENT,
+            placement_id: activeBreak.ad.placement_id,
+            event_type: "impression",
+            idempotency_key: `imp_${activeBreak.breakID}`,
+            session_id: activeBreak.breakID,
+            visibility_percentage: 100,
+            duration_ms: Math.round(adPlayedMSRef.current),
+          });
+        }
+      }
+
+      adLastSampleAtRef.current = now;
+      return;
+    }
+
     const previousSample = lastSampleAtRef.current;
 
     latestPositionMSRef.current = Math.max(
@@ -899,7 +1322,14 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
 
     lastSampleAtRef.current = now;
-  }, [playerStatus.currentTime, playerStatus.duration, playerStatus.playing]);
+  }, [
+    clearAdLoadTimeout,
+    localPlaybackError,
+    playerStatus.currentTime,
+    playerStatus.duration,
+    playerStatus.error,
+    playerStatus.playing,
+  ]);
 
   /*
    * Persist progress periodically. Only one history row is
@@ -953,14 +1383,94 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   }, [finishTrackedSession]);
 
   useEffect(() => {
+    if (
+      playableKind !== "music" ||
+      partyMode ||
+      activeAdBreakRef.current ||
+      pendingAdTargetRef.current ||
+      !currentTrack ||
+      completedTracksSinceAdRef.current < TRACKS_PER_AUDIO_AD - 1 ||
+      !isAdEligibleNow()
+    ) {
+      if (premiumActive) {
+        prefetchedAdRef.current = null;
+      }
+      return;
+    }
+
+    if (prefetchInstanceIDRef.current === playbackInstanceIDRef.current) {
+      return;
+    }
+    prefetchInstanceIDRef.current = playbackInstanceIDRef.current;
+
+    let cancelled = false;
+    void fetchAdDelivery(MUSIC_AUDIO_AD_PLACEMENT, 5)
+      .then((ads) => {
+        if (cancelled || !isAdEligibleNow()) {
+          return;
+        }
+        const selected = selectEligibleAudioAdCreative(ads);
+        if (selected) {
+          prefetchedAdRef.current = { ad: selected, fetchedAt: Date.now() };
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    currentTrack,
+    isAdEligibleNow,
+    partyMode,
+    playableKind,
+    premiumActive,
+  ]);
+
+  useEffect(() => {
     const didJustFinish = playerStatus.didJustFinish;
 
     const justFinished = didJustFinish && !previousDidJustFinishRef.current;
 
     previousDidJustFinishRef.current = didJustFinish;
 
+    if (justFinished && activeAdBreakRef.current) {
+      const finishedBreak = activeAdBreakRef.current;
+      if (
+        !adImpressionRecordedRef.current &&
+        adPlayedMSRef.current >= MUSIC_AD_IMPRESSION_MIN_MS
+      ) {
+        adImpressionRecordedRef.current = true;
+        void recordAdEvent({
+          campaign_id: finishedBreak.ad.campaign_id,
+          creative_id: finishedBreak.ad.creative_id,
+          placement: MUSIC_AUDIO_AD_PLACEMENT,
+          placement_id: finishedBreak.ad.placement_id,
+          event_type: "impression",
+          idempotency_key: `imp_${finishedBreak.breakID}`,
+          session_id: finishedBreak.breakID,
+          visibility_percentage: 100,
+          duration_ms: Math.round(adPlayedMSRef.current),
+        });
+      }
+
+      if (sleepRef.current.mode === "end" && !partyModeRef.current) {
+        sleepStop.current();
+        return;
+      }
+
+      resumeAfterAdBreakRef.current();
+      return;
+    }
+
     if(justFinished&&sleepRef.current.mode==='end'&&!partyModeRef.current){sleepStop.current();return}
-    if (fadeRunning.current || partyModeRef.current || !justFinished || (!currentTrack && !currentEpisode)) {
+    if (
+      fadeRunning.current ||
+      partyModeRef.current ||
+      pendingAdTargetRef.current ||
+      !justFinished ||
+      (!currentTrack && !currentEpisode)
+    ) {
       return;
     }
 
@@ -972,23 +1482,74 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     const activeQueueLength =
       playableKind === "podcast" ? podcastQueue.length : queue.length;
 
-    if (nextIndex >= 0 && nextIndex < activeQueueLength) {
-      if (playableKind === "podcast") {
+    if (playableKind === "podcast") {
+      if (nextIndex >= 0 && nextIndex < activeQueueLength) {
         playPodcastQueueIndex(nextIndex);
+      }
+      return;
+    }
+
+    const canCount = canCountNaturalTrackCompletion({
+      playableKind,
+      partyMode: partyModeRef.current,
+      isPlayingAd: Boolean(activeAdBreakRef.current),
+      hasPlaybackError: Boolean(localPlaybackError || playerStatus.error),
+      seekDisqualified: seekDisqualifiedRef.current,
+      alreadyCounted:
+        countedInstanceIDRef.current === playbackInstanceIDRef.current,
+      sleepMode: sleepRef.current.mode,
+    });
+
+    if (canCount) {
+      countedInstanceIDRef.current = playbackInstanceIDRef.current;
+    }
+
+    const eligible = isAdEligibleNow();
+
+    if (nextIndex >= 0 && nextIndex < activeQueueLength) {
+      const transition = evaluateTrackCompletionTransition({
+        completedTracksSinceAd: completedTracksSinceAdRef.current,
+        canCountCompletion: canCount,
+        eligibleForAd: eligible,
+        hasNextAutoTrack: true,
+      });
+      completedTracksSinceAdRef.current = transition.nextCompletedTracksSinceAd;
+
+      if (transition.shouldPlayAd) {
+        void startAdBreak({ kind: "queue", index: nextIndex });
       } else {
         playQueueIndex(nextIndex);
       }
-    } else if (playableKind === 'music' && autoplayEnabled && repeatMode === 'off') {
-      void requestRadio('continue');
+    } else if (autoplayEnabled && repeatMode === "off") {
+      const transition = evaluateTrackCompletionTransition({
+        completedTracksSinceAd: completedTracksSinceAdRef.current,
+        canCountCompletion: canCount,
+        eligibleForAd: eligible,
+        hasNextAutoTrack: true,
+      });
+      completedTracksSinceAdRef.current = transition.nextCompletedTracksSinceAd;
+
+      void requestRadio("continue", { shouldPlayAd: transition.shouldPlayAd });
+    } else {
+      const transition = evaluateTrackCompletionTransition({
+        completedTracksSinceAd: completedTracksSinceAdRef.current,
+        canCountCompletion: canCount,
+        eligibleForAd: eligible,
+        hasNextAutoTrack: false,
+      });
+      completedTracksSinceAdRef.current = transition.nextCompletedTracksSinceAd;
     }
   }, [
     currentIndex,
     currentTrack,
     currentEpisode,
+    isAdEligibleNow,
+    localPlaybackError,
     playQueueIndex,
     playPodcastQueueIndex,
     playableKind,
     playerStatus.didJustFinish,
+    playerStatus.error,
     crossfadeActive,
     queue.length,
     podcastQueue.length,
@@ -996,16 +1557,20 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     repeatMode,
     autoplayEnabled,
     requestRadio,
+    startAdBreak,
   ]);
 
   useEffect(()=>{
    if(fadeRunning.current)return;
-   if(sleepRef.current.mode==='end'||crossfadeSeconds===0||partyModeRef.current||playableKind!=='music'||repeatMode==='one'||!currentTrack||!playerStatus.playing||playerStatus.isBuffering||AppState.currentState!=='active'){
+   if(activeAdBreakRef.current||pendingAdTargetRef.current||sleepRef.current.mode==='end'||crossfadeSeconds===0||partyModeRef.current||playableKind!=='music'||repeatMode==='one'||!currentTrack||!playerStatus.playing||playerStatus.isBuffering||AppState.currentState!=='active'){
     if(preparedFade.current)cancelFade.current();return;
    }
    const target=adjacentQueueIndex(queueOrder,currentIndex,1,repeatMode);const track=queue[target];
    const remaining=playerStatus.duration-playerStatus.currentTime;
    if(target<0||target===currentIndex||!track?.audio_url?.trim?.()||playerStatus.duration<=0)return;
+   if(shouldYieldCrossfadeForAdBreak({completedTracksSinceAd:completedTracksSinceAdRef.current,eligibleForAd:isAdEligibleNow(),hasNextAutoTrack:true})){
+    if(preparedFade.current)cancelFade.current();return;
+   }
    const key=`${currentTrack.id}:${currentIndex}:${target}:${track.id}:${track.audio_url}`;
    if(failedFade.current===key||performance.now()<fadeBlockedUntil.current)return;
    if(preparedFade.current?.key!==key){if(preparedFade.current)cancelFade.current();if(remaining>crossfadeSeconds+6)return;
@@ -1029,13 +1594,18 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     if(progress>=1){if(fadeTimer.current)clearInterval(fadeTimer.current);fadeTimer.current=null;
      outgoing.pause();outgoing.volume=1;incoming.volume=1;activePlayerRef.current=prepared.slot;setActivePlayer(prepared.slot);
      preparedFade.current=null;fadeRunning.current=false;setCrossfadeActive(false);previousDidJustFinishRef.current=false;
+     if(canCountNaturalTrackCompletion({playableKind:'music',partyMode:partyModeRef.current,isPlayingAd:Boolean(activeAdBreakRef.current),hasPlaybackError:false,seekDisqualified:seekDisqualifiedRef.current,alreadyCounted:countedInstanceIDRef.current===playbackInstanceIDRef.current,sleepMode:sleepRef.current.mode})){
+      countedInstanceIDRef.current=playbackInstanceIDRef.current;completedTracksSinceAdRef.current+=1;
+     }
+     startNewTrackInstance();
      radioHistory.current=rememberRadioTracks(radioHistory.current,[track.id]);setCurrentTrack(track);setCurrentIndex(target);beginTrackedSession('music',track.id);
     }
    },50);
-  },[sleepMode,crossfadeSeconds,partyMode,playableKind,repeatMode,currentTrack,currentIndex,queue,queueOrder,playerStatus,firstStatus,secondStatus,activePlayer,player,firstPlayer,secondPlayer,beginTrackedSession]);
+  },[sleepMode,crossfadeSeconds,partyMode,playableKind,repeatMode,currentTrack,currentIndex,queue,queueOrder,playerStatus,firstStatus,secondStatus,activePlayer,player,firstPlayer,secondPlayer,beginTrackedSession,isAdEligibleNow,startNewTrackInstance]);
 
   const enterParty = useCallback(() => {
  cancelSleep();
+    cancelAdBreak();
     invalidateRadio();
     partyModeRef.current = true;
     partyTrackRef.current = '';
@@ -1091,25 +1661,55 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     else player.pause();
   }, [beginTrackedSession,invalidateRadio,player]);
 
-  const playbackError = localPlaybackError ?? playerStatus.error ?? null;
+  const activeAd = useMemo<ActiveAdDisplayState | null>(() => {
+    if (!activeAdBreak) {
+      return null;
+    }
+
+    const timing = computeAdTiming({
+      playerPositionSeconds: playerStatus.currentTime,
+      playerDurationSeconds: playerStatus.duration,
+      creativeDurationSeconds: activeAdBreak.ad.duration_seconds,
+    });
+
+    return {
+      ad: activeAdBreak.ad,
+      isLoading: activeAdBreak.isLoading,
+      ...timing,
+    };
+  }, [activeAdBreak, playerStatus.currentTime, playerStatus.duration]);
+
+  const playbackError = activeAd
+    ? null
+    : (localPlaybackError ?? playerStatus.error ?? null);
 
   const hasPrevious =
+    !activeAd &&
     adjacentQueueIndex(queueOrder, currentIndex, -1, repeatMode) >= 0;
 
   const hasNext =
-    adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0 ||
-    (playableKind === 'music' && autoplayEnabled && repeatMode === 'off' && !radioBusy);
+    !activeAd &&
+    (adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0 ||
+      (playableKind === "music" &&
+        autoplayEnabled &&
+        repeatMode === "off" &&
+        !radioBusy));
 
-  const positionSeconds = Number.isFinite(playerStatus.currentTime)
-    ? Math.max(0, playerStatus.currentTime)
-    : 0;
+  const positionSeconds = activeAd
+    ? activeAd.positionSeconds
+    : Number.isFinite(playerStatus.currentTime)
+      ? Math.max(0, playerStatus.currentTime)
+      : 0;
 
-  const durationSeconds = Number.isFinite(playerStatus.duration)
-    ? Math.max(0, playerStatus.duration)
-    : 0;
+  const durationSeconds = activeAd
+    ? activeAd.durationSeconds
+    : Number.isFinite(playerStatus.duration)
+      ? Math.max(0, playerStatus.duration)
+      : 0;
 
-  const progress =
-    durationSeconds > 0
+  const progress = activeAd
+    ? activeAd.progress
+    : durationSeconds > 0
       ? Math.min(1, Math.max(0, positionSeconds / durationSeconds))
       : 0;
 
@@ -1121,7 +1721,13 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           ? String(user.id)
           : playbackUserIDRef.current);
 
-      if (!userID || !currentTrack || playableKind !== "music") {
+      if (
+        !userID ||
+        !currentTrack ||
+        playableKind !== "music" ||
+        activeAdBreakRef.current ||
+        pendingAdTargetRef.current
+      ) {
         return;
       }
 
@@ -1406,6 +2012,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       currentPodcast,
       currentEpisode,
       playableKind,
+      activeAd,
       queue,
       currentIndex,
       source,
@@ -1450,6 +2057,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       currentPodcast,
       currentEpisode,
       playableKind,
+      activeAd,
       queue,
       currentIndex,
       source,

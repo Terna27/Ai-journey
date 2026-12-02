@@ -15,7 +15,12 @@ import {
   activateCampaign,
   getCampaignCompatibility,
 } from '../../lib/adsApi';
-import { approveAdminAdsCampaign } from '../../lib/adminAdsApi';
+import { approveAdminAdsCampaign, approveAdminAdsCreative } from '../../lib/adminAdsApi';
+import {
+  CREATIVE_UPLOAD_ACCEPT,
+  useMP3PreviewUrl,
+  validateSelectedCreativeFile,
+} from '../../lib/creativeUpload';
 import type {
   AdCampaignWithDetails,
   AdPayment,
@@ -113,6 +118,7 @@ export default function AdvertiserCampaignDetailsPage() {
   // Upload Creative State
   const [isUploadingCreative, setIsUploadingCreative] = useState(false);
   const [creativeFile, setCreativeFile] = useState<File | null>(null);
+  const audioPreviewUrl = useMP3PreviewUrl(creativeFile);
   const [creativeName, setCreativeName] = useState('');
   const [destinationUrl, setDestinationUrl] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -331,6 +337,12 @@ export default function AdvertiserCampaignDetailsPage() {
     e.preventDefault();
     if (!id || !token || !creativeFile) return;
 
+    const fileError = validateSelectedCreativeFile(creativeFile);
+    if (fileError) {
+      setUploadError(fileError);
+      return;
+    }
+
     if (!destinationUrl.trim()) {
       setUploadError('Destination URL is required.');
       return;
@@ -361,6 +373,23 @@ export default function AdvertiserCampaignDetailsPage() {
       setUploadError(err instanceof Error ? err.message : 'Failed to upload creative asset');
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleApproveCreative = async (creativeId: number) => {
+    if (!token || workflowLoading) return;
+    setWorkflowLoading(true);
+    setWorkflowError(null);
+    setWorkflowMessage(null);
+    try {
+      await approveAdminAdsCreative(token, creativeId);
+      setWorkflowMessage('Creative asset approved by administrator.');
+      await loadData();
+    } catch (err) {
+      setWorkflowError(err instanceof Error ? err.message : 'Failed to approve creative asset');
+      await loadData();
+    } finally {
+      setWorkflowLoading(false);
     }
   };
 
@@ -417,6 +446,7 @@ export default function AdvertiserCampaignDetailsPage() {
   }
 
   const { campaign, plan, placements, creatives } = campaignDetails;
+  const isPaymentExempt = Boolean(campaign.payment_exempt || funding?.payment_exempt);
 
   return (
     <div className="advertiser-container">
@@ -435,6 +465,9 @@ export default function AdvertiserCampaignDetailsPage() {
             <span className={`ad-badge ad-badge-${campaign.status}`}>
               {campaign.status.replace(/_/g, ' ')}
             </span>
+            {isPaymentExempt && (
+              <span className="ad-badge ad-badge-active">Payment exempt</span>
+            )}
           </div>
         </div>
 
@@ -488,7 +521,7 @@ export default function AdvertiserCampaignDetailsPage() {
             </button>
           )}
 
-          {funding && !funding.is_fully_funded && funding.plan_is_active && (
+          {!isPaymentExempt && funding && !funding.is_fully_funded && funding.plan_is_active && (
             <button
               type="button"
               className="ad-btn ad-btn-primary"
@@ -568,7 +601,10 @@ export default function AdvertiserCampaignDetailsPage() {
           <line x1="12" y1="8" x2="12.01" y2="8" />
         </svg>
         <div>
-          <strong>Delivery Governance:</strong> To ensure high brand safety, a campaign only begins live delivery when it has verified funding and all associated creative assets have passed moderation approval. Payment success does not automatically bypass moderation.
+          <strong>Delivery Governance:</strong>{' '}
+          {isPaymentExempt
+            ? 'Payment is waived under Super Admin exemption. Campaign delivery still requires moderation approval for the campaign and creative assets, plus an active compatible placement and valid schedule.'
+            : 'To ensure high brand safety, a campaign only begins live delivery when it has verified funding and all associated creative assets have passed moderation approval. Payment success does not automatically bypass moderation.'}
         </div>
       </div>
 
@@ -580,40 +616,55 @@ export default function AdvertiserCampaignDetailsPage() {
               Campaign Funding & Eligibility
             </h2>
             <div style={{ fontSize: '0.85rem', color: 'var(--ad-text-muted)' }}>
-              Track verified payments, remaining balance, and delivery prerequisites.
+              {isPaymentExempt
+                ? 'Super Admin exemption status, reference amount, and delivery prerequisites.'
+                : 'Track verified payments, remaining balance, and delivery prerequisites.'}
             </div>
           </div>
-          {funding?.payment_exempt && <p>No payment is required for this super-admin campaign. Creative approval, placements and scheduling rules still apply.</p>}
           {funding && (
-            <span className={`ad-badge ${funding.is_fully_funded ? 'ad-badge-active' : 'ad-badge-draft'}`}>
-              {funding.payment_exempt ? 'Payment exempt — super admin' : funding.is_fully_funded ? 'Fully Funded' : 'Unfunded / Pending'}
+            <span className={`ad-badge ${funding.is_fully_funded || isPaymentExempt ? 'ad-badge-active' : 'ad-badge-draft'}`}>
+              {isPaymentExempt ? 'Payment exempt' : funding.is_fully_funded ? 'Fully Funded' : 'Unfunded / Pending'}
             </span>
           )}
         </div>
 
+        {isPaymentExempt && (
+          <div className="ad-notice ad-notice-success" style={{ marginBottom: 16 }}>
+            <div>
+              <strong>Payment exempt:</strong> No Paystack checkout or payment record is required for this Super Admin campaign. Creative approval, active placements, and schedule rules still apply.
+            </div>
+          </div>
+        )}
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 20 }}>
           <div style={{ padding: '12px 16px', background: 'var(--ad-bg-subtle)', borderRadius: 'var(--ad-radius-md)', border: '1px solid var(--ad-border)' }}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Budget Required</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              {isPaymentExempt ? 'Reference Amount' : 'Budget Required'}
+            </div>
             <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--ad-text-main)', marginTop: 4 }}>
               {formatMoney(funding ? funding.budget_amount : campaign.budget_amount, campaign.currency)}
             </div>
           </div>
           <div style={{ padding: '12px 16px', background: 'var(--ad-bg-subtle)', borderRadius: 'var(--ad-radius-md)', border: '1px solid var(--ad-border)' }}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Verified Paid</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              {isPaymentExempt ? 'Billing Status' : 'Verified Paid'}
+            </div>
             <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#10B981', marginTop: 4 }}>
-              {formatMoney(funding ? funding.total_paid_amount : 0, campaign.currency)}
+              {isPaymentExempt ? 'Payment exempt' : formatMoney(funding ? funding.total_paid_amount : 0, campaign.currency)}
             </div>
           </div>
           <div style={{ padding: '12px 16px', background: 'var(--ad-bg-subtle)', borderRadius: 'var(--ad-radius-md)', border: '1px solid var(--ad-border)' }}>
-            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Remaining Balance</div>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: funding && funding.remaining_amount > 0 ? 'var(--ad-primary)' : 'var(--ad-text-muted)', marginTop: 4 }}>
-              {formatMoney(funding ? funding.remaining_amount : campaign.budget_amount, campaign.currency)}
+            <div style={{ fontSize: '0.78rem', color: 'var(--ad-text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              {isPaymentExempt ? 'Paystack Balance Due' : 'Remaining Balance'}
+            </div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: !isPaymentExempt && funding && funding.remaining_amount > 0 ? 'var(--ad-primary)' : '#10B981', marginTop: 4 }}>
+              {isPaymentExempt ? formatMoney(0, campaign.currency) : formatMoney(funding ? funding.remaining_amount : campaign.budget_amount, campaign.currency)}
             </div>
           </div>
         </div>
 
         {/* Inactive Plan Notice */}
-        {funding && !funding.plan_is_active && (
+        {!isPaymentExempt && funding && !funding.plan_is_active && (
           <div className="ad-notice ad-notice-info" style={{ marginBottom: 16 }}>
             <div>
               <strong>Pricing In Review:</strong> This campaign is attached to an advertising package whose pricing is currently awaiting formal confirmation. Campaign bookings and payments will unlock once approved.
@@ -622,7 +673,7 @@ export default function AdvertiserCampaignDetailsPage() {
         )}
 
         {/* Pay Action inside Card */}
-        {funding && !funding.is_fully_funded && funding.plan_is_active && (
+        {!isPaymentExempt && funding && !funding.is_fully_funded && funding.plan_is_active && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', background: 'rgba(255, 94, 58, 0.08)', borderRadius: 'var(--ad-radius-md)', border: '1px solid rgba(255, 94, 58, 0.25)', flexWrap: 'wrap', gap: 12 }}>
             <div>
               <strong style={{ color: 'var(--ad-text-main)', display: 'block' }}>Fund Campaign with Paystack</strong>
@@ -666,13 +717,17 @@ export default function AdvertiserCampaignDetailsPage() {
       <div className="advertiser-stats-grid" style={{ marginBottom: 28 }}>
         <div className="ad-stat-card">
           <div className="ad-stat-header">
-            <span className="ad-stat-label">Budget</span>
+            <span className="ad-stat-label">{isPaymentExempt ? 'Reference Budget' : 'Budget'}</span>
           </div>
           <div className="ad-stat-value">
             {formatMoney(campaign.budget_amount, campaign.currency)}
           </div>
           <div className="ad-stat-footnote">
-            {plan ? `Plan: ${plan.name}` : 'Custom allocated budget'}
+            {isPaymentExempt
+              ? `${plan ? `Plan: ${plan.name} · ` : ''}Payment exempt (Reference only)`
+              : plan
+                ? `Plan: ${plan.name}`
+                : 'Custom allocated budget'}
           </div>
         </div>
 
@@ -814,7 +869,7 @@ export default function AdvertiserCampaignDetailsPage() {
               Creative Media Assets ({creatives.length})
             </h2>
             <div style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>
-              Images and videos hosted securely on Cloudflare R2.
+              Images, videos, and MP3 voice ads hosted securely on Cloudflare R2.
             </div>
           </div>
 
@@ -848,6 +903,11 @@ export default function AdvertiserCampaignDetailsPage() {
                   <div className="ad-creative-preview">
                     {cr.media_type === 'video' ? (
                       <video src={cr.public_url} controls preload="metadata" />
+                    ) : cr.media_type === 'audio' ? (
+                      <div className="ad-creative-audio-preview">
+                        <span className="ad-creative-audio-badge">MP3 VOICE AD</span>
+                        <audio src={cr.public_url} controls preload="metadata" style={{ width: '100%' }} />
+                      </div>
                     ) : (
                       <img src={cr.public_url} alt={cr.name} loading="lazy" />
                     )}
@@ -871,7 +931,18 @@ export default function AdvertiserCampaignDetailsPage() {
                       CTA: <a href={cr.destination_url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--ad-primary)' }}>{cr.destination_url}</a>
                     </div>
 
-                    <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
+                    <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                      {cr.moderation_status === 'pending' && (isAdmin || isSuperAdmin) && (
+                        <button
+                          type="button"
+                          className="ad-btn ad-btn-primary ad-btn-sm"
+                          style={{ background: '#10B981', borderColor: '#10B981' }}
+                          onClick={() => handleApproveCreative(cr.id)}
+                          disabled={workflowLoading}
+                        >
+                          Approve Creative (Admin)
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="ad-btn ad-btn-danger ad-btn-sm"
@@ -901,7 +972,9 @@ export default function AdvertiserCampaignDetailsPage() {
 
         {payments.length === 0 ? (
           <div style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--ad-text-muted)' }}>
-            No payment records found for this campaign.
+            {isPaymentExempt
+              ? 'Payment exempt campaign — no Paystack checkout or payment record is required.'
+              : 'No payment records found for this campaign.'}
           </div>
         ) : (
           <div className="ad-table-wrap">
@@ -1006,7 +1079,9 @@ export default function AdvertiserCampaignDetailsPage() {
               </div>
 
               <div className="ad-form-group">
-                <label className="ad-form-label">Budget Amount ({campaign.currency})</label>
+                <label className="ad-form-label">
+                  {isPaymentExempt ? `Reference Budget Amount (${campaign.currency})` : `Budget Amount (${campaign.currency})`}
+                </label>
                 <input
                   type="number"
                   min="1"
@@ -1081,15 +1156,22 @@ export default function AdvertiserCampaignDetailsPage() {
 
             <form onSubmit={handleUploadCreative}>
               <div className="ad-form-group">
-                <label className="ad-form-label">Select File (Image or Video)</label>
+                <label className="ad-form-label">Select File (Image, Video, or MP3 Audio)</label>
                 <label className="ad-upload-dropzone" style={{ display: 'block' }}>
                   <input
                     type="file"
-                    accept="image/*,video/mp4,video/quicktime,video/webm"
+                    accept={CREATIVE_UPLOAD_ACCEPT}
                     style={{ display: 'none' }}
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
                         const file = e.target.files[0];
+                        const fileError = validateSelectedCreativeFile(file);
+                        if (fileError) {
+                          setUploadError(fileError);
+                          e.target.value = '';
+                          return;
+                        }
+                        setUploadError(null);
                         setCreativeFile(file);
                         if (!creativeName) setCreativeName(file.name.replace(/\.[^/.]+$/, ''));
                       }
@@ -1108,14 +1190,26 @@ export default function AdvertiserCampaignDetailsPage() {
                   ) : (
                     <div>
                       <strong style={{ display: 'block', color: 'var(--ad-text-main)', marginBottom: 4 }}>
-                        Click to select image or video
+                        Click to select image, video, or MP3 voice ad
                       </strong>
                       <span style={{ fontSize: '0.8rem', color: 'var(--ad-text-muted)' }}>
-                        JPG, PNG, WebP, MP4 (Max 50MB)
+                        JPG, PNG, WebP, MP4, or MP3 (Max 50MB)
                       </span>
                     </div>
                   )}
                 </label>
+
+                {audioPreviewUrl && (
+                  <div className="ad-audio-upload-preview">
+                    <div className="ad-audio-upload-preview-header">
+                      <span className="ad-creative-audio-badge">MP3 VOICE AD PREVIEW</span>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--ad-text-muted)' }}>
+                        Listen before uploading
+                      </span>
+                    </div>
+                    <audio controls preload="metadata" src={audioPreviewUrl} style={{ width: '100%' }} />
+                  </div>
+                )}
               </div>
 
               <div className="ad-form-group">

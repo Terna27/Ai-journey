@@ -3,23 +3,42 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { SearchArtist } from "../../types/artist";
 
 import { colors, radius, shadows, spacing } from "../../theme";
+import {
+  ARTIST_CARD_DEFAULT_WIDTH,
+  ARTIST_CARD_HORIZONTAL_PADDING,
+  computeArtistRingSize,
+} from "../../utils/carouselLayout";
 
 type ArtistCardProps = {
   artist: SearchArtist;
+  width?: number;
   onPress?: () => void;
 };
 
-export function ArtistCard({ artist, onPress }: ArtistCardProps) {
+export function ArtistCard({ artist, width, onPress }: ArtistCardProps) {
   const initial = artist.name.trim().charAt(0).toUpperCase() || "A";
+  const cardWidth =
+    width !== undefined && width > 0 ? width : ARTIST_CARD_DEFAULT_WIDTH;
+  const ringSize = computeArtistRingSize(cardWidth);
+  const fallbackFontSize = Math.max(20, Math.round(ringSize * (26 / 90)));
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Open artist ${artist.name}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.card,
+        { width: cardWidth },
+        pressed && styles.pressed,
+      ]}
     >
-      <View style={styles.imageRing}>
+      <View
+        style={[
+          styles.imageRing,
+          { width: ringSize, height: ringSize },
+        ]}
+      >
         {artist.profile_image_url ? (
           <Image
             accessibilityLabel={`${artist.name} profile`}
@@ -31,7 +50,9 @@ export function ArtistCard({ artist, onPress }: ArtistCardProps) {
           />
         ) : (
           <View style={[styles.image, styles.fallback]}>
-            <Text style={styles.fallbackText}>{initial}</Text>
+            <Text style={[styles.fallbackText, { fontSize: fallbackFontSize }]}>
+              {initial}
+            </Text>
           </View>
         )}
       </View>
@@ -49,13 +70,13 @@ export function ArtistCard({ artist, onPress }: ArtistCardProps) {
 
 const styles = StyleSheet.create({
   card: {
-    width: 122,
+    width: ARTIST_CARD_DEFAULT_WIDTH,
     backgroundColor: colors.cardGraphite,
     borderRadius: radius.card,
     borderWidth: 0,
     borderColor: "transparent",
     paddingVertical: 12,
-    paddingHorizontal: 8,
+    paddingHorizontal: ARTIST_CARD_HORIZONTAL_PADDING,
     alignItems: "center",
     ...shadows.card,
   },

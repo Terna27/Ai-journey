@@ -3,28 +3,42 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MusicTrack } from "../../types/music";
 
 import { colors, radius, shadows, spacing } from "../../theme";
+import {
+  computeTrackArtworkSize,
+  TRACK_CARD_DEFAULT_WIDTH,
+  TRACK_CARD_PADDING,
+} from "../../utils/carouselLayout";
 import { formatDisplayLabel } from "../../utils/displayLabels";
 
 import { Artwork } from "./Artwork";
 
 type TrackCardProps = {
   track: MusicTrack;
+  width?: number;
   onPress?: () => void;
 };
 
-export function TrackCard({ track, onPress }: TrackCardProps) {
+export function TrackCard({ track, width, onPress }: TrackCardProps) {
+  const cardWidth =
+    width !== undefined && width > 0 ? width : TRACK_CARD_DEFAULT_WIDTH;
+  const artworkSize = computeTrackArtworkSize(cardWidth, TRACK_CARD_PADDING);
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${track.song_title} by ${track.artist_name}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.card,
+        { width: cardWidth },
+        pressed && styles.pressed,
+      ]}
     >
       <View style={styles.artworkWrapper}>
         <Artwork
           uri={track.image_url}
           label={`${track.song_title} artwork`}
-          size={136}
+          size={artworkSize}
           radiusValue={radius.tile}
         />
         <View style={styles.playBadge}>
@@ -55,12 +69,12 @@ export function TrackCard({ track, onPress }: TrackCardProps) {
 
 const styles = StyleSheet.create({
   card: {
-    width: 156,
+    width: TRACK_CARD_DEFAULT_WIDTH,
     backgroundColor: colors.cardGraphite,
     borderRadius: radius.card,
     borderWidth: 0,
     borderColor: "transparent",
-    padding: 10,
+    padding: TRACK_CARD_PADDING,
     ...shadows.card,
   },
 

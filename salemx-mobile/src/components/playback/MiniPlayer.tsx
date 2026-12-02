@@ -11,6 +11,7 @@ import { Artwork } from "../music/Artwork";
 import { PodcastArtwork } from "../podcast/PodcastArtwork";
 import { usePlayback } from "../../context/PlaybackContext";
 import { colors, radius, spacing } from "../../theme";
+import { formatRemainingAdTime } from "../../utils/musicAudioAds";
 
 type Props = {
   onPress?: () => void;
@@ -22,6 +23,7 @@ export function MiniPlayer({ onPress }: Props) {
     currentPodcast,
     currentEpisode,
     playableKind,
+    activeAd,
     isPlaying,
     isBuffering,
     playbackError,
@@ -30,20 +32,28 @@ export function MiniPlayer({ onPress }: Props) {
     retry,
   } = usePlayback();
 
-  if (!currentTrack && !currentEpisode) {
+  if (!currentTrack && !currentEpisode && !activeAd) {
     return null;
   }
 
-  const title =
-    playableKind === "podcast"
+  const isAd = Boolean(activeAd);
+  const title = isAd
+    ? (activeAd?.ad.name || "Sponsored Audio")
+    : playableKind === "podcast"
       ? (currentEpisode?.title ?? "Podcast episode")
       : (currentTrack?.song_title ?? "Track");
-  const subtitle =
-    playableKind === "podcast"
+  const subtitle = isAd
+    ? `${activeAd?.ad.advertiser_name || "Salem-X"} · ${
+        activeAd?.isLoading
+          ? "Loading…"
+          : `${formatRemainingAdTime(activeAd?.remainingSeconds ?? 0)} left`
+      }`
+    : playableKind === "podcast"
       ? (currentPodcast?.title ?? "Salem-X Podcast")
       : (currentTrack?.artist_name ?? "Salem-X");
-  const artworkURL =
-    playableKind === "podcast"
+  const artworkURL = isAd
+    ? null
+    : playableKind === "podcast"
       ? currentEpisode?.artwork_url || currentPodcast?.artwork_url
       : currentTrack?.image_url;
 
@@ -80,9 +90,16 @@ export function MiniPlayer({ onPress }: Props) {
           )}
 
           <View style={styles.metadata}>
-            <Text numberOfLines={1} style={styles.title}>
-              {title}
-            </Text>
+            <View style={styles.titleRow}>
+              {isAd ? (
+                <View style={styles.adBadge}>
+                  <Text style={styles.adBadgeText}>Advertisement</Text>
+                </View>
+              ) : null}
+              <Text numberOfLines={1} style={styles.title}>
+                {title}
+              </Text>
+            </View>
 
             <Text
               numberOfLines={1}
@@ -129,7 +146,7 @@ export function MiniPlayer({ onPress }: Props) {
             <Text style={styles.playIcon}>{isPlaying ? "❚❚" : "▶"}</Text>
           </Pressable>
         )}
-        {playableKind === "music" && <PlaybackQueue compact />}
+        {playableKind === "music" && !isAd && <PlaybackQueue compact />}
       </View>
     </View>
   );
@@ -181,7 +198,28 @@ const styles = StyleSheet.create({
     marginLeft: spacing.md,
   },
 
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+
+  adBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(129, 140, 248, 0.22)",
+  },
+
+  adBadgeText: {
+    color: colors.primaryOrange,
+    fontSize: 9,
+    fontWeight: "900",
+    letterSpacing: 0.3,
+  },
+
   title: {
+    flexShrink: 1,
     color: colors.textPrimary,
     fontSize: 13,
     fontWeight: "800",

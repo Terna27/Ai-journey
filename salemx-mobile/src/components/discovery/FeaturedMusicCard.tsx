@@ -6,6 +6,7 @@ import { usePlayTrackQueue } from "../../hooks/usePlayTrackQueue";
 import type { RootStackParamList } from "../../navigation/types";
 import { colors, radius, shadows, spacing } from "../../theme";
 import type { MusicTrack } from "../../types/music";
+import { formatRemainingAdTime } from "../../utils/musicAudioAds";
 import { Artwork } from "../music/Artwork";
 import { PodcastArtwork } from "../podcast/PodcastArtwork";
 
@@ -33,6 +34,7 @@ export function FeaturedMusicCard({
     currentEpisode,
     currentPodcast,
     playableKind,
+    activeAd,
     isPlaying,
     isBuffering,
     playbackError,
@@ -58,18 +60,22 @@ export function FeaturedMusicCard({
     return null;
   }
 
-  const title =
-    playableKind === "podcast" && displayEpisode
+  const isAd = Boolean(activeAd);
+  const title = isAd
+    ? (activeAd?.ad.name || "Sponsored Audio")
+    : playableKind === "podcast" && displayEpisode
       ? displayEpisode.title
       : (displayTrack?.song_title ?? "Featured track");
 
-  const artist =
-    playableKind === "podcast" && currentPodcast
+  const artist = isAd
+    ? `Advertisement · ${activeAd?.ad.advertiser_name || "Salem-X"}`
+    : playableKind === "podcast" && currentPodcast
       ? currentPodcast.title
       : (displayTrack?.artist_name ?? "Salem-X Music");
 
-  const artworkUri =
-    playableKind === "podcast" && displayEpisode
+  const artworkUri = isAd
+    ? null
+    : playableKind === "podcast" && displayEpisode
       ? displayEpisode.artwork_url || currentPodcast?.artwork_url
       : displayTrack?.image_url;
 
@@ -85,7 +91,11 @@ export function FeaturedMusicCard({
   );
 
   const elapsedText = formatTime(currentPosition);
-  const remainingText = `-${formatTime(Math.max(0, currentDuration - currentPosition))}`;
+  const remainingText = isAd
+    ? activeAd?.isLoading
+      ? "Loading…"
+      : `-${formatRemainingAdTime(activeAd?.remainingSeconds ?? 0)}`
+    : `-${formatTime(Math.max(0, currentDuration - currentPosition))}`;
 
   const handleCardPress = () => {
     if (hasActivePlayback) {

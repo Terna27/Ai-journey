@@ -15,6 +15,7 @@ import type { RootStackParamList } from "../../navigation/types";
 import { colors } from "../../theme";
 import { useScreenTopSpacing } from "../../components/layout/Screen";
 import { formatDisplayLabel } from "../../utils/displayLabels";
+import { formatRemainingAdTime } from "../../utils/musicAudioAds";
 
 function formatTime(seconds: number) {
   const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
@@ -26,7 +27,7 @@ export function NowPlayingScreen() {
   const topPadding = useScreenTopSpacing();
   const { width } = useWindowDimensions();
   const playback = usePlayback();
-  const { currentTrack, currentPodcast, currentEpisode, playableKind, source, isPlaying, isBuffering,
+  const { currentTrack, currentPodcast, currentEpisode, playableKind, activeAd, source, isPlaying, isBuffering,
     playbackError, positionSeconds, durationSeconds, progress, hasPrevious, hasNext, togglePlayPause,
     previous, next, seek, retry, shuffleEnabled, repeatMode, toggleShuffle, cycleRepeatMode } = playback;
   const { user, status } = useAuth();
@@ -36,12 +37,30 @@ export function NowPlayingScreen() {
   const [saveError, setSaveError] = useState("");
   const seekWidth = useRef(1);
   const scrollY = useRef(new Animated.Value(0)).current;
-  const podcast = playableKind === "podcast";
-  const artistID = !podcast ? currentTrack?.artist_id : null;
+  const isAd = Boolean(activeAd);
+  const podcast = !isAd && playableKind === "podcast";
+  const artistID = !isAd && !podcast ? currentTrack?.artist_id : null;
   const artworkSize = Math.max(120, Math.min(width - 40, 430));
-  const title = podcast ? currentEpisode?.title : currentTrack?.song_title;
-  const subtitle = podcast ? currentPodcast?.title : currentTrack?.artist_name;
-  const artworkURL = podcast ? currentEpisode?.artwork_url || currentPodcast?.artwork_url : currentTrack?.image_url;
+  const title = isAd
+    ? (activeAd?.ad.name || "Sponsored Audio")
+    : podcast
+      ? currentEpisode?.title
+      : currentTrack?.song_title;
+  const subtitle = isAd
+    ? (activeAd?.ad.advertiser_name || "Salem-X Sponsor")
+    : podcast
+      ? currentPodcast?.title
+      : currentTrack?.artist_name;
+  const artworkURL = isAd
+    ? null
+    : podcast
+      ? currentEpisode?.artwork_url || currentPodcast?.artwork_url
+      : currentTrack?.image_url;
+  const remainingLabel = isAd
+    ? activeAd?.isLoading
+      ? "Loading…"
+      : `-${formatRemainingAdTime(activeAd?.remainingSeconds ?? 0)}`
+    : formatTime(durationSeconds);
   const saveTrack = async () => {
     if (!currentTrack || saveBusy) return;
     if (status !== "authenticated") { navigation.navigate("LoginGate", { message: "Sign in to save songs." }); return; }
@@ -50,7 +69,7 @@ export function NowPlayingScreen() {
     catch { setSaveError("Couldn't update liked songs. Please try again."); }
     finally { setSaveBusy(false); }
   };
-  if (!currentTrack && !currentEpisode) return <View style={styles.empty}>
+  if (!currentTrack && !currentEpisode && !activeAd) return <View style={styles.empty}>
     <Text style={styles.title}>Nothing playing</Text><Text style={styles.subtitle}>Choose a song or podcast to start.</Text>
   </View>;
 
@@ -59,38 +78,47 @@ export function NowPlayingScreen() {
     onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}>
     <LinearGradient pointerEvents="none" colors={["rgba(129,140,248,0.18)", "rgba(11,11,13,0)"]}
       style={styles.backdrop} />
-    <Text numberOfLines={1} style={styles.source}>PLAYING FROM {formatDisplayLabel(source?.title) || (podcast ? "PODCASTS" : "SALEM-X")}</Text>
+    <Text numberOfLines={1} style={styles.source}>
+      {isAd
+        ? `ADVERTISEMENT${activeAd?.isLoading ? "" : ` · ${formatRemainingAdTime(activeAd?.remainingSeconds ?? 0)} LEFT`}`
+        : `PLAYING FROM ${formatDisplayLabel(source?.title) || (podcast ? "PODCASTS" : "SALEM-X")}`}
+    </Text>
     <Animated.View style={[styles.artwork, { transform: [{ scale: scrollY.interpolate({ inputRange: [0, 300], outputRange: [1, 0.94], extrapolate: "clamp" }) }] }]}>
       <Artwork uri={artworkURL} label={title || "Now playing"} size={artworkSize} radiusValue={20} />
     </Animated.View>
     <View style={styles.titleRow}>
       <View style={styles.copy}>
+        {isAd ? (
+          <View style={styles.adPill}>
+            <Text style={styles.adPillText}>Advertisement</Text>
+          </View>
+        ) : null}
         <Text numberOfLines={2} style={styles.title}>{title}</Text>
         <Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>
       </View>
-      {!podcast && currentTrack && <Pressable accessibilityRole="button" accessibilityLabel={liked.isLiked(currentTrack.id) ? "Remove from liked songs" : "Save to liked songs"}
+      {!isAd && !podcast && currentTrack && <Pressable accessibilityRole="button" accessibilityLabel={liked.isLiked(currentTrack.id) ? "Remove from liked songs" : "Save to liked songs"}
         disabled={saveBusy || liked.loading} onPress={() => void saveTrack()} style={styles.control}>
         <Text style={[styles.icon, liked.isLiked(currentTrack.id) && styles.active]}>{liked.isLiked(currentTrack.id) ? "✓" : "+"}</Text>
       </Pressable>}
     </View>
-    {!podcast && (saveError || liked.error) ? <Text style={styles.error}>{saveError || liked.error}</Text> : null}
+    {!isAd && !podcast && (saveError || liked.error) ? <Text style={styles.error}>{saveError || liked.error}</Text> : null}
     {playbackError ? <Pressable accessibilityRole="button" onPress={retry} style={styles.errorBox}>
       <Text style={styles.error}>{playbackError} · Tap to retry</Text>
     </Pressable> : null}
     <Pressable accessibilityRole="adjustable" accessibilityLabel="Playback position"
       accessibilityValue={{ min: 0, max: Math.round(durationSeconds), now: Math.round(positionSeconds), text: formatTime(positionSeconds) }}
-      accessibilityActions={[{ name: "increment", label: "Forward ten seconds" }, { name: "decrement", label: "Back ten seconds" }]}
-      onAccessibilityAction={event => { void seek(Math.max(0, Math.min(durationSeconds, positionSeconds + (event.nativeEvent.actionName === "increment" ? 10 : -10)))); }}
-      disabled={durationSeconds <= 0}
+      accessibilityActions={isAd ? [] : [{ name: "increment", label: "Forward ten seconds" }, { name: "decrement", label: "Back ten seconds" }]}
+      onAccessibilityAction={event => { if (!isAd) void seek(Math.max(0, Math.min(durationSeconds, positionSeconds + (event.nativeEvent.actionName === "increment" ? 10 : -10)))); }}
+      disabled={isAd || durationSeconds <= 0}
       onLayout={event => { seekWidth.current = event.nativeEvent.layout.width; }}
-      onPress={event => { void seek(durationSeconds * Math.max(0, Math.min(1, event.nativeEvent.locationX / seekWidth.current))); }}
+      onPress={event => { if (!isAd) void seek(durationSeconds * Math.max(0, Math.min(1, event.nativeEvent.locationX / seekWidth.current))); }}
       style={styles.seekArea}>
       <View pointerEvents="none" style={styles.rail}><View style={[styles.fill, { width: `${Math.max(0, Math.min(1, progress)) * 100}%` }]} /></View>
     </Pressable>
-    <View style={styles.times}><Text style={styles.time}>{formatTime(positionSeconds)}</Text><Text style={styles.time}>{formatTime(durationSeconds)}</Text></View>
+    <View style={styles.times}><Text style={styles.time}>{formatTime(positionSeconds)}</Text><Text style={styles.time}>{remainingLabel}</Text></View>
     <View style={styles.controls}>
       <Pressable accessibilityRole="button" accessibilityLabel={shuffleEnabled ? "Turn shuffle off" : "Turn shuffle on"} accessibilityState={{ selected: shuffleEnabled }}
-        onPress={toggleShuffle} style={styles.control}><Text style={[styles.mode, shuffleEnabled && styles.active]}>⤨</Text><Text style={[styles.caption, shuffleEnabled && styles.active]}>Shuffle</Text></Pressable>
+        disabled={isAd} onPress={toggleShuffle} style={[styles.control, isAd && styles.disabled]}><Text style={[styles.mode, shuffleEnabled && styles.active]}>⤨</Text><Text style={[styles.caption, shuffleEnabled && styles.active]}>Shuffle</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={podcast ? "Previous episode" : "Previous song"} disabled={!hasPrevious} onPress={previous}
         style={[styles.control, !hasPrevious && styles.disabled]}><Text style={styles.icon}>|◀</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={isPlaying ? "Pause" : "Play"} disabled={isBuffering || !!playbackError}
@@ -98,20 +126,20 @@ export function NowPlayingScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel={podcast ? "Next episode" : "Next song"} disabled={!hasNext} onPress={next}
         style={[styles.control, !hasNext && styles.disabled]}><Text style={styles.icon}>▶|</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`Repeat ${repeatMode}. Tap to change.`} accessibilityState={{ selected: repeatMode !== "off" }}
-        onPress={cycleRepeatMode} style={styles.control}><Text style={[styles.mode, repeatMode !== "off" && styles.active]}>{repeatMode === "one" ? "↻¹" : "↻"}</Text><Text style={[styles.caption, repeatMode !== "off" && styles.active]}>{repeatMode === "off" ? "Repeat" : repeatMode === "all" ? "All" : "One"}</Text></Pressable>
+        disabled={isAd} onPress={cycleRepeatMode} style={[styles.control, isAd && styles.disabled]}><Text style={[styles.mode, repeatMode !== "off" && styles.active]}>{repeatMode === "one" ? "↻¹" : "↻"}</Text><Text style={[styles.caption, repeatMode !== "off" && styles.active]}>{repeatMode === "off" ? "Repeat" : repeatMode === "all" ? "All" : "One"}</Text></Pressable>
     </View>
     {podcast && <View style={styles.times}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back ten seconds" style={styles.control} onPress={() => void seek(Math.max(0, positionSeconds - 10))}><Text style={styles.subtitle}>−10s</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Forward ten seconds" style={styles.control} onPress={() => void seek(Math.min(durationSeconds, positionSeconds + 10))}><Text style={styles.subtitle}>+10s</Text></Pressable>
     </View>}
-    {!podcast && currentTrack ? <>
+    {!isAd && !podcast && currentTrack ? <>
       <View style={styles.hint}><AnimatedPlayerMessage bounce>⌃  Swipe up for lyrics, the artist and more songs</AnimatedPlayerMessage></View>
       <NowPlayingLyrics key={currentTrack.id} musicID={currentTrack.id} positionSeconds={positionSeconds} onSeek={seek} track={currentTrack} />
     </> : null}
     {artistID ? <>
       <NowPlayingArtist key={`${artistID}:${user?.id ?? "guest"}`} artistID={artistID} />
-    </> : !podcast ? <Text style={styles.hint}>Artist details aren't linked to this song yet.</Text> : null}
-    {!podcast && currentTrack && <View style={styles.radioBox}>
+    </> : !isAd && !podcast ? <Text style={styles.hint}>Artist details aren't linked to this song yet.</Text> : null}
+    {!isAd && !podcast && currentTrack && <View style={styles.radioBox}>
       <View style={styles.times}>
         <Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.startRadio()} style={styles.radioButton}><Text style={styles.active}>{playback.radioBusy ? 'Loading radio…' : 'Start song radio'}</Text></Pressable>
         <Pressable accessibilityRole="switch" accessibilityLabel="Continue with related songs when the queue ends" accessibilityState={{ checked: playback.autoplayEnabled }} onPress={playback.toggleAutoplay} style={styles.radioButton}><Text style={playback.autoplayEnabled ? styles.active : styles.subtitle}>Autoplay {playback.autoplayEnabled ? 'On' : 'Off'}</Text></Pressable>
@@ -135,6 +163,8 @@ const styles = StyleSheet.create({
   artwork: { alignSelf: "center", marginBottom: 24, shadowColor: "#000", shadowOffset: { width: 0, height: 16 }, shadowOpacity: 0.4, shadowRadius: 20, elevation: 8 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   copy: { flex: 1 }, title: { color: "#FFF", fontSize: 24, lineHeight: 30, fontWeight: "800" },
+  adPill: { alignSelf: "flex-start", marginBottom: 6, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: "rgba(129,140,248,0.20)" },
+  adPillText: { color: colors.primaryOrange, fontSize: 10, fontWeight: "900", letterSpacing: 0.4 },
   subtitle: { color: colors.textSecondary, fontSize: 15, marginTop: 5 },
   seekArea: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, paddingHorizontal: 10, height: 44, justifyContent: "center", marginTop: 12 },
   rail: { height: 4, backgroundColor: "rgba(255,255,255,0.22)", borderRadius: 10, overflow: "hidden" },

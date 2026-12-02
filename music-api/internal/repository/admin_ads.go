@@ -179,14 +179,14 @@ func (r *AdminAdsRepository) ApproveCampaign(ctx context.Context, campaignID int
 	err = tx.QueryRow(ctx, `
 		SELECT id, advertiser_id, plan_id, name, objective, budget_amount, currency,
 		       start_date, end_date, status, rejection_reason, plan_snapshot,
-		       created_at, updated_at, deleted_at
+		       created_at, updated_at, deleted_at, payment_exempt
 		FROM ad_campaigns
 		WHERE id = $1 AND deleted_at IS NULL
 	`, campaignID).Scan(
 		&current.ID, &current.AdvertiserID, &current.PlanID, &current.Name, &current.Objective,
 		&current.BudgetAmount, &current.Currency, &current.StartDate, &current.EndDate,
 		&current.Status, &current.RejectionReason, &rawSnapshot,
-		&current.CreatedAt, &current.UpdatedAt, &current.DeletedAt,
+		&current.CreatedAt, &current.UpdatedAt, &current.DeletedAt, &current.PaymentExempt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -206,12 +206,12 @@ func (r *AdminAdsRepository) ApproveCampaign(ctx context.Context, campaignID int
 		WHERE id = $1
 		RETURNING id, advertiser_id, plan_id, name, objective, budget_amount, currency,
 		          start_date, end_date, status, rejection_reason, plan_snapshot,
-		          created_at, updated_at, deleted_at
+		          created_at, updated_at, deleted_at, payment_exempt
 	`, campaignID, models.CampaignStatusApproved).Scan(
 		&updated.ID, &updated.AdvertiserID, &updated.PlanID, &updated.Name, &updated.Objective,
 		&updated.BudgetAmount, &updated.Currency, &updated.StartDate, &updated.EndDate,
 		&updated.Status, &updated.RejectionReason, &rawSnapshot,
-		&updated.CreatedAt, &updated.UpdatedAt, &updated.DeletedAt,
+		&updated.CreatedAt, &updated.UpdatedAt, &updated.DeletedAt, &updated.PaymentExempt,
 	)
 	if err != nil {
 		return nil, err
@@ -256,14 +256,14 @@ func (r *AdminAdsRepository) RejectCampaign(ctx context.Context, campaignID int6
 	err = tx.QueryRow(ctx, `
 		SELECT id, advertiser_id, plan_id, name, objective, budget_amount, currency,
 		       start_date, end_date, status, rejection_reason, plan_snapshot,
-		       created_at, updated_at, deleted_at
+		       created_at, updated_at, deleted_at, payment_exempt
 		FROM ad_campaigns
 		WHERE id = $1 AND deleted_at IS NULL
 	`, campaignID).Scan(
 		&current.ID, &current.AdvertiserID, &current.PlanID, &current.Name, &current.Objective,
 		&current.BudgetAmount, &current.Currency, &current.StartDate, &current.EndDate,
 		&current.Status, &current.RejectionReason, &rawSnapshot,
-		&current.CreatedAt, &current.UpdatedAt, &current.DeletedAt,
+		&current.CreatedAt, &current.UpdatedAt, &current.DeletedAt, &current.PaymentExempt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -283,12 +283,12 @@ func (r *AdminAdsRepository) RejectCampaign(ctx context.Context, campaignID int6
 		WHERE id = $1
 		RETURNING id, advertiser_id, plan_id, name, objective, budget_amount, currency,
 		          start_date, end_date, status, rejection_reason, plan_snapshot,
-		          created_at, updated_at, deleted_at
+		          created_at, updated_at, deleted_at, payment_exempt
 	`, campaignID, models.CampaignStatusRejected, reason).Scan(
 		&updated.ID, &updated.AdvertiserID, &updated.PlanID, &updated.Name, &updated.Objective,
 		&updated.BudgetAmount, &updated.Currency, &updated.StartDate, &updated.EndDate,
 		&updated.Status, &updated.RejectionReason, &rawSnapshot,
-		&updated.CreatedAt, &updated.UpdatedAt, &updated.DeletedAt,
+		&updated.CreatedAt, &updated.UpdatedAt, &updated.DeletedAt, &updated.PaymentExempt,
 	)
 	if err != nil {
 		return nil, err
@@ -330,14 +330,14 @@ func (r *AdminAdsRepository) PauseCampaign(ctx context.Context, campaignID int64
 	err = tx.QueryRow(ctx, `
 		SELECT id, advertiser_id, plan_id, name, objective, budget_amount, currency,
 		       start_date, end_date, status, rejection_reason, plan_snapshot,
-		       created_at, updated_at, deleted_at
+		       created_at, updated_at, deleted_at, payment_exempt
 		FROM ad_campaigns
 		WHERE id = $1 AND deleted_at IS NULL
 	`, campaignID).Scan(
 		&current.ID, &current.AdvertiserID, &current.PlanID, &current.Name, &current.Objective,
 		&current.BudgetAmount, &current.Currency, &current.StartDate, &current.EndDate,
 		&current.Status, &current.RejectionReason, &rawSnapshot,
-		&current.CreatedAt, &current.UpdatedAt, &current.DeletedAt,
+		&current.CreatedAt, &current.UpdatedAt, &current.DeletedAt, &current.PaymentExempt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -357,12 +357,12 @@ func (r *AdminAdsRepository) PauseCampaign(ctx context.Context, campaignID int64
 		WHERE id = $1
 		RETURNING id, advertiser_id, plan_id, name, objective, budget_amount, currency,
 		          start_date, end_date, status, rejection_reason, plan_snapshot,
-		          created_at, updated_at, deleted_at
+		          created_at, updated_at, deleted_at, payment_exempt
 	`, campaignID, models.CampaignStatusPaused).Scan(
 		&updated.ID, &updated.AdvertiserID, &updated.PlanID, &updated.Name, &updated.Objective,
 		&updated.BudgetAmount, &updated.Currency, &updated.StartDate, &updated.EndDate,
 		&updated.Status, &updated.RejectionReason, &rawSnapshot,
-		&updated.CreatedAt, &updated.UpdatedAt, &updated.DeletedAt,
+		&updated.CreatedAt, &updated.UpdatedAt, &updated.DeletedAt, &updated.PaymentExempt,
 	)
 	if err != nil {
 		return nil, err

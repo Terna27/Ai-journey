@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"music-api/internal/middleware"
 	"music-api/internal/models"
@@ -29,6 +31,7 @@ type fakeAdsService struct {
 	updateCampaignFn func(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error)
 	deleteCampaignFn func(ctx context.Context, userID int, campaignID int64) (bool, bool, error)
 	addCreativeFn    func(ctx context.Context, userID int, campaignID int64, input services.AddCreativeInput) (*models.AdCreative, error)
+	uploadCreativeFn func(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error)
 	listCreativesFn  func(ctx context.Context, userID int, campaignID int64) ([]models.AdCreative, error)
 	deleteCreativeFn   func(ctx context.Context, userID int, campaignID int64, creativeID int64) error
 	listPaymentsFn     func(ctx context.Context, userID int, campaignID int64) ([]models.AdPayment, error)
@@ -176,6 +179,9 @@ func (f *fakeAdsService) ListCampaignPayments(ctx context.Context, userID int, c
 }
 
 func (f *fakeAdsService) UploadCreative(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error) {
+	if f.uploadCreativeFn != nil {
+		return f.uploadCreativeFn(ctx, userID, campaignID, file, filename, contentType, name, destinationURL)
+	}
 	return &models.AdCreative{
 		ID:             51,
 		CampaignID:     campaignID,
@@ -570,6 +576,55 @@ func TestUploadCreativeHandler(t *testing.T) {
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 created, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUploadCreativeHandler_MP3Audio(t *testing.T) {
+	service := &fakeAdsService{
+		uploadCreativeFn: func(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error) {
+			return &models.AdCreative{
+				ID:               52,
+				CampaignID:       campaignID,
+				Name:             name,
+				MediaType:        models.MediaTypeAudio,
+				MIMEType:         "audio/mpeg",
+				PublicURL:        "https://media.salemx.com.ng/ads/1/1/voice-ad.mp3",
+				DestinationURL:   destinationURL,
+				ModerationStatus: models.ModerationPending,
+			}, nil
+		},
+	}
+	h := NewAdsHandler(service)
+
+	body := &strings.Builder{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("file", "voice-ad.mp3")
+	if err != nil {
+		t.Fatalf("failed to create form file: %v", err)
+	}
+	part.Write([]byte("ID3\x03\x00\x00\x00\x00\x00\x00\xff\xfb\x90\x00"))
+	writer.WriteField("name", "8s Voice Ad")
+	writer.WriteField("destination_url", "https://salemx.com.ng/promo")
+	writer.Close()
+
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns/1/creatives/upload", strings.NewReader(body.String()))
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.SetPathValue("id", "1")
+	req = req.WithContext(middleware.WithUserID(req.Context(), 10))
+
+	rec := httptest.NewRecorder()
+	h.UploadCreative(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 created, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var creative models.AdCreative
+	if err := json.Unmarshal(rec.Body.Bytes(), &creative); err != nil {
+		t.Fatalf("failed to decode creative: %v", err)
+	}
+	if creative.MediaType != models.MediaTypeAudio || creative.MIMEType != "audio/mpeg" {
+		t.Fatalf("expected audio/mpeg creative, got media_type=%q mime_type=%q", creative.MediaType, creative.MIMEType)
 	}
 }
 
@@ -988,6 +1043,346 @@ func TestActivateCampaign_StaleRepeatedClickIdempotent(t *testing.T) {
 	}
 	if resp.Status != models.CampaignStatusActive {
 		t.Fatalf("expected status 'active', got %q", resp.Status)
+	}
+}
+
+func TestCreateAndUpdateCampaign_RejectsClientPaymentExemptClaim(t *testing.T) {
+	createCalled := false
+	updateCalled := false
+	service := &fakeAdsService{
+		createCampaignFn: func(ctx context.Context, userID int, input services.CreateCampaignInput) (*models.AdCampaignWithDetails, error) {
+			createCalled = true
+			return nil, nil
+		},
+		updateCampaignFn: func(ctx context.Context, userID int, campaignID int64, input models.UpdateCampaignInput) (*models.AdCampaign, error) {
+			updateCalled = true
+			return nil, nil
+		},
+	}
+	h := NewAdsHandler(service)
+
+	// Regular advertiser attempting to set payment_exempt on POST /campaigns
+	createBody := `{"name":"Sneaky Campaign","objective":"brand_awareness","budget_amount":2500000,"currency":"NGN","payment_exempt":true,"placement_ids":[1]}`
+	req := httptest.NewRequest("POST", "/api/v1/ads/campaigns", strings.NewReader(createBody))
+	req = req.WithContext(middleware.WithUserID(req.Context(), 2))
+	rec := httptest.NewRecorder()
+	h.CreateCampaign(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request when client sends payment_exempt, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if createCalled {
+		t.Fatal("CreateCampaign service should not be called when unknown field payment_exempt is sent")
+	}
+
+	// Regular advertiser attempting to set payment_exempt on PATCH /campaigns/{id}
+	patchBody := `{"payment_exempt":true}`
+	req2 := httptest.NewRequest("PATCH", "/api/v1/ads/campaigns/10", strings.NewReader(patchBody))
+	req2.SetPathValue("id", "10")
+	req2 = req2.WithContext(middleware.WithUserID(req2.Context(), 2))
+	rec2 := httptest.NewRecorder()
+	h.UpdateCampaign(rec2, req2)
+
+	if rec2.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request when client sends payment_exempt on PATCH, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	if updateCalled {
+		t.Fatal("UpdateCampaign service should not be called when unknown field payment_exempt is sent")
+	}
+}
+
+func TestSuperAdminAndRegularAdvertiserVoiceAdWorkflowHandlers(t *testing.T) {
+	// Simulate end-to-end handler flow for both SUPER_ADMIN (payment exempt) and regular advertiser (USER).
+	type storedCampaign struct {
+		campaign models.AdCampaign
+		creative *models.AdCreative
+	}
+	campaigns := map[int64]*storedCampaign{}
+	var nextID int64 = 100
+
+	adsSvc := &fakeAdsService{
+		createCampaignFn: func(ctx context.Context, userID int, input services.CreateCampaignInput) (*models.AdCampaignWithDetails, error) {
+			nextID++
+			// Mirror server-side exemption lookup: only SUPER_ADMIN (userID == 1) owns exempt campaigns
+			isSuperAdmin := userID == 1
+			c := models.AdCampaign{
+				ID:            nextID,
+				AdvertiserID:  int64(userID),
+				Name:          input.Name,
+				Objective:     input.Objective,
+				BudgetAmount:  input.BudgetAmount,
+				Currency:      "NGN",
+				Status:        models.CampaignStatusDraft,
+				PaymentExempt: isSuperAdmin,
+			}
+			campaigns[nextID] = &storedCampaign{campaign: c}
+			return &models.AdCampaignWithDetails{
+				AdCampaign: c,
+				Placements: []models.AdPlacement{
+					{ID: 2, Name: "Music Audio Interstitial", Identifier: "music_audio_interstitial", Location: "music", SupportedFormats: []string{"audio", "image"}, IsActive: true},
+				},
+			}, nil
+		},
+		uploadCreativeFn: func(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error) {
+			data, _ := io.ReadAll(file)
+			sc := campaigns[campaignID]
+			cr := &models.AdCreative{
+				ID:               campaignID*10 + 1,
+				CampaignID:       campaignID,
+				Name:             name,
+				MediaType:        models.MediaTypeAudio,
+				MIMEType:         "audio/mpeg",
+				PublicURL:        "https://media.salemx.com.ng/ads/voice-ad.mp3",
+				FileSizeBytes:    int64(len(data)),
+				DestinationURL:   destinationURL,
+				ModerationStatus: models.ModerationPending,
+			}
+			sc.creative = cr
+			return cr, nil
+		},
+		submitCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			sc := campaigns[campaignID]
+			sc.campaign.Status = models.CampaignStatusPendingReview
+			c := sc.campaign
+			return &c, nil
+		},
+		activateCampaignFn: func(ctx context.Context, userID int, campaignID int64) (*models.AdCampaign, error) {
+			sc := campaigns[campaignID]
+			if !sc.campaign.CheckDeliverability(0, 1, 1, time.Now()).IsDeliverable {
+				if !sc.campaign.PaymentExempt {
+					return nil, fmt.Errorf("%w: verified payments total 0, required budget is %d", repository.ErrCampaignUnfunded, sc.campaign.BudgetAmount)
+				}
+				return nil, fmt.Errorf("%w: prerequisites unmet", repository.ErrCampaignNotDeliverable)
+			}
+			sc.campaign.Status = models.CampaignStatusActive
+			c := sc.campaign
+			return &c, nil
+		},
+	}
+
+	paySvc := &fakePaystackAdsService{
+		initCheckoutFn: func(ctx context.Context, userID int, campaignID int64, clientCallbackURL string) (*services.InitializeCheckoutResult, error) {
+			sc := campaigns[campaignID]
+			if sc.campaign.PaymentExempt {
+				return nil, services.ErrCampaignNotEligiblePayment
+			}
+			return &services.InitializeCheckoutResult{
+				AuthorizationURL: "https://checkout.paystack.com/pay-test",
+				Reference:        "salemx-ad-test",
+				Amount:           sc.campaign.BudgetAmount,
+				Currency:         sc.campaign.Currency,
+				CampaignID:       campaignID,
+			}, nil
+		},
+		fundingFn: func(ctx context.Context, userID int, campaignID int64) (*services.CampaignFundingSummary, error) {
+			sc := campaigns[campaignID]
+			rem := sc.campaign.BudgetAmount
+			if sc.campaign.PaymentExempt {
+				rem = 0
+			}
+			return &services.CampaignFundingSummary{
+				PaymentExempt:   sc.campaign.PaymentExempt,
+				CampaignID:      campaignID,
+				BudgetAmount:    sc.campaign.BudgetAmount,
+				TotalPaidAmount: 0,
+				RemainingAmount: rem,
+				Currency:        sc.campaign.Currency,
+				IsFullyFunded:   sc.campaign.PaymentExempt,
+				PlanIsActive:    true,
+				CampaignStatus:  sc.campaign.Status,
+			}, nil
+		},
+	}
+
+	adminSvc := &fakeAdminAdsService{
+		approveCampaignFn: func(ctx context.Context, actorUserID int, id int64) (*models.AdCampaign, error) {
+			sc := campaigns[id]
+			sc.campaign.Status = models.CampaignStatusApproved
+			c := sc.campaign
+			return &c, nil
+		},
+		approveCreativeFn: func(ctx context.Context, actorUserID int, id int64) (*models.AdCreative, error) {
+			for _, sc := range campaigns {
+				if sc.creative != nil && sc.creative.ID == id {
+					sc.creative.ModerationStatus = models.ModerationApproved
+					return sc.creative, nil
+				}
+			}
+			return nil, repository.ErrAdCreativeNotFound
+		},
+	}
+
+	deliverySvc := &fakeAdDeliveryService{
+		getEligibleAdsFn: func(ctx context.Context, placement string, excludeCampaignIDs []int64, limit int) (*models.AdDeliveryResponse, error) {
+			var delivered []models.AdDeliveryItem
+			for _, sc := range campaigns {
+				if sc.campaign.Status == models.CampaignStatusActive && sc.creative != nil && sc.creative.ModerationStatus == models.ModerationApproved {
+					delivered = append(delivered, models.AdDeliveryItem{
+						AdID:           fmt.Sprintf("ad_%d_%d", sc.campaign.ID, sc.creative.ID),
+						CampaignID:     sc.campaign.ID,
+						CreativeID:     sc.creative.ID,
+						PlacementID:    2,
+						Placement:      placement,
+						Name:           sc.creative.Name,
+						MediaType:      sc.creative.MediaType,
+						MIMEType:       sc.creative.MIMEType,
+						MediaURL:       sc.creative.PublicURL,
+						DestinationURL: sc.creative.DestinationURL,
+					})
+				}
+			}
+			return &models.AdDeliveryResponse{Placement: placement, Ads: delivered}, nil
+		},
+	}
+
+	adsH := NewAdsHandler(adsSvc)
+	payH := NewAdsPaymentHandler(paySvc)
+	adminH := NewAdminAdsHandler(adminSvc)
+	deliveryH := NewAdDeliveryHandler(deliverySvc)
+
+	uploadVoiceMP3 := func(userID int, campaignID int64) {
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		part, err := w.CreateFormFile("file", "voice_spot.mp3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = part.Write([]byte("ID3\x04\x00\x00\x00\x00\x00\x00testmp3audio"))
+		_ = w.WriteField("name", "Voice Spot")
+		_ = w.WriteField("destination_url", "https://salemx.com.ng/promo")
+		_ = w.Close()
+
+		req := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/ads/campaigns/%d/creatives/upload", campaignID), &body)
+		req.SetPathValue("id", fmt.Sprintf("%d", campaignID))
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		req = req.WithContext(middleware.WithUserID(req.Context(), userID))
+		rec := httptest.NewRecorder()
+		adsH.UploadCreative(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("upload creative status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+
+	// --- 1. SUPER_ADMIN workflow (userID=1): zero Paystack payment needed ---
+	reqSA := httptest.NewRequest("POST", "/api/v1/ads/campaigns", strings.NewReader(`{"name":"SA Voice Campaign","objective":"brand_awareness","budget_amount":2500000,"currency":"NGN","placement_ids":[2]}`))
+	reqSA = reqSA.WithContext(middleware.WithUserID(reqSA.Context(), 1))
+	recSA := httptest.NewRecorder()
+	adsH.CreateCampaign(recSA, reqSA)
+	if recSA.Code != http.StatusCreated {
+		t.Fatalf("SA create status=%d body=%s", recSA.Code, recSA.Body.String())
+	}
+	var saCreated models.AdCampaignWithDetails
+	if err := json.Unmarshal(recSA.Body.Bytes(), &saCreated); err != nil {
+		t.Fatal(err)
+	}
+	if !saCreated.PaymentExempt {
+		t.Fatal("expected SUPER_ADMIN campaign to have payment_exempt=true")
+	}
+
+	uploadVoiceMP3(1, saCreated.ID)
+
+	// Submit campaign
+	subSA := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/ads/campaigns/%d/submit", saCreated.ID), nil)
+	subSA.SetPathValue("id", fmt.Sprintf("%d", saCreated.ID))
+	subSA = subSA.WithContext(middleware.WithUserID(subSA.Context(), 1))
+	recSubSA := httptest.NewRecorder()
+	adsH.SubmitCampaign(recSubSA, subSA)
+	if recSubSA.Code != http.StatusOK {
+		t.Fatalf("SA submit failed: %d %s", recSubSA.Code, recSubSA.Body.String())
+	}
+
+	// Admin approve campaign & MP3 creative
+	appCamp := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/admin/advertising/campaigns/%d/approve", saCreated.ID), nil)
+	appCamp.SetPathValue("id", fmt.Sprintf("%d", saCreated.ID))
+	appCamp = withAdminContext(appCamp, 1, models.PlatformRoleSuperAdmin)
+	recAppCamp := httptest.NewRecorder()
+	adminH.ApproveCampaign(recAppCamp, appCamp)
+	if recAppCamp.Code != http.StatusOK {
+		t.Fatalf("admin approve campaign failed: %d", recAppCamp.Code)
+	}
+
+	crID := campaigns[saCreated.ID].creative.ID
+	appCr := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/admin/advertising/creatives/%d/approve", crID), nil)
+	appCr.SetPathValue("id", fmt.Sprintf("%d", crID))
+	appCr = withAdminContext(appCr, 1, models.PlatformRoleSuperAdmin)
+	recAppCr := httptest.NewRecorder()
+	adminH.ApproveCreative(recAppCr, appCr)
+	if recAppCr.Code != http.StatusOK {
+		t.Fatalf("admin approve creative failed: %d", recAppCr.Code)
+	}
+
+	// Paystack checkout is blocked on payment-exempt campaign
+	chkSA := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/ads/campaigns/%d/checkout", saCreated.ID), nil)
+	chkSA.SetPathValue("id", fmt.Sprintf("%d", saCreated.ID))
+	chkSA = chkSA.WithContext(middleware.WithUserID(chkSA.Context(), 1))
+	recChkSA := httptest.NewRecorder()
+	payH.InitializeCheckout(recChkSA, chkSA)
+	if recChkSA.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 CAMPAIGN_NOT_PAYABLE for exempt checkout, got %d", recChkSA.Code)
+	}
+
+	// Funding summary reports exempt & 0 due
+	fndSA := httptest.NewRequest("GET", fmt.Sprintf("/api/v1/ads/campaigns/%d/funding", saCreated.ID), nil)
+	fndSA.SetPathValue("id", fmt.Sprintf("%d", saCreated.ID))
+	fndSA = fndSA.WithContext(middleware.WithUserID(fndSA.Context(), 1))
+	recFndSA := httptest.NewRecorder()
+	payH.GetCampaignFunding(recFndSA, fndSA)
+	var fundSA services.CampaignFundingSummary
+	_ = json.Unmarshal(recFndSA.Body.Bytes(), &fundSA)
+	if !fundSA.PaymentExempt || !fundSA.IsFullyFunded || fundSA.RemainingAmount != 0 {
+		t.Fatalf("unexpected SA funding summary: %+v", fundSA)
+	}
+
+	// Activate SA campaign with zero payments -> 200 OK
+	actSA := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/ads/campaigns/%d/activate", saCreated.ID), nil)
+	actSA.SetPathValue("id", fmt.Sprintf("%d", saCreated.ID))
+	actSA = actSA.WithContext(middleware.WithUserID(actSA.Context(), 1))
+	recActSA := httptest.NewRecorder()
+	adsH.ActivateCampaign(recActSA, actSA)
+	if recActSA.Code != http.StatusOK {
+		t.Fatalf("expected SA activation 200 OK, got %d: %s", recActSA.Code, recActSA.Body.String())
+	}
+
+	// Verify music_audio_interstitial delivers the approved MP3 voice ad
+	delReq := httptest.NewRequest("GET", "/api/v1/ads/delivery?placement=music_audio_interstitial", nil)
+	delRec := httptest.NewRecorder()
+	deliveryH.GetDelivery(delRec, delReq)
+	if delRec.Code != http.StatusOK || !strings.Contains(delRec.Body.String(), "voice-ad.mp3") {
+		t.Fatalf("expected approved voice ad delivery, got %d: %s", delRec.Code, delRec.Body.String())
+	}
+
+	// --- 2. Regular Advertiser workflow (userID=2): unpaid activation blocked ---
+	reqReg := httptest.NewRequest("POST", "/api/v1/ads/campaigns", strings.NewReader(`{"name":"Regular Voice Campaign","objective":"brand_awareness","budget_amount":2500000,"currency":"NGN","placement_ids":[2]}`))
+	reqReg = reqReg.WithContext(middleware.WithUserID(reqReg.Context(), 2))
+	recReg := httptest.NewRecorder()
+	adsH.CreateCampaign(recReg, reqReg)
+	var regCreated models.AdCampaignWithDetails
+	_ = json.Unmarshal(recReg.Body.Bytes(), &regCreated)
+	if regCreated.PaymentExempt {
+		t.Fatal("regular advertiser campaign must NOT have payment_exempt=true")
+	}
+
+	uploadVoiceMP3(2, regCreated.ID)
+	campaigns[regCreated.ID].campaign.Status = models.CampaignStatusApproved
+	campaigns[regCreated.ID].creative.ModerationStatus = models.ModerationApproved
+
+	actReg := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/ads/campaigns/%d/activate", regCreated.ID), nil)
+	actReg.SetPathValue("id", fmt.Sprintf("%d", regCreated.ID))
+	actReg = actReg.WithContext(middleware.WithUserID(actReg.Context(), 2))
+	recActReg := httptest.NewRecorder()
+	adsH.ActivateCampaign(recActReg, actReg)
+	if recActReg.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict when activating unpaid regular campaign, got %d: %s", recActReg.Code, recActReg.Body.String())
+	}
+
+	// Regular advertiser checkout still works normally
+	chkReg := httptest.NewRequest("POST", fmt.Sprintf("/api/v1/ads/campaigns/%d/checkout", regCreated.ID), nil)
+	chkReg.SetPathValue("id", fmt.Sprintf("%d", regCreated.ID))
+	chkReg = chkReg.WithContext(middleware.WithUserID(chkReg.Context(), 2))
+	recChkReg := httptest.NewRecorder()
+	payH.InitializeCheckout(recChkReg, chkReg)
+	if recChkReg.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for regular advertiser checkout, got %d: %s", recChkReg.Code, recChkReg.Body.String())
 	}
 }
 

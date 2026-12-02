@@ -240,6 +240,26 @@ export default function AdminAdsCreativesPage() {
                               onClick={() => setPreviewCreative(cr)}
                             />
                           )}
+                          {cr.media_type === 'audio' && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewCreative(cr)}
+                              title="Preview audio creative"
+                              style={{
+                                width: 48,
+                                height: 48,
+                                borderRadius: 6,
+                                border: '1px solid rgba(255, 94, 58, 0.35)',
+                                background: 'rgba(255, 94, 58, 0.12)',
+                                color: '#FF8A65',
+                                fontWeight: 800,
+                                fontSize: '0.72rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              MP3
+                            </button>
+                          )}
                           <div>
                             <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{cr.name}</div>
                             <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted, #94a3b8)' }}>
