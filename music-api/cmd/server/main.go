@@ -153,6 +153,11 @@ func main() {
 			db.Pool,
 		)
 
+	chartsRepo :=
+		repository.NewChartsRepository(
+			db.Pool,
+		)
+
 	moodRepo :=
 		repository.NewMoodRepository(
 			db.Pool,
@@ -271,6 +276,11 @@ func main() {
 	discoveryService :=
 		services.NewDiscoveryService(
 			discoveryRepo,
+		)
+
+	chartsService :=
+		services.NewChartsService(
+			chartsRepo,
 		)
 
 	moodService :=
@@ -620,6 +630,11 @@ func main() {
 	discoveryHandler :=
 		handler.NewDiscoveryHandler(
 			discoveryService,
+		)
+
+	chartsHandler :=
+		handler.NewChartsHandler(
+			chartsService,
 		)
 
 	moodHandler :=
@@ -1889,6 +1904,11 @@ func main() {
 	mux.HandleFunc(
 		"GET /api/v1/discovery/hero-artists",
 		discoveryHandler.HeroArtists,
+	)
+
+	mux.HandleFunc(
+		"GET /api/v1/charts",
+		chartsHandler.GetCharts,
 	)
 
 	// =========================

@@ -31,6 +31,7 @@ import { MoodDetailsScreen } from "../screens/details/MoodDetailsScreen";
 import { MoodsScreen } from "../screens/details/MoodsScreen";
 import { ReleaseDetailsScreen } from "../screens/details/ReleaseDetailsScreen";
 import { HomeScreen } from "../screens/HomeScreen";
+import { ChartsScreen } from "../screens/details/ChartsScreen";
 import { HomeCollectionScreen } from "../screens/details/HomeCollectionScreen";
 import { ListeningPartiesScreen } from "../screens/party/ListeningPartiesScreen";
 import { ListeningPartyScreen } from "../screens/party/ListeningPartyScreen";
@@ -342,6 +343,14 @@ export function RootNavigator() {
                 ? "New music"
                 : "Trending now",
         })}
+      />
+
+      <Stack.Screen
+        name="Charts"
+        component={ChartsScreen}
+        options={{
+          title: "Salem-X Charts",
+        }}
       />
 
       <Stack.Screen

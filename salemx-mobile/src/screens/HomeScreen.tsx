@@ -20,6 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getDiscovery, getHeroArtists } from "../api/discovery";
+import { getCharts } from "../api/charts";
 
 import { getAPIErrorMessage } from "../api/errorMessages";
 
@@ -66,6 +67,7 @@ import { GenreCard } from "../components/music/GenreCard";
 
 import { HomeCollectionCards } from "../components/discovery/HomeCollectionCards";
 import { PersonalHomeCards } from "../components/discovery/PersonalHomeCards";
+import { SalemXChartsHomeSection } from "../components/charts/SalemXChartsHomeSection";
 
 import { TrackCard } from "../components/music/TrackCard";
 
@@ -90,6 +92,8 @@ import { colors, radius, shadows, spacing } from "../theme";
 import type { DiscoveryHeroArtist } from "../types/artist";
 
 import type { DiscoveryResult } from "../types/discovery";
+import type { ChartsResult } from "../types/charts";
+import { normalizeChartsResult } from "../utils/charts";
 
 import type { ListeningHistoryItem } from "../types/playback";
 
@@ -218,6 +222,9 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
   const homePromotions = premiumActive ? {after_new_music: allHomePromotions.after_new_music.filter(item => !item.content_type.endsWith("_AD")),after_new_releases: allHomePromotions.after_new_releases.filter(item => !item.content_type.endsWith("_AD"))} : allHomePromotions;
 
   const [adBanner, setAdBanner] = useState<AdDeliveryItem | null>(null);
+  const [charts, setCharts] = useState<ChartsResult | null>(null);
+  const [chartsLoading, setChartsLoading] = useState(true);
+  const [chartsError, setChartsError] = useState("");
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [thresholdReached, setThresholdReached] = useState(false);
@@ -368,17 +375,25 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
       if (!preserveContentState) {
         setDiscoveryState("loading");
+        setChartsLoading(true);
       }
       setDiscoveryError("");
+      setChartsError("");
 
       try {
-        const [discoveryResult, heroResult, promotionsResult, adsResult] =
-          await Promise.allSettled([
-            getDiscovery(),
-            getHeroArtists(),
-            getHomePromotions(),
-            fetchAdDelivery("music_feed_banner", 1),
-          ]);
+        const [
+          discoveryResult,
+          heroResult,
+          promotionsResult,
+          adsResult,
+          chartsResult,
+        ] = await Promise.allSettled([
+          getDiscovery(),
+          getHeroArtists(),
+          getHomePromotions(),
+          fetchAdDelivery("music_feed_banner", 1),
+          getCharts({ limit: 5 }),
+        ]);
 
         const discoverySucceeded = discoveryResult.status === "fulfilled";
 
@@ -430,6 +445,20 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
         } else {
           setAdBanner(null);
         }
+
+        if (chartsResult.status === "fulfilled") {
+          setCharts(normalizeChartsResult(chartsResult.value));
+          setChartsError("");
+        } else {
+          setChartsError(
+            getAPIErrorMessage(chartsResult.reason, {
+              network:
+                "Cannot load Salem-X Charts right now. Check your connection and try again.",
+              fallback: "Salem-X Charts could not be loaded.",
+            }),
+          );
+        }
+        setChartsLoading(false);
 
         return discoverySucceeded;
       } finally {
@@ -1012,6 +1041,35 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
         {/* PERSONALIZED USER CARDS */}
         <PersonalHomeCards />
+
+        {/* SALEM-X CHARTS */}
+        <SalemXChartsHomeSection
+          charts={charts}
+          loading={chartsLoading}
+          error={chartsError}
+          onRetry={() => {
+            void loadHome({ preserveContentState: true });
+          }}
+          onSeeCharts={() => {
+            navigation.navigate("Charts");
+          }}
+          onPlaySong={(entry, queueEntries) => {
+            playTrackQueue({
+              track: entry.track,
+              queue: queueEntries.map((item) => item.track),
+              source: {
+                type: "home",
+                id: "salemx-charts",
+                title: "Salem-X Charts",
+              },
+            });
+          }}
+          onOpenArtist={(entry) => {
+            navigation.navigate("ArtistDetails", {
+              artistID: entry.artist.id,
+            });
+          }}
+        />
 
         {/* PODCASTS SPOTLIGHT */}
         <HomePodcastSpotlight />

@@ -34,6 +34,7 @@ export type RootStackParamList = {
   HomeCollection: {
     collection: "releases" | "music" | "trending";
   };
+  Charts: undefined;
   LoginGate: {
     message?: string;
   };
