@@ -102,6 +102,7 @@ func TestBeatSync_PreviewAndExportParity(t *testing.T) {
 	// - Clip 1: trimmed 0s to 1.5s (1500ms)
 	// - Clip 2: trimmed 0s to 1.5s (1500ms)
 	// Total expected video duration = 3.0s (3000ms)
+	musicVol := 0.8
 	manifest := &models.ReelEditManifest{
 		Clips: []models.ReelEditClip{
 			{
@@ -123,7 +124,7 @@ func TestBeatSync_PreviewAndExportParity(t *testing.T) {
 			StartMS:  0,
 			EndMS:    3000,
 			OffsetMS: 500,
-			Volume:   0.8,
+			Volume:   &musicVol,
 		},
 	}
 

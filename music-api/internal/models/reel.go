@@ -166,11 +166,11 @@ type ReelEditSticker struct {
 }
 
 type ReelEditAudioTrack struct {
-	MusicID  *int64  `json:"music_id,omitempty"`
-	StartMS  int64   `json:"start_ms"`   // Project timeline start (ms)
-	EndMS    int64   `json:"end_ms"`     // Project timeline end (ms)
-	OffsetMS int64   `json:"offset_ms"`  // Source song offset start (ms)
-	Volume   float64 `json:"volume"`     // Music volume level (0 to 1)
+	MusicID  *int64   `json:"music_id,omitempty"`
+	StartMS  int64    `json:"start_ms"`         // Project timeline start (ms)
+	EndMS    int64    `json:"end_ms"`           // Project timeline end (ms)
+	OffsetMS int64    `json:"offset_ms"`        // Source song offset start (ms)
+	Volume   *float64 `json:"volume,omitempty"` // Music volume level (0 to 1)
 }
 
 type ReelEditManifest struct {

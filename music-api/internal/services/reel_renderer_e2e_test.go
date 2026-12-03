@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"testing"
 
@@ -377,4 +378,175 @@ func TestReelRenderer_QualityPreservation_1080pAndLandscape(t *testing.T) {
 	}
 
 	t.Log("SUCCESS: 1080p resolution preservation and landscape letterbox handling verified!")
+}
+
+func measureBandMeanVolumeDB(t *testing.T, ffmpegPath string, mediaPath string, centerFreqHz int) float64 {
+	t.Helper()
+	cmd := exec.Command(
+		ffmpegPath,
+		"-i", mediaPath,
+		"-af", fmt.Sprintf("bandpass=f=%d:width_type=h:w=40,volumedetect", centerFreqHz),
+		"-f", "null", "-",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("volumedetect failed for %s at %dHz: %v: %s", mediaPath, centerFreqHz, err, string(out))
+	}
+	re := regexp.MustCompile(`mean_volume:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dB`)
+	matches := re.FindStringSubmatch(string(out))
+	if len(matches) != 2 {
+		t.Fatalf("could not parse mean_volume from ffmpeg output for %dHz: %s", centerFreqHz, string(out))
+	}
+	val, parseErr := strconv.ParseFloat(matches[1], 64)
+	if parseErr != nil {
+		t.Fatalf("invalid mean_volume %q: %v", matches[1], parseErr)
+	}
+	return val
+}
+
+func TestReelRenderer_E2E_AudioMixingMutedTrimOffsetAndOriginalOnly(t *testing.T) {
+	ffmpegPath := "ffmpeg"
+	if _, err := exec.LookPath(ffmpegPath); err != nil {
+		t.Skip("ffmpeg not installed, skipping audio mixing E2E verification")
+	}
+
+	workDir := t.TempDir()
+	renderer := NewReelRenderer(nil, nil, nil, ffmpegPath)
+
+	// 1. Source video with clearly identifiable 440Hz original audio (4 seconds)
+	rawVideo := filepath.Join(workDir, "raw_440hz.mp4")
+	if out, err := exec.Command(
+		ffmpegPath, "-y",
+		"-f", "lavfi", "-i", "color=c=navy:s=720x1280:r=30:d=4",
+		"-f", "lavfi", "-i", "sine=f=440:d=4",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+		rawVideo,
+	).CombinedOutput(); err != nil {
+		t.Fatalf("failed to generate raw video: %v: %s", err, string(out))
+	}
+
+	// 2. Catalog song (8 seconds): 0-4s = 220Hz (pre-trim), 4-8s = 880Hz (trimmed chorus)
+	songPath := filepath.Join(workDir, "song_220_then_880.mp3")
+	if out, err := exec.Command(
+		ffmpegPath, "-y",
+		"-f", "lavfi", "-i", "sine=f=220:d=4",
+		"-f", "lavfi", "-i", "sine=f=880:d=4",
+		"-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[out]",
+		"-map", "[out]", "-c:a", "libmp3lame",
+		songPath,
+	).CombinedOutput(); err != nil {
+		t.Fatalf("failed to generate test song: %v: %s", err, string(out))
+	}
+
+	musicID := int64(58)
+	music := &models.Music{ID: int(musicID), SongTitle: "Chorus Track"}
+	musicVol := 0.8
+
+	// Case A: Both original (440Hz) and selected song from 4000ms trim (880Hz) audible
+	outMixed := filepath.Join(workDir, "out_mixed.mp4")
+	manifestMixed := &models.ReelEditManifest{
+		Clips: []models.ReelEditClip{{StartMS: 0, EndMS: 4000, Speed: 1.0, Volume: 1.0}},
+		AudioTrack: &models.ReelEditAudioTrack{
+			MusicID:  &musicID,
+			StartMS:  0,
+			EndMS:    4000,
+			OffsetMS: 4000,
+			Volume:   &musicVol,
+		},
+	}
+	if err := renderer.renderFFmpegWithManifest(
+		context.Background(),
+		models.Reel{
+			ID:                  1,
+			DurationMS:          4000,
+			MusicID:             &musicID,
+			MusicVolume:         0.8,
+			OriginalAudioVolume: 1.0,
+			OriginalAudioMuted:  false,
+		},
+		manifestMixed,
+		[]string{rawVideo},
+		outMixed,
+		true,
+		music,
+		songPath,
+		workDir,
+	); err != nil {
+		t.Fatalf("mixed render failed: %v", err)
+	}
+
+	mixed440 := measureBandMeanVolumeDB(t, ffmpegPath, outMixed, 440)
+	mixed880 := measureBandMeanVolumeDB(t, ffmpegPath, outMixed, 880)
+	mixed220 := measureBandMeanVolumeDB(t, ffmpegPath, outMixed, 220)
+	if mixed440 < -28.0 || mixed880 < -28.0 {
+		t.Fatalf("expected both original (440Hz=%.2fdB) and trimmed song (880Hz=%.2fdB) audible", mixed440, mixed880)
+	}
+	if mixed220 > -35.0 {
+		t.Fatalf("expected pre-trim song portion (220Hz=%.2fdB) to be excluded at offset 4000ms", mixed220)
+	}
+
+	// Case B: Original audio muted -> only trimmed song (880Hz) audible
+	outMuted := filepath.Join(workDir, "out_muted.mp4")
+	if err := renderer.renderFFmpegWithManifest(
+		context.Background(),
+		models.Reel{
+			ID:                  2,
+			DurationMS:          4000,
+			MusicID:             &musicID,
+			MusicVolume:         0.8,
+			OriginalAudioVolume: 1.0,
+			OriginalAudioMuted:  true,
+		},
+		manifestMixed,
+		[]string{rawVideo},
+		outMuted,
+		true,
+		music,
+		songPath,
+		workDir,
+	); err != nil {
+		t.Fatalf("muted original render failed: %v", err)
+	}
+
+	muted440 := measureBandMeanVolumeDB(t, ffmpegPath, outMuted, 440)
+	muted880 := measureBandMeanVolumeDB(t, ffmpegPath, outMuted, 880)
+	if muted440 > -45.0 {
+		t.Fatalf("expected muted original audio (440Hz=%.2fdB) to be silent", muted440)
+	}
+	if muted880 < -28.0 {
+		t.Fatalf("expected selected song (880Hz=%.2fdB) audible when original muted", muted880)
+	}
+
+	// Case C: No added song -> original audio preserved
+	outOriginalOnly := filepath.Join(workDir, "out_original_only.mp4")
+	manifestNoMusic := &models.ReelEditManifest{
+		Clips: []models.ReelEditClip{{StartMS: 0, EndMS: 4000, Speed: 1.0, Volume: 1.0}},
+	}
+	if err := renderer.renderFFmpegWithManifest(
+		context.Background(),
+		models.Reel{
+			ID:                  3,
+			DurationMS:          4000,
+			OriginalAudioVolume: 1.0,
+			OriginalAudioMuted:  false,
+		},
+		manifestNoMusic,
+		[]string{rawVideo},
+		outOriginalOnly,
+		true,
+		nil,
+		"",
+		workDir,
+	); err != nil {
+		t.Fatalf("no-music render failed: %v", err)
+	}
+
+	origOnly440 := measureBandMeanVolumeDB(t, ffmpegPath, outOriginalOnly, 440)
+	origOnly880 := measureBandMeanVolumeDB(t, ffmpegPath, outOriginalOnly, 880)
+	if origOnly440 < -28.0 {
+		t.Fatalf("expected original audio (440Hz=%.2fdB) preserved when no song selected", origOnly440)
+	}
+	if origOnly880 > -45.0 {
+		t.Fatalf("expected no song frequency (880Hz=%.2fdB) when no song selected", origOnly880)
+	}
 }

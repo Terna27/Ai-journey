@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -373,8 +374,25 @@ func TestReelRenderer_BuildManifestRenderArgs_MultiClipAndEffects(t *testing.T) 
 		},
 	}
 
-	clipFiles := []string{"/tmp/clip1.mp4", "/tmp/clip2.mp4"}
 	workDir := t.TempDir()
+	clip1Path := filepath.Join(workDir, "clip1.mp4")
+	clip2Path := filepath.Join(workDir, "clip2.mp4")
+
+	if _, err := exec.LookPath("ffmpeg"); err == nil {
+		for _, p := range []string{clip1Path, clip2Path} {
+			cmd := exec.Command("ffmpeg", "-y",
+				"-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=4",
+				"-f", "lavfi", "-i", "sine=f=440:d=4",
+				"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", p)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("failed generating test clip %s: %v: %s", p, err, string(out))
+			}
+		}
+	} else {
+		t.Skip("ffmpeg not installed, skipping multi-clip audio filter build test")
+	}
+
+	clipFiles := []string{clip1Path, clip2Path}
 
 	args, err := renderer.buildManifestRenderArgs(
 		context.Background(),
@@ -394,7 +412,7 @@ func TestReelRenderer_BuildManifestRenderArgs_MultiClipAndEffects(t *testing.T) 
 	argsStr := strings.Join(args, " ")
 
 	// 1. Inputs include clips and music and sticker
-	if !strings.Contains(argsStr, "-i /tmp/clip1.mp4") || !strings.Contains(argsStr, "-i /tmp/clip2.mp4") {
+	if !strings.Contains(argsStr, "-i "+clip1Path) || !strings.Contains(argsStr, "-i "+clip2Path) {
 		t.Errorf("missing clip inputs in args: %s", argsStr)
 	}
 	if !strings.Contains(argsStr, "-i /tmp/music.mp3") {
@@ -473,6 +491,7 @@ func TestReelRenderer_BuildManifestRenderArgs_AudioTrackAndFilterIntensity(t *te
 
 	musicID := int64(303)
 	intensity := 0.70
+	musicVol := 0.65
 	reel := models.Reel{
 		DurationMS:          12000,
 		OriginalAudioMuted:  false,
@@ -492,7 +511,7 @@ func TestReelRenderer_BuildManifestRenderArgs_AudioTrackAndFilterIntensity(t *te
 			StartMS:  5000,
 			EndMS:    10000,
 			OffsetMS: 15000,
-			Volume:   0.65,
+			Volume:   &musicVol,
 		},
 	}
 

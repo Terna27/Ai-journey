@@ -707,6 +707,7 @@ func (r *ReelRenderer) renderFFmpegWithManifest(
 
 	isManifestComplex := manifest != nil && (
 		len(clipFiles) > 1 ||
+		manifest.AudioTrack != nil ||
 		(manifest.Filter != "" && manifest.Filter != "normal") ||
 		len(manifest.TextOverlays) > 0 ||
 		len(manifest.Stickers) > 0 ||
@@ -809,6 +810,8 @@ func (r *ReelRenderer) buildManifestRenderArgs(
 	var currentVStream string
 	var currentAStream string
 
+	skipOriginalAudioStream := reel.OriginalAudioMuted && musicInputIdx >= 0
+
 	if len(clipFiles) > 1 {
 		// Multi-clip concatenation
 		for i, cf := range clipFiles {
@@ -834,6 +837,10 @@ func (r *ReelRenderer) buildManifestRenderArgs(
 			vScale := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=%s", targetW, targetH, targetW, targetH, ffmpegFloat(targetFPS))
 			filterParts = append(filterParts, fmt.Sprintf("[%d:v]%s%s%s[v%d]", i, vTrim, vSpeed, vScale, i))
 
+			if skipOriginalAudioStream {
+				continue
+			}
+
 			clipHasAudio := r.hasAudioStream(ctx, cf)
 			isMuted := clipMeta.IsMuted || reel.OriginalAudioMuted
 			clipVol := clipMeta.Volume
@@ -852,19 +859,32 @@ func (r *ReelRenderer) buildManifestRenderArgs(
 			} else {
 				clipDur := (endSec - startSec) / speed
 				if !hasTrim || clipDur <= 0 {
-					clipDur = 3.0
+					probedDur := r.probeClipDurationSeconds(ctx, cf)
+					if probedDur > 0 {
+						clipDur = probedDur / speed
+					} else {
+						clipDur = 3.0
+					}
 				}
-				filterParts = append(filterParts, fmt.Sprintf("aevalsrc=0:d=%s:s=48000[a%d]", ffmpegFloat(clipDur), i))
+				filterParts = append(filterParts, fmt.Sprintf("aevalsrc=0:channel_layout=stereo:d=%s:s=48000[a%d]", ffmpegFloat(clipDur), i))
 			}
 		}
 
 		concatInputs := ""
-		for i := 0; i < len(clipFiles); i++ {
-			concatInputs += fmt.Sprintf("[v%d][a%d]", i, i)
+		if skipOriginalAudioStream {
+			for i := 0; i < len(clipFiles); i++ {
+				concatInputs += fmt.Sprintf("[v%d]", i)
+			}
+			filterParts = append(filterParts, fmt.Sprintf("%sconcat=n=%d:v=1:a=0[basev]", concatInputs, len(clipFiles)))
+			currentVStream = "basev"
+		} else {
+			for i := 0; i < len(clipFiles); i++ {
+				concatInputs += fmt.Sprintf("[v%d][a%d]", i, i)
+			}
+			filterParts = append(filterParts, fmt.Sprintf("%sconcat=n=%d:v=1:a=1[basev][basea]", concatInputs, len(clipFiles)))
+			currentVStream = "basev"
+			currentAStream = "basea"
 		}
-		filterParts = append(filterParts, fmt.Sprintf("%sconcat=n=%d:v=1:a=1[basev][basea]", concatInputs, len(clipFiles)))
-		currentVStream = "basev"
-		currentAStream = "basea"
 	} else {
 		// Single clip
 		cf := clipFiles[0]
@@ -894,28 +914,30 @@ func (r *ReelRenderer) buildManifestRenderArgs(
 		filterParts = append(filterParts, fmt.Sprintf("[0:v]%s%s%s[basev]", vTrim, vSpeed, vScale))
 		currentVStream = "basev"
 
-		clipHasAudio := r.hasAudioStream(ctx, cf)
-		isMuted := clipMeta.IsMuted || reel.OriginalAudioMuted
-		clipVol := clipMeta.Volume
-		if clipVol <= 0 {
-			clipVol = 1.0
-		}
-		effVol := clipVol * reel.OriginalAudioVolume
+		if !skipOriginalAudioStream {
+			clipHasAudio := r.hasAudioStream(ctx, cf)
+			isMuted := clipMeta.IsMuted || reel.OriginalAudioMuted
+			clipVol := clipMeta.Volume
+			if clipVol <= 0 {
+				clipVol = 1.0
+			}
+			effVol := clipVol * reel.OriginalAudioVolume
 
-		if clipHasAudio && !isMuted {
-			aTrim := ""
-			if hasTrim {
-				aTrim = fmt.Sprintf("atrim=start=%s:end=%s,asetpts=PTS-STARTPTS,", ffmpegFloat(startSec), ffmpegFloat(endSec))
+			if clipHasAudio && !isMuted {
+				aTrim := ""
+				if hasTrim {
+					aTrim = fmt.Sprintf("atrim=start=%s:end=%s,asetpts=PTS-STARTPTS,", ffmpegFloat(startSec), ffmpegFloat(endSec))
+				}
+				aSpeed := ""
+				if math.Abs(speed-1.0) > 0.01 {
+					aSpeed = fmt.Sprintf("atempo=%s,", ffmpegFloat(speed))
+				}
+				filterParts = append(filterParts, fmt.Sprintf("[0:a]%s%saresample=48000,volume=%s[basea]", aTrim, aSpeed, ffmpegFloat(effVol)))
+			} else {
+				filterParts = append(filterParts, fmt.Sprintf("aevalsrc=0:channel_layout=stereo:d=%s:s=48000[basea]", ffmpegFloat(finalDurationSeconds)))
 			}
-			aSpeed := ""
-			if math.Abs(speed-1.0) > 0.01 {
-				aSpeed = fmt.Sprintf("atempo=%s,", ffmpegFloat(speed))
-			}
-			filterParts = append(filterParts, fmt.Sprintf("[0:a]%s%saresample=48000,volume=%s[basea]", aTrim, aSpeed, ffmpegFloat(effVol)))
-		} else {
-			filterParts = append(filterParts, fmt.Sprintf("aevalsrc=0:d=%s:s=48000[basea]", ffmpegFloat(finalDurationSeconds)))
+			currentAStream = "basea"
 		}
-		currentAStream = "basea"
 	}
 
 	// Visual filter
@@ -986,8 +1008,8 @@ func (r *ReelRenderer) buildManifestRenderArgs(
 	hasAnyAudio := !reel.OriginalAudioMuted || musicInputIdx >= 0
 	if musicInputIdx >= 0 {
 		musicVol := reel.MusicVolume
-		if manifest != nil && manifest.AudioTrack != nil && manifest.AudioTrack.Volume >= 0 {
-			musicVol = manifest.AudioTrack.Volume
+		if manifest != nil && manifest.AudioTrack != nil && manifest.AudioTrack.Volume != nil {
+			musicVol = *manifest.AudioTrack.Volume
 		}
 		if musicVol < 0 {
 			musicVol = 0
@@ -1199,6 +1221,28 @@ func (r *ReelRenderer) hasVideoStream(
 		string(output),
 		"Video:",
 	)
+}
+
+func (r *ReelRenderer) probeClipDurationSeconds(ctx context.Context, clipPath string) float64 {
+	ffprobeCmd := exec.CommandContext(ctx, "ffprobe",
+		"-v", "quiet",
+		"-print_format", "json",
+		"-show_format",
+		clipPath,
+	)
+	if data, err := ffprobeCmd.Output(); err == nil {
+		var out struct {
+			Format struct {
+				Duration string `json:"duration"`
+			} `json:"format"`
+		}
+		if json.Unmarshal(data, &out) == nil {
+			if dur, err := strconv.ParseFloat(strings.TrimSpace(out.Format.Duration), 64); err == nil && dur > 0 {
+				return dur
+			}
+		}
+	}
+	return 0
 }
 
 type clipDimensions struct {

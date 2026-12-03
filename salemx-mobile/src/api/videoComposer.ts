@@ -38,8 +38,14 @@ export async function composeVideoClips(clips: EditorClip[]): Promise<{ uri: str
     };
   }
 
-  // Multi-clip composition
-  if (Platform.OS === "android" && trimmer?.compose) {
+  // Multi-clip composition: skip native concat when per-clip speed/volume/mute requires FFmpeg rendering
+  const requiresPerClipAudioOrSpeedRender = clips.some(
+    (c) =>
+      Math.abs((c.speed || 1) - 1) > 0.01 ||
+      c.isMuted ||
+      Math.abs((c.volume ?? 1) - 1) > 0.01,
+  );
+  if (!requiresPerClipAudioOrSpeedRender && Platform.OS === "android" && trimmer?.compose) {
     const nativeClips = clips.map((c) => ({
       uri: c.uri,
       startMs: c.trimStartMS,

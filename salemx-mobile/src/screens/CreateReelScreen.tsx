@@ -34,6 +34,7 @@ import type {
   EditorProjectManifest,
   EditorToolType,
 } from "../types/editor";
+import { buildReelUploadManifestAndClips } from "../utils/reelUploadManifest";
 
 import { EditorHeader } from "../components/reels/editor/EditorHeader";
 import { EditorVideoPreview } from "../components/reels/editor/EditorVideoPreview";
@@ -326,40 +327,18 @@ export function CreateReelScreen() {
       setExportProgressText("Composing clips and rendering sequence...");
       const composed = await composeVideoClips(editor.clips);
 
-      // Step 2: Prepare Edit Manifest for server-side audio rendering & filter complex
-      const manifestPayload = {
-        clips: editor.clips.map((c) => ({
-          name: c.name,
-          start_ms: c.trimStartMS,
-          end_ms: c.trimEndMS,
-          speed: c.speed,
-          volume: c.volume,
-          is_muted: c.isMuted,
-        })),
-        filter: editor.filter !== "normal" ? editor.filter : undefined,
-        filter_intensity: editor.filter !== "normal" ? editor.filterIntensity : undefined,
-        text_overlays: editor.textOverlays.length > 0 ? editor.textOverlays : undefined,
-        stickers: editor.stickers.length > 0 ? editor.stickers : undefined,
-        audio_track: editor.audioTrack
-          ? {
-              music_id: editor.audioTrack.musicID,
-              start_ms: editor.audioTrack.startMS,
-              end_ms: editor.audioTrack.endMS,
-              offset_ms: editor.audioTrack.offsetMS || 0,
-              volume: editor.audioTrack.volume,
-            }
-          : undefined,
-      };
-
-      // Step 3: Pass additional clips if not locally pre-composed
-      const clipFiles =
-        !composed.isComposed && editor.clips.length > 1
-          ? editor.clips.slice(1).map((c, i) => ({
-              uri: c.uri,
-              name: c.name || `salemx-clip-${i + 2}.mp4`,
-              type: "video/mp4",
-            }))
-          : undefined;
+      // Step 2: Prepare Edit Manifest and clip files (avoiding double-trim when natively composed)
+      const { manifestPayload, clipFiles } = buildReelUploadManifestAndClips({
+        clips: editor.clips,
+        composed,
+        totalDurationMS: editor.totalDurationMS,
+        filter: editor.filter,
+        filterIntensity: editor.filterIntensity,
+        textOverlays: editor.textOverlays,
+        stickers: editor.stickers,
+        audioTrack: editor.audioTrack,
+        originalAudioMuted: editor.originalAudioMuted,
+      });
 
       // Step 4: Upload to SalemX backend
       setExportStage("uploading");

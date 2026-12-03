@@ -193,3 +193,26 @@ func (r *ReelRepository) RecoverInterruptedRenders(
 
 	return err
 }
+
+// EnsureReelRenderSchema idempotently ensures the columns required for the
+// Reel render pipeline and Reels music sync exist on reels and music so
+// deployments succeed before manual SQL migrations run.
+func (r *ReelRepository) EnsureReelRenderSchema(
+	ctx context.Context,
+) error {
+	const ddl = `
+		ALTER TABLE reels
+			ADD COLUMN IF NOT EXISTS render_attempts INTEGER NOT NULL DEFAULT 0,
+			ADD COLUMN IF NOT EXISTS render_error TEXT,
+			ADD COLUMN IF NOT EXISTS edit_manifest JSONB;
+
+		ALTER TABLE music
+			ADD COLUMN IF NOT EXISTS allow_reels_sync BOOLEAN NOT NULL DEFAULT FALSE;
+	`
+
+	if _, err := r.db.Exec(ctx, ddl); err != nil {
+		return err
+	}
+
+	return nil
+}

@@ -529,6 +529,13 @@ func main() {
 			db.Pool,
 		)
 
+	if reelSchemaErr := reelRepo.EnsureReelRenderSchema(ctx); reelSchemaErr != nil {
+		log.Printf(
+			"warning: failed to ensure reel render schema columns: %v",
+			reelSchemaErr,
+		)
+	}
+
 	reelViewRepo :=
 		repository.NewReelViewRepository(
 			db.Pool,
