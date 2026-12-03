@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { useEventListener } from "expo";
 import { VideoView, useVideoPlayer } from "expo-video";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { createReelComment } from "../../api/reels";
 import { recordAdEvent } from "../../api/ads";
 
@@ -26,6 +26,11 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 import { ReelSocialFollowButton } from "./ReelSocialFollowButton";
+import {
+  REEL_CONTROLS_AUTO_HIDE_MS,
+  REEL_SEEK_SECONDS,
+  seekReelPlayer,
+} from "../../utils/reelPlaybackControls";
 import {
   evaluateOrganicPlayCompletion,
   shouldTriggerRepeatedPlayAd,
@@ -110,8 +115,32 @@ export function ReelCard({
   const { isLive, isScheduled, liveBroadcast } = resolveReelLiveState(item);
 
   const [manuallyPaused, setManuallyPaused] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [appState, setAppState] = useState<AppStateStatus>(AppState.currentState);
+  const controlsHideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSeekRef = useRef<{ targetSeconds: number; timestamp: number } | null>(null);
+
+  const clearControlsHideTimer = useCallback(() => {
+    if (controlsHideTimeoutRef.current !== null) {
+      clearTimeout(controlsHideTimeoutRef.current);
+      controlsHideTimeoutRef.current = null;
+    }
+  }, []);
+
+  const scheduleControlsHide = useCallback(() => {
+    clearControlsHideTimer();
+    controlsHideTimeoutRef.current = setTimeout(() => {
+      controlsHideTimeoutRef.current = null;
+      setControlsVisible(false);
+    }, REEL_CONTROLS_AUTO_HIDE_MS);
+  }, [clearControlsHideTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearControlsHideTimer();
+    };
+  }, [clearControlsHideTimer]);
 
   const initialUnlocked = Boolean(isSponsored && (initialElapsedSeconds ?? 0) >= 5);
   const [isUnlocked, setIsUnlocked] = useState(initialUnlocked);
@@ -152,13 +181,18 @@ export function ReelCard({
     };
   }, []);
 
-  // Reset consecutive play count when reel changes or becomes inactive
+  // Reset consecutive play count and transient seek/control state when reel changes or becomes inactive
   useEffect(() => {
     consecutiveOrganicPlaysRef.current = 0;
     organicLoopPlaybackMsRef.current = 0;
     loopDisqualifiedRef.current = false;
     lastObservedOrganicPosRef.current = null;
-  }, [active, item.reel.id]);
+    pendingSeekRef.current = null;
+    if (!active) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
+    }
+  }, [active, clearControlsHideTimer, item.reel.id]);
 
   useEffect(() => {
     if (isSponsored && (initialElapsedSeconds ?? 0) >= 5 && !unlockedRef.current) {
@@ -228,7 +262,10 @@ export function ReelCard({
       try {
         player.currentTime = 0;
         player.play();
+        clearControlsHideTimer();
+        setControlsVisible(false);
         setManuallyPaused(false);
+        pendingSeekRef.current = null;
         consecutiveOrganicPlaysRef.current = 0;
         organicLoopPlaybackMsRef.current = 0;
         loopDisqualifiedRef.current = false;
@@ -237,7 +274,7 @@ export function ReelCard({
         // Player object safety
       }
     }
-  }, [active, isSponsored, player, restartTrigger, screenFocused]);
+  }, [active, clearControlsHideTimer, isSponsored, player, restartTrigger, screenFocused]);
 
   // Track organic playback duration and disqualify seeking/backgrounding
   useEffect(() => {
@@ -534,6 +571,8 @@ export function ReelCard({
 
   useEffect(() => {
     if (!active || !screenFocused) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
       player.pause();
       return;
     }
@@ -541,13 +580,16 @@ export function ReelCard({
     if (!manuallyPaused) {
       player.play();
     }
-  }, [active, manuallyPaused, player, screenFocused]);
+  }, [active, clearControlsHideTimer, manuallyPaused, player, screenFocused]);
 
   useEffect(() => {
     if (active) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
       setManuallyPaused(false);
+      pendingSeekRef.current = null;
     }
-  }, [active]);
+  }, [active, clearControlsHideTimer]);
 
   const handleAdClick = useCallback(async () => {
     if (!item.ad) return;
@@ -651,15 +693,89 @@ export function ReelCard({
       return;
     }
 
+    clearControlsHideTimer();
+
     if (manuallyPaused) {
+      setControlsVisible(false);
       setManuallyPaused(false);
       player.play();
       return;
     }
 
+    setControlsVisible(true);
     setManuallyPaused(true);
     player.pause();
   };
+
+  const handleBackdropPress = () => {
+    if (!active || !screenFocused) {
+      return;
+    }
+
+    if (manuallyPaused) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
+      setManuallyPaused(false);
+      player.play();
+      return;
+    }
+
+    if (controlsVisible) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
+      return;
+    }
+
+    setControlsVisible(true);
+    scheduleControlsHide();
+  };
+
+  const handleSeekBy = (deltaSeconds: number) => {
+    if (!active || !screenFocused) {
+      return;
+    }
+
+    const recentPendingSeek = pendingSeekRef.current;
+    const overrideCurrentSeconds =
+      recentPendingSeek && Date.now() - recentPendingSeek.timestamp < 400
+        ? recentPendingSeek.targetSeconds
+        : undefined;
+
+    try {
+      const result = seekReelPlayer({
+        active,
+        screenFocused,
+        player,
+        trackedPositionMS: trackedPositionMSRef.current,
+        trackedDurationMS: trackedDurationMSRef.current,
+        reelDurationMS: item.reel.duration_ms,
+        deltaSeconds,
+        overrideCurrentSeconds,
+      });
+
+      if (result.sought && result.targetSeconds !== null) {
+        pendingSeekRef.current = {
+          targetSeconds: result.targetSeconds,
+          timestamp: Date.now(),
+        };
+        trackedPositionMSRef.current = Math.round(result.targetSeconds * 1000);
+        lastObservedOrganicPosRef.current = result.targetSeconds;
+        loopDisqualifiedRef.current = true;
+      }
+    } catch {
+      // expo-video may release its native shared object during navigation/unmount.
+    }
+
+    if (manuallyPaused) {
+      clearControlsHideTimer();
+      setControlsVisible(true);
+    } else {
+      setControlsVisible(true);
+      scheduleControlsHide();
+    }
+  };
+
+  const showCenterControls = active && screenFocused && (manuallyPaused || controlsVisible);
 
   return (
     <View style={[styles.container, { height }]}>
@@ -692,9 +808,15 @@ export function ReelCard({
 
         {/* SalemxTapToPauseOverlay: above native video, below interactive controls. */}
         <Pressable
-          accessibilityLabel={manuallyPaused ? "Play Reel" : "Pause Reel"}
+          accessibilityLabel={
+            manuallyPaused
+              ? "Play Reel"
+              : controlsVisible
+                ? "Hide Reel playback controls"
+                : "Show Reel playback controls"
+          }
           accessibilityRole="button"
-          onPress={togglePlayback}
+          onPress={handleBackdropPress}
           style={StyleSheet.absoluteFill}
         />
 
@@ -704,10 +826,49 @@ export function ReelCard({
           </View>
         ) : null}
 
-        {manuallyPaused && active ? (
-          <View pointerEvents="none" style={styles.pauseIndicator}>
-            <View style={styles.playCircle}>
-              <Text style={styles.playIcon}>▶</Text>
+        {showCenterControls ? (
+          <View pointerEvents="box-none" style={styles.centerControlsOverlay}>
+            <View pointerEvents="box-none" style={styles.centerControlsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Back 5 seconds"
+                onPress={() => handleSeekBy(-REEL_SEEK_SECONDS)}
+                style={({ pressed }) => [
+                  styles.seekCircle,
+                  pressed && styles.centerControlPressed,
+                ]}
+              >
+                <MaterialIcons name="replay-5" size={28} color="#FFFFFF" />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={manuallyPaused ? "Play Reel" : "Pause Reel"}
+                onPress={togglePlayback}
+                style={({ pressed }) => [
+                  styles.playCircle,
+                  pressed && styles.centerControlPressed,
+                ]}
+              >
+                <Ionicons
+                  name={manuallyPaused ? "play" : "pause"}
+                  size={28}
+                  color="#FFFFFF"
+                  style={manuallyPaused ? styles.playIconOffset : undefined}
+                />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Forward 5 seconds"
+                onPress={() => handleSeekBy(REEL_SEEK_SECONDS)}
+                style={({ pressed }) => [
+                  styles.seekCircle,
+                  pressed && styles.centerControlPressed,
+                ]}
+              >
+                <MaterialIcons name="forward-5" size={28} color="#FFFFFF" />
+              </Pressable>
             </View>
           </View>
         ) : null}
@@ -1171,25 +1332,44 @@ const styles = StyleSheet.create({
     backgroundColor: "#000000",
   },
 
-  pauseIndicator: {
+  centerControlsOverlay: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
   },
 
-  playCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 10,
+  centerControlsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 24,
+  },
+
+  seekCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.52)",
   },
 
-  playIcon: {
+  playCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.52)",
+  },
+
+  playIconOffset: {
     marginLeft: 3,
-    color: "#FFFFFF",
-    fontSize: 22,
+  },
+
+  centerControlPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.94 }],
   },
 
   content: {

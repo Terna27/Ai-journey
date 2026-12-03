@@ -13,6 +13,8 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { getCharts } from "../../api/charts";
 import { getAPIErrorMessage } from "../../api/errorMessages";
 import { ChartArtistRow, ChartSongRow } from "../../components/charts/ChartsRows";
+import { TrackActionsModal } from "../../components/music/TrackActionsModal";
+import type { MusicTrack } from "../../types/music";
 import { Screen } from "../../components/layout/Screen";
 import { EmptyState, ErrorState, LoadingState } from "../../components/states";
 import { usePlayTrackQueue } from "../../hooks/usePlayTrackQueue";
@@ -38,6 +40,7 @@ export function ChartsScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [menuTrack, setMenuTrack] = useState<MusicTrack | null>(null);
 
   const loadCharts = useCallback(async (isRefresh = false) => {
     try {
@@ -193,6 +196,7 @@ export function ChartsScreen({ navigation }: Props) {
                           },
                         })
                       }
+                      onMorePress={() => setMenuTrack(entry.track)}
                     />
                   ))}
                 </View>
@@ -226,6 +230,11 @@ export function ChartsScreen({ navigation }: Props) {
           ) : null}
         </>
       ) : null}
+      <TrackActionsModal
+        visible={menuTrack !== null}
+        track={menuTrack}
+        onClose={() => setMenuTrack(null)}
+      />
     </Screen>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DimensionValue,
   Modal,
@@ -47,16 +47,36 @@ export function MusicEditSheet({
   onClose,
   onOpenBeatSync,
 }: Props) {
-  if (!audioTrack) return null;
-
-  const fullDurationMS = Math.max(audioTrack.durationMS, 180_000); // e.g. 220s / 3m 40s
-  const [sourceOffsetMS, setSourceOffsetMS] = useState(audioTrack.offsetMS || 0);
-  const [projectStartMS, setProjectStartMS] = useState(audioTrack.startMS);
-  const [projectEndMS, setProjectEndMS] = useState(audioTrack.endMS);
-  const [volume, setVolume] = useState(audioTrack.volume ?? 0.8);
+  const fullDurationMS = Math.max(audioTrack?.durationMS ?? 0, 180_000); // e.g. 220s / 3m 40s
+  const [sourceOffsetMS, setSourceOffsetMS] = useState(audioTrack?.offsetMS || 0);
+  const [projectStartMS, setProjectStartMS] = useState(audioTrack?.startMS ?? 0);
+  const [projectEndMS, setProjectEndMS] = useState(audioTrack?.endMS ?? 15_000);
+  const [volume, setVolume] = useState(audioTrack?.volume ?? 0.8);
   const [waveformWidth, setWaveformWidth] = useState(320);
 
   const audioPreview = useReelAudioPreview();
+
+  useEffect(() => {
+    if (!visible) {
+      audioPreview.stop();
+    }
+  }, [visible, audioPreview.stop]);
+
+  useEffect(() => {
+    if (!audioTrack) return;
+    setSourceOffsetMS(audioTrack.offsetMS || 0);
+    setProjectStartMS(audioTrack.startMS);
+    setProjectEndMS(audioTrack.endMS);
+    setVolume(audioTrack.volume ?? 0.8);
+  }, [
+    visible,
+    audioTrack?.musicID,
+    audioTrack?.audioURL,
+    audioTrack?.startMS,
+    audioTrack?.endMS,
+    audioTrack?.offsetMS,
+    audioTrack?.volume,
+  ]);
 
   // Selected duration on project timeline
   const selectedDurationMS = Math.max(1000, projectEndMS - projectStartMS);
@@ -222,6 +242,7 @@ export function MusicEditSheet({
 
   // Toggle Audio Preview
   const handleTogglePreview = () => {
+    if (!audioTrack) return;
     if (audioPreview.previewing) {
       audioPreview.stop();
     } else {
@@ -233,6 +254,10 @@ export function MusicEditSheet({
     audioPreview.stop();
     onClose();
   };
+
+  if (!audioTrack) {
+    return null;
+  }
 
   // Normalization percentages along full song timeline [0..100%]
   const windowLeftPct = `${Math.max(0, Math.min(100, (sourceOffsetMS / fullDurationMS) * 100)).toFixed(2)}%` as DimensionValue;
@@ -286,12 +311,24 @@ export function MusicEditSheet({
             </Pressable>
 
             <View style={styles.manageBtns}>
-              <Pressable onPress={onReplaceSong} style={styles.actionPill}>
+              <Pressable
+                onPress={() => {
+                  audioPreview.stop();
+                  onReplaceSong();
+                }}
+                style={styles.actionPill}
+              >
                 <Ionicons name="swap-horizontal" size={14} color="#A78BFA" />
                 <Text style={styles.actionPillText}>Replace</Text>
               </Pressable>
 
-              <Pressable onPress={onRemoveSong} style={[styles.actionPill, styles.actionPillDanger]}>
+              <Pressable
+                onPress={() => {
+                  audioPreview.stop();
+                  onRemoveSong();
+                }}
+                style={[styles.actionPill, styles.actionPillDanger]}
+              >
                 <Ionicons name="trash-outline" size={14} color="#EF4444" />
                 <Text style={[styles.actionPillText, styles.dangerText]}>Remove</Text>
               </Pressable>
@@ -433,11 +470,16 @@ export function MusicEditSheet({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Open Beat Synchronization"
+              disabled={totalProjectDurationMS <= 0}
               onPress={() => {
+                audioPreview.stop();
                 onClose();
                 onOpenBeatSync();
               }}
-              style={styles.beatSyncBanner}
+              style={[
+                styles.beatSyncBanner,
+                totalProjectDurationMS <= 0 && { opacity: 0.5 },
+              ]}
             >
               <View style={styles.beatSyncBannerLeft}>
                 <View style={styles.beatSyncBadge}>
@@ -446,7 +488,9 @@ export function MusicEditSheet({
                 <View style={styles.beatSyncTextCol}>
                   <Text style={styles.beatSyncBannerTitle}>Beat Sync Video Cuts</Text>
                   <Text style={styles.beatSyncBannerSub}>
-                    Automatically snap your video cuts to this song's rhythm
+                    {totalProjectDurationMS > 0
+                      ? "Automatically snap your video cuts to this song's rhythm"
+                      : "Add a video clip first to align cuts to this song's beats"}
                   </Text>
                 </View>
               </View>

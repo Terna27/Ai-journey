@@ -290,9 +290,30 @@ export function useVideoEditor(initialClips: EditorClip[] = []) {
   }, [pushHistory]);
 
   // Audio track operations
+  const preloadMusicTrack = useCallback((track: EditorAudioTrack | null) => {
+    setAudioTrack(track);
+    setBeatAnalysis(null);
+    setAppliedBeatSync(null);
+  }, []);
+
+  const syncAudioTrackDuration = useCallback((endMS: number) => {
+    setAudioTrack((prev) => {
+      if (!prev) return null;
+      const nextEndMS = Math.max(1000, Math.round(endMS));
+      if (prev.endMS === nextEndMS) return prev;
+      return {
+        ...prev,
+        startMS: 0,
+        endMS: nextEndMS,
+      };
+    });
+  }, []);
+
   const setMusicTrack = useCallback((track: EditorAudioTrack | null) => {
     pushHistory();
     setAudioTrack(track);
+    setBeatAnalysis(null);
+    setAppliedBeatSync(null);
   }, [pushHistory]);
 
   const updateMusicTrim = useCallback((startMS: number, endMS: number) => {
@@ -494,6 +515,8 @@ export function useVideoEditor(initialClips: EditorClip[] = []) {
     setClipSpeed,
     setClipVolume,
 
+    preloadMusicTrack,
+    syncAudioTrackDuration,
     setMusicTrack,
     updateMusicTrim,
     updateMusicTimeline,

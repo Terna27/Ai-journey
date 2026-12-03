@@ -70,6 +70,8 @@ import { PersonalHomeCards } from "../components/discovery/PersonalHomeCards";
 import { SalemXChartsHomeSection } from "../components/charts/SalemXChartsHomeSection";
 
 import { TrackCard } from "../components/music/TrackCard";
+import { TrackActionsModal } from "../components/music/TrackActionsModal";
+import type { MusicTrack } from "../types/music";
 
 import {
   ErrorState,
@@ -225,6 +227,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
   const [charts, setCharts] = useState<ChartsResult | null>(null);
   const [chartsLoading, setChartsLoading] = useState(true);
   const [chartsError, setChartsError] = useState("");
+  const [menuTrack, setMenuTrack] = useState<MusicTrack | null>(null);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [thresholdReached, setThresholdReached] = useState(false);
@@ -975,6 +978,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
                     key={item.music.id}
                     track={item.music}
                     width={cardWidth}
+                    onMorePress={() => setMenuTrack(item.music)}
                     onPress={() => {
                       if (authStatus !== "authenticated") {
                         navigation.navigate("LoginGate", {
@@ -1064,6 +1068,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
               },
             });
           }}
+          onSongMorePress={(entry) => setMenuTrack(entry.track)}
           onOpenArtist={(entry) => {
             navigation.navigate("ArtistDetails", {
               artistID: entry.artist.id,
@@ -1173,6 +1178,11 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </ScrollView>
         </Animated.View>
       </View>
+      <TrackActionsModal
+        visible={menuTrack !== null}
+        track={menuTrack}
+        onClose={() => setMenuTrack(null)}
+      />
     </View>
   );
 }

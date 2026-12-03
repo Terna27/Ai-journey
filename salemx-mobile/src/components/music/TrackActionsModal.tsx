@@ -15,6 +15,7 @@ import {excludedRecommendationIDs,setRecommendationExcluded} from '../../utils/r
 import {useAuth} from '../../context/AuthContext';
 import {usePlayback} from '../../context/PlaybackContext';
 import {useLikedMusic} from '../../hooks/useLikedMusic';
+import {buildCreateReelTrackParams} from '../../utils/reelAudioSelection';
 import {colors} from '../../theme';
 import {Artwork} from './Artwork';
 import {SongShareCode} from './SongShareCode';
@@ -40,6 +41,7 @@ function SongActionMenu({visible,track,actions=[],busyAction=null,error='',onAct
  {item('Play next','play-forward-outline',()=>authenticated(()=>{playback.enqueueTrack(selected,true);close()}),playback.partyMode||!selected.audio_url?.trim())}
  {item('Add to Queue','list-outline',()=>authenticated(()=>{playback.enqueueTrack(selected);close()}),playback.partyMode||!selected.audio_url?.trim())}
  {item('Go to Queue','albums-outline',()=>{close();navigation.navigate('SongQueue')},playback.partyMode)}
+ {item('Create Reel with this song','film-outline',()=>authenticated(()=>{playback.pause();close();navigation.navigate('CreateReel',buildCreateReelTrackParams(selected))}),playback.partyMode)}
  {item('Go to album','disc-outline',()=>{if(selected.release_id!=null){close();navigation.navigate('ReleaseDetails',{releaseID:selected.release_id})}},selected.release_id==null)}
  {item('Go to artist','person-outline',()=>{if(selected.artist_id!=null){close();navigation.navigate('ArtistDetails',{artistID:selected.artist_id})}},selected.artist_id==null)}
  {item('Explore song connections','git-network-outline',()=>void run(signal=>radio(signal,true)))}

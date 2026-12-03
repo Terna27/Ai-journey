@@ -13,6 +13,7 @@ type SalemXChartsHomeSectionProps = {
   onRetry: () => void;
   onSeeCharts: () => void;
   onPlaySong: (entry: ChartSongEntry, queue: ChartSongEntry[]) => void;
+  onSongMorePress?: (entry: ChartSongEntry) => void;
   onOpenArtist: (entry: ChartArtistEntry) => void;
 };
 
@@ -25,6 +26,7 @@ export function SalemXChartsHomeSection({
   onRetry,
   onSeeCharts,
   onPlaySong,
+  onSongMorePress,
   onOpenArtist,
 }: SalemXChartsHomeSectionProps) {
   const topSongs = (charts?.top_songs ?? []).slice(0, HOME_PREVIEW_COUNT);
@@ -93,6 +95,9 @@ export function SalemXChartsHomeSection({
                 key={entry.track.id}
                 entry={entry}
                 onPress={() => onPlaySong(entry, charts?.top_songs ?? topSongs)}
+                onMorePress={
+                  onSongMorePress ? () => onSongMorePress(entry) : undefined
+                }
               />
             ))}
           </View>

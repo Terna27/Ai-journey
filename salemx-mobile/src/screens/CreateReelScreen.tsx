@@ -1,30 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
-  Modal,
+  Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScreenTopSpacing } from "../components/layout/Screen";
-import { useNavigation, useRoute } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RouteProp } from "@react-navigation/native";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 
+import { getMusicByID } from "../api/music";
 import { createReelUpload } from "../api/reelUpload";
 import { composeVideoClips } from "../api/videoComposer";
 import {
   deleteEditorDraft,
   loadEditorDraft,
-  loadEditorDrafts,
   saveEditorDraft,
 } from "../api/editorDrafts";
 import { loadReelDrafts } from "../api/reelDrafts";
+import { useAuth } from "../context/AuthContext";
+import { usePlayback } from "../context/PlaybackContext";
+import { useReelAudioPreview } from "../hooks/useReelAudioPreview";
 import { useVideoEditor } from "../hooks/useVideoEditor";
 import { useEditorMusicPlayback } from "../hooks/useEditorMusicPlayback";
 import type { RootStackParamList } from "../navigation/types";
@@ -32,8 +35,13 @@ import { colors } from "../theme";
 import type {
   EditorClip,
   EditorProjectManifest,
-  EditorToolType,
 } from "../types/editor";
+import {
+  fitPreloadedAudioTrackToVideoDuration,
+  getReelMusicUploadErrorMessage,
+  resolvePreloadedReelAudioTrack,
+  validateReelAudioTrack,
+} from "../utils/reelAudioSelection";
 import { buildReelUploadManifestAndClips } from "../utils/reelUploadManifest";
 
 import { EditorHeader } from "../components/reels/editor/EditorHeader";
@@ -55,11 +63,23 @@ import { EditorExportModal } from "../components/reels/editor/EditorExportModal"
 
 const MAX_REEL_DURATION_MS = 180_000;
 
+function formatAudioWindow(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 export function CreateReelScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, "CreateReel">>();
   const requestedDraftID = route.params?.draftId;
+  const initialTrack = route.params?.initialTrack;
+  const initialTrackId = route.params?.initialTrackId ?? initialTrack?.id;
+
+  const { artist } = useAuth();
+  const playback = usePlayback();
 
   const [activeDraftID, setActiveDraftID] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
@@ -72,8 +92,56 @@ export function CreateReelScreen() {
 
   const [forceOpenCatalogue, setForceOpenCatalogue] = useState(false);
   const [musicEditSheetVisible, setMusicEditSheetVisible] = useState(false);
+  const [preloadedTrackLoading, setPreloadedTrackLoading] = useState(false);
+  const [preloadedTrackError, setPreloadedTrackError] = useState("");
 
   const editor = useVideoEditor();
+  const emptyAudioPreview = useReelAudioPreview();
+  const musicTrimCustomizedRef = useRef(false);
+  const handledPreloadKeyRef = useRef<string | null>(null);
+  const previousTotalDurationMSRef = useRef(0);
+
+  // Ensure global music playback never plays over the Reel editor or audio previews.
+  useFocusEffect(
+    useCallback(() => {
+      if (playback.isPlaying) {
+        playback.pause();
+      }
+      return () => {
+        emptyAudioPreview.stop();
+      };
+    }, [playback.isPlaying, playback.pause, emptyAudioPreview.stop]),
+  );
+
+  useEffect(() => {
+    if (
+      (editor.isPlaying ||
+        musicEditSheetVisible ||
+        forceOpenCatalogue ||
+        emptyAudioPreview.previewing) &&
+      playback.isPlaying
+    ) {
+      playback.pause();
+    }
+  }, [
+    editor.isPlaying,
+    musicEditSheetVisible,
+    forceOpenCatalogue,
+    emptyAudioPreview.previewing,
+    playback.isPlaying,
+    playback.pause,
+  ]);
+
+  useEffect(() => {
+    if (editor.isPlaying || musicEditSheetVisible || forceOpenCatalogue) {
+      emptyAudioPreview.stop();
+    }
+  }, [
+    editor.isPlaying,
+    musicEditSheetVisible,
+    forceOpenCatalogue,
+    emptyAudioPreview.stop,
+  ]);
 
   // Background music playback synchronized with video editor playhead
   useEditorMusicPlayback({
@@ -152,8 +220,118 @@ export function CreateReelScreen() {
     };
   }, [requestedDraftID]);
 
+  // Handle preselected catalog track from Music Home or Now Playing without touching saved drafts
+  useEffect(() => {
+    if (requestedDraftID || (initialTrackId == null && !initialTrack)) {
+      return;
+    }
+
+    const preloadKey = `${initialTrackId ?? "none"}:${initialTrack?.id ?? "none"}:${initialTrack?.audio_url ?? ""}`;
+    if (handledPreloadKeyRef.current === preloadKey) {
+      return;
+    }
+    handledPreloadKeyRef.current = preloadKey;
+
+    if (initialTrack) {
+      const quickEligibility = validateReelAudioTrack(initialTrack, {
+        viewerArtistID: artist?.id ?? null,
+      });
+      if (!quickEligibility.eligible) {
+        setPreloadedTrackLoading(false);
+        setPreloadedTrackError(quickEligibility.reason);
+        return;
+      }
+    }
+
+    let active = true;
+    setPreloadedTrackLoading(true);
+    setPreloadedTrackError("");
+
+    void resolvePreloadedReelAudioTrack({
+      initialTrack,
+      initialTrackId,
+      fetchTrackByID: getMusicByID,
+      viewerArtistID: artist?.id ?? null,
+      videoDurationMS: editor.totalDurationMS,
+    }).then((result) => {
+      if (!active) return;
+      setPreloadedTrackLoading(false);
+
+      if (!result.ok) {
+        setPreloadedTrackError(result.reason);
+        return;
+      }
+
+      const applyPreloadedTrack = (useHistory: boolean) => {
+        musicTrimCustomizedRef.current = false;
+        setPreloadedTrackError("");
+        if (useHistory) {
+          editor.setMusicTrack(result.audioTrack);
+        } else {
+          editor.preloadMusicTrack(result.audioTrack);
+        }
+      };
+
+      if (editor.clips.length > 0 && editor.audioTrack) {
+        if (editor.audioTrack.musicID === result.audioTrack.musicID) {
+          return;
+        }
+        Alert.alert(
+          "Replace soundtrack?",
+          `You have an unfinished Reel edit in progress. Replace its soundtrack with "${result.track.song_title}" by ${result.track.artist_name}?`,
+          [
+            { text: "Keep current", style: "cancel" },
+            {
+              text: "Replace sound",
+              onPress: () => applyPreloadedTrack(true),
+            },
+          ],
+        );
+        return;
+      }
+
+      applyPreloadedTrack(editor.clips.length > 0);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    requestedDraftID,
+    initialTrack,
+    initialTrackId,
+    artist?.id,
+    editor.clips.length,
+    editor.audioTrack,
+    editor.totalDurationMS,
+    editor.preloadMusicTrack,
+    editor.setMusicTrack,
+  ]);
+
+  // Fit an uncustomized preloaded track's timeline segment when the first video clips arrive
+  useEffect(() => {
+    const prevDuration = previousTotalDurationMSRef.current;
+    previousTotalDurationMSRef.current = editor.totalDurationMS;
+
+    if (
+      prevDuration <= 0 &&
+      editor.totalDurationMS > 0 &&
+      editor.audioTrack &&
+      !musicTrimCustomizedRef.current
+    ) {
+      const fitted = fitPreloadedAudioTrackToVideoDuration(
+        editor.audioTrack,
+        editor.totalDurationMS,
+      );
+      if (fitted.endMS !== editor.audioTrack.endMS) {
+        editor.syncAudioTrackDuration(fitted.endMS);
+      }
+    }
+  }, [editor.totalDurationMS, editor.audioTrack, editor.syncAudioTrackDuration]);
+
   // Add media from library
   const handleAddMedia = async () => {
+    emptyAudioPreview.stop();
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
@@ -200,6 +378,7 @@ export function CreateReelScreen() {
 
   // Record video via camera
   const handleRecordVideo = async () => {
+    emptyAudioPreview.stop();
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
@@ -379,7 +558,11 @@ export function CreateReelScreen() {
       }, 1200);
     } catch (err) {
       setExportStage("error");
-      setExportError(err instanceof Error ? err.message : "Failed to export Reel.");
+      const reelAudioMessage = getReelMusicUploadErrorMessage(err);
+      setExportError(
+        reelAudioMessage ??
+          (err instanceof Error ? err.message : "Failed to export Reel."),
+      );
     }
   };
 
@@ -477,6 +660,52 @@ export function CreateReelScreen() {
             />
 
             {/* Timeline */}
+            {editor.audioTrack ? (
+              <View style={styles.selectedSoundBar}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Selected sound ${editor.audioTrack.title} by ${editor.audioTrack.artistName}. Tap to edit or trim.`}
+                  onPress={() => {
+                    editor.setIsPlaying(false);
+                    setMusicEditSheetVisible(true);
+                  }}
+                  style={styles.selectedSoundBarInfo}
+                >
+                  <Ionicons name="musical-notes" size={16} color="#A78BFA" />
+                  <View style={styles.selectedSoundBarText}>
+                    <Text numberOfLines={1} style={styles.selectedSoundBarTitle}>
+                      {editor.audioTrack.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.selectedSoundBarArtist}>
+                      {editor.audioTrack.artistName}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Change sound"
+                  onPress={() => {
+                    editor.setIsPlaying(false);
+                    setForceOpenCatalogue(true);
+                  }}
+                  style={styles.selectedSoundBarAction}
+                >
+                  <Text style={styles.selectedSoundBarActionText}>Change</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Beat Sync"
+                  onPress={() => {
+                    editor.setIsPlaying(false);
+                    editor.setActiveTool("beatsync");
+                  }}
+                  style={styles.selectedSoundBarAction}
+                >
+                  <Text style={styles.selectedSoundBarBeatText}>Beat Sync</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
             <EditorTimeline
               clips={editor.clips}
               selectedClipId={editor.selectedClipId}
@@ -496,7 +725,10 @@ export function CreateReelScreen() {
                   editor.setActiveTool("music");
                 }
               }}
-              onUpdateMusicTimeline={editor.updateMusicTimeline}
+              onUpdateMusicTimeline={(startMS, endMS, offsetMS) => {
+                musicTrimCustomizedRef.current = true;
+                editor.updateMusicTimeline(startMS, endMS, offsetMS);
+              }}
               playheadMS={editor.playheadMS}
               totalDurationMS={editor.totalDurationMS}
               onSeek={(ms) => editor.setPlayheadMS(ms)}
@@ -599,52 +831,6 @@ export function CreateReelScreen() {
                 }}
               />
             )}
-
-            {/* Music Catalogue Modal */}
-            <MusicCatalogueModal
-              visible={forceOpenCatalogue || (editor.activeTool === "music" && !editor.audioTrack)}
-              onClose={() => {
-                setForceOpenCatalogue(false);
-                editor.setActiveTool("none");
-              }}
-              currentTrack={editor.audioTrack}
-              onSelectTrack={(t) => {
-                editor.setMusicTrack(t);
-                setForceOpenCatalogue(false);
-                editor.setActiveTool("none");
-              }}
-              videoDurationMS={editor.totalDurationMS}
-            />
-
-            {/* Dedicated Full Song Waveform Audio Edit Sheet */}
-            <MusicEditSheet
-              visible={musicEditSheetVisible || (editor.activeTool === "music" && editor.audioTrack !== null && !forceOpenCatalogue)}
-              audioTrack={editor.audioTrack}
-              totalProjectDurationMS={editor.totalDurationMS}
-              onUpdateAudioTrack={(updates) => {
-                editor.updateMusicTimeline(updates.startMS, updates.endMS, updates.offsetMS);
-                if (updates.volume !== undefined) {
-                  editor.updateMusicVolume(updates.volume);
-                }
-              }}
-              onReplaceSong={() => {
-                setMusicEditSheetVisible(false);
-                setForceOpenCatalogue(true);
-              }}
-              onRemoveSong={() => {
-                editor.setMusicTrack(null);
-                setMusicEditSheetVisible(false);
-                editor.setActiveTool("none");
-              }}
-              onClose={() => {
-                setMusicEditSheetVisible(false);
-                editor.setActiveTool("none");
-              }}
-              onOpenBeatSync={() => {
-                setMusicEditSheetVisible(false);
-                editor.setActiveTool("beatsync");
-              }}
-            />
           </View>
         ) : (
           /* Empty / Initial Media Picker View */
@@ -652,10 +838,165 @@ export function CreateReelScreen() {
             <View style={styles.iconCircle}>
               <Ionicons name="film-outline" size={54} color="#7C3AED" />
             </View>
-            <Text style={styles.emptyTitle}>Create a New Reel</Text>
-            <Text style={styles.emptySubtitle}>
-              Select clips from your device or record a new video to start editing.
+            <Text style={styles.emptyTitle}>
+              {editor.audioTrack ? "Add Video for Your Reel" : "Create a New Reel"}
             </Text>
+            <Text style={styles.emptySubtitle}>
+              {editor.audioTrack
+                ? "Your song is ready. Record or upload video clips to preview, trim, or beat-sync."
+                : "Select clips from your device or record a new video to start editing."}
+            </Text>
+
+            {preloadedTrackLoading ? (
+              <View style={styles.preloadedCard}>
+                <ActivityIndicator size="small" color="#A78BFA" />
+                <Text style={styles.preloadedLoadingText}>
+                  Validating selected song for Reels...
+                </Text>
+              </View>
+            ) : null}
+
+            {preloadedTrackError ? (
+              <View style={styles.preloadedErrorCard}>
+                <View style={styles.preloadedErrorHeader}>
+                  <Ionicons name="alert-circle" size={18} color="#F87171" />
+                  <Text style={styles.preloadedErrorTitle}>Song unavailable for Reels</Text>
+                </View>
+                <Text style={styles.preloadedErrorBody}>{preloadedTrackError}</Text>
+                <View style={styles.preloadedActionsRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Choose another sound"
+                    onPress={() => {
+                      setPreloadedTrackError("");
+                      setForceOpenCatalogue(true);
+                    }}
+                    style={styles.preloadedChipBtn}
+                  >
+                    <Ionicons name="musical-notes" size={14} color="#FFFFFF" />
+                    <Text style={styles.preloadedChipText}>Choose Sound</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss song notice"
+                    onPress={() => setPreloadedTrackError("")}
+                    style={styles.preloadedGhostBtn}
+                  >
+                    <Text style={styles.preloadedGhostText}>Dismiss</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {editor.audioTrack ? (
+              <View style={styles.preloadedCard}>
+                <View style={styles.preloadedTrackTop}>
+                  {editor.audioTrack.imageURL ? (
+                    <Image
+                      source={{ uri: editor.audioTrack.imageURL }}
+                      style={styles.preloadedArtwork}
+                    />
+                  ) : (
+                    <View style={[styles.preloadedArtwork, styles.preloadedArtworkFallback]}>
+                      <Ionicons name="musical-notes" size={20} color="#A78BFA" />
+                    </View>
+                  )}
+                  <View style={styles.preloadedTrackCopy}>
+                    <Text numberOfLines={1} style={styles.preloadedLabel}>
+                      SELECTED SOUND
+                    </Text>
+                    <Text numberOfLines={1} style={styles.preloadedTitle}>
+                      {editor.audioTrack.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.preloadedArtist}>
+                      {editor.audioTrack.artistName}
+                    </Text>
+                    <Text style={styles.preloadedWindow}>
+                      Clip: {formatAudioWindow(editor.audioTrack.offsetMS || 0)} –{" "}
+                      {formatAudioWindow(
+                        (editor.audioTrack.offsetMS || 0) +
+                          Math.max(1000, editor.audioTrack.endMS - editor.audioTrack.startMS),
+                      )}
+                    </Text>
+                  </View>
+                </View>
+
+                {emptyAudioPreview.error ? (
+                  <Text style={styles.preloadedPreviewError}>{emptyAudioPreview.error}</Text>
+                ) : null}
+
+                <View style={styles.preloadedActionsRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      emptyAudioPreview.previewing ? "Pause song preview" : "Preview selected song"
+                    }
+                    onPress={() => {
+                      const track = editor.audioTrack;
+                      if (!track) return;
+                      if (emptyAudioPreview.previewing) {
+                        emptyAudioPreview.stop();
+                        return;
+                      }
+                      const offset = track.offsetMS || 0;
+                      const segDur = Math.max(1000, track.endMS - track.startMS);
+                      void emptyAudioPreview.preview(track.audioURL, offset, offset + segDur);
+                    }}
+                    style={[
+                      styles.preloadedChipBtn,
+                      emptyAudioPreview.previewing && styles.preloadedChipBtnActive,
+                    ]}
+                  >
+                    <Ionicons
+                      name={emptyAudioPreview.previewing ? "pause" : "play"}
+                      size={14}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.preloadedChipText}>
+                      {emptyAudioPreview.previewing ? "Pause" : "Preview"}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Trim selected sound"
+                    onPress={() => {
+                      emptyAudioPreview.stop();
+                      setMusicEditSheetVisible(true);
+                    }}
+                    style={styles.preloadedGhostBtn}
+                  >
+                    <Ionicons name="cut-outline" size={14} color="#C4B5FD" />
+                    <Text style={styles.preloadedGhostText}>Trim</Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Change sound"
+                    onPress={() => {
+                      emptyAudioPreview.stop();
+                      setForceOpenCatalogue(true);
+                    }}
+                    style={styles.preloadedGhostBtn}
+                  >
+                    <Ionicons name="swap-horizontal" size={14} color="#C4B5FD" />
+                    <Text style={styles.preloadedGhostText}>Change</Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove sound"
+                    onPress={() => {
+                      emptyAudioPreview.stop();
+                      editor.preloadMusicTrack(null);
+                    }}
+                    style={styles.preloadedGhostBtn}
+                  >
+                    <Ionicons name="close" size={14} color="#F87171" />
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
 
             <View style={styles.actionButtonsRow}>
               <Pressable
@@ -689,6 +1030,72 @@ export function CreateReelScreen() {
             </Pressable>
           </View>
         )}
+
+        {/* Music Catalogue Modal (available both before and after adding video clips) */}
+        <MusicCatalogueModal
+          visible={forceOpenCatalogue || (editor.activeTool === "music" && !editor.audioTrack)}
+          onClose={() => {
+            setForceOpenCatalogue(false);
+            editor.setActiveTool("none");
+          }}
+          currentTrack={editor.audioTrack}
+          onSelectTrack={(t) => {
+            musicTrimCustomizedRef.current = false;
+            setPreloadedTrackError("");
+            if (hasClips) {
+              editor.setMusicTrack(t);
+            } else {
+              editor.preloadMusicTrack(t);
+            }
+            setForceOpenCatalogue(false);
+            editor.setActiveTool("none");
+          }}
+          videoDurationMS={editor.totalDurationMS}
+        />
+
+        {/* Dedicated Full Song Waveform Audio Edit Sheet */}
+        {editor.audioTrack ? (
+          <MusicEditSheet
+            visible={
+              musicEditSheetVisible ||
+              (editor.activeTool === "music" && editor.audioTrack !== null && !forceOpenCatalogue)
+            }
+            audioTrack={editor.audioTrack}
+            totalProjectDurationMS={editor.totalDurationMS}
+            onUpdateAudioTrack={(updates) => {
+              musicTrimCustomizedRef.current = true;
+              editor.updateMusicTimeline(updates.startMS, updates.endMS, updates.offsetMS);
+              if (updates.volume !== undefined) {
+                editor.updateMusicVolume(updates.volume);
+              }
+            }}
+            onReplaceSong={() => {
+              setMusicEditSheetVisible(false);
+              setForceOpenCatalogue(true);
+            }}
+            onRemoveSong={() => {
+              if (hasClips) {
+                editor.setMusicTrack(null);
+              } else {
+                editor.preloadMusicTrack(null);
+              }
+              setMusicEditSheetVisible(false);
+              editor.setActiveTool("none");
+            }}
+            onClose={() => {
+              setMusicEditSheetVisible(false);
+              editor.setActiveTool("none");
+            }}
+            onOpenBeatSync={
+              hasClips
+                ? () => {
+                    setMusicEditSheetVisible(false);
+                    editor.setActiveTool("beatsync");
+                  }
+                : undefined
+            }
+          />
+        ) : null}
 
         {/* Export Progress / Status Modal */}
         <EditorExportModal
@@ -804,6 +1211,172 @@ const styles = StyleSheet.create({
   draftsLinkText: {
     color: "#A78BFA",
     fontSize: 14,
+    fontWeight: "600",
+  },
+  selectedSoundBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#1D1B2A",
+    borderTopWidth: 1,
+    borderTopColor: "#2C2840",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  selectedSoundBarInfo: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minWidth: 0,
+  },
+  selectedSoundBarText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  selectedSoundBarTitle: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  selectedSoundBarArtist: {
+    color: "rgba(255,255,255,0.6)",
+    fontSize: 11,
+  },
+  selectedSoundBarAction: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "rgba(167, 139, 250, 0.14)",
+  },
+  selectedSoundBarActionText: {
+    color: "#C4B5FD",
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  selectedSoundBarBeatText: {
+    color: "#FBBF24",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  preloadedCard: {
+    width: "100%",
+    backgroundColor: "#1D1B2A",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(167, 139, 250, 0.28)",
+    padding: 14,
+    marginBottom: 20,
+    gap: 12,
+  },
+  preloadedLoadingText: {
+    color: "rgba(255,255,255,0.75)",
+    fontSize: 13,
+    textAlign: "center",
+  },
+  preloadedErrorCard: {
+    width: "100%",
+    backgroundColor: "rgba(239, 68, 68, 0.12)",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(248, 113, 113, 0.35)",
+    padding: 14,
+    marginBottom: 20,
+    gap: 8,
+  },
+  preloadedErrorHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  preloadedErrorTitle: {
+    color: "#FCA5A5",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  preloadedErrorBody: {
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  preloadedTrackTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  preloadedArtwork: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+  },
+  preloadedArtworkFallback: {
+    backgroundColor: "#2A263D",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  preloadedTrackCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  preloadedLabel: {
+    color: "#A78BFA",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+  },
+  preloadedTitle: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  preloadedArtist: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 13,
+  },
+  preloadedWindow: {
+    color: "rgba(255,255,255,0.5)",
+    fontSize: 11,
+  },
+  preloadedPreviewError: {
+    color: "#F87171",
+    fontSize: 12,
+  },
+  preloadedActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  preloadedChipBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 9,
+  },
+  preloadedChipBtnActive: {
+    backgroundColor: "#6D28D9",
+  },
+  preloadedChipText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  preloadedGhostBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#2A263D",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 9,
+  },
+  preloadedGhostText: {
+    color: "#E9D5FF",
+    fontSize: 12,
     fontWeight: "600",
   },
 });

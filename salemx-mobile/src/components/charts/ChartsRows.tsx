@@ -49,9 +49,10 @@ export function ChartRankBadge({ rank }: RankBadgeProps) {
 type ChartSongRowProps = {
   entry: ChartSongEntry;
   onPress: () => void;
+  onMorePress?: () => void;
 };
 
-export function ChartSongRow({ entry, onPress }: ChartSongRowProps) {
+export function ChartSongRow({ entry, onPress, onMorePress }: ChartSongRowProps) {
   const numberOne = isNumberOneRank(entry.rank);
   const label = buildChartRankAccessibilityLabel(
     entry.rank,
@@ -96,6 +97,25 @@ export function ChartSongRow({ entry, onPress }: ChartSongRowProps) {
       <View style={styles.playAction}>
         <Ionicons name="play" size={14} color={colors.accentTurquoise} />
       </View>
+
+      {onMorePress ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`More options for ${entry.track.song_title}`}
+          hitSlop={8}
+          onPress={(event) => {
+            event.stopPropagation?.();
+            onMorePress();
+          }}
+          style={({ pressed }) => [styles.moreAction, pressed && styles.pressed]}
+        >
+          <Ionicons
+            name="ellipsis-horizontal"
+            size={18}
+            color={colors.textSecondary}
+          />
+        </Pressable>
+      ) : null}
     </Pressable>
   );
 }
@@ -283,6 +303,14 @@ const styles = StyleSheet.create({
     height: 30,
     borderRadius: radius.pill,
     backgroundColor: colors.accentCyanMuted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  moreAction: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },

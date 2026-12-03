@@ -16,9 +16,10 @@ type TrackCardProps = {
   track: MusicTrack;
   width?: number;
   onPress?: () => void;
+  onMorePress?: () => void;
 };
 
-export function TrackCard({ track, width, onPress }: TrackCardProps) {
+export function TrackCard({ track, width, onPress, onMorePress }: TrackCardProps) {
   const cardWidth =
     width !== undefined && width > 0 ? width : TRACK_CARD_DEFAULT_WIDTH;
   const artworkSize = computeTrackArtworkSize(cardWidth, TRACK_CARD_PADDING);
@@ -44,6 +45,23 @@ export function TrackCard({ track, width, onPress }: TrackCardProps) {
         <View style={styles.playBadge}>
           <Text style={styles.playBadgeIcon}>▶</Text>
         </View>
+        {onMorePress ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`More options for ${track.song_title}`}
+            hitSlop={8}
+            onPress={(event) => {
+              event.stopPropagation?.();
+              onMorePress();
+            }}
+            style={({ pressed }) => [
+              styles.moreBadge,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.moreBadgeText}>•••</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.infoWrapper}>
@@ -103,6 +121,25 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "900",
     marginLeft: 1,
+  },
+
+  moreBadge: {
+    position: "absolute",
+    right: 6,
+    top: 6,
+    width: 28,
+    height: 24,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(14, 16, 21, 0.82)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  moreBadgeText: {
+    color: colors.textPrimary,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 1,
   },
 
   infoWrapper: {

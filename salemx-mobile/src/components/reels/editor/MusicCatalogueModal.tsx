@@ -11,9 +11,14 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { getMusic } from "../../../api/music";
+import { useAuth } from "../../../context/AuthContext";
 import { useReelAudioPreview } from "../../../hooks/useReelAudioPreview";
 import type { MusicTrack } from "../../../types/music";
 import type { EditorAudioTrack } from "../../../types/editor";
+import {
+  buildEditorAudioTrackFromMusicTrack,
+  validateReelAudioTrack,
+} from "../../../utils/reelAudioSelection";
 
 type Props = {
   visible: boolean;
@@ -30,21 +35,25 @@ export function MusicCatalogueModal({
   onSelectTrack,
   videoDurationMS,
 }: Props) {
+  const { artist } = useAuth();
   const [query, setQuery] = useState("");
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [selectionError, setSelectionError] = useState("");
 
   const audioPreview = useReelAudioPreview();
 
   const handleClose = () => {
     audioPreview.stop();
+    setSelectionError("");
     onClose();
   };
 
   useEffect(() => {
     if (!visible) {
       audioPreview.stop();
+      setSelectionError("");
     }
   }, [visible, audioPreview.stop]);
 
@@ -81,20 +90,19 @@ export function MusicCatalogueModal({
 
   const handleSelect = (track: MusicTrack) => {
     audioPreview.stop();
-    const sourceSongDurationMS = 220_000; // 3m 40s full source song duration
-    const initialSegmentDuration = videoDurationMS > 0 ? Math.min(videoDurationMS, 45_000) : 15_000;
-    const newTrack: EditorAudioTrack = {
-      musicID: track.id,
-      title: track.song_title,
-      artistName: track.artist_name,
-      audioURL: track.audio_url,
-      imageURL: track.image_url,
-      durationMS: sourceSongDurationMS,
-      startMS: 0,
-      endMS: initialSegmentDuration,
-      offsetMS: 0,
-      volume: currentTrack?.volume ?? 0.8,
-    };
+    const eligibility = validateReelAudioTrack(track, {
+      viewerArtistID: artist?.id ?? null,
+    });
+    if (!eligibility.eligible) {
+      setSelectionError(eligibility.reason);
+      return;
+    }
+
+    setSelectionError("");
+    const newTrack = buildEditorAudioTrackFromMusicTrack(eligibility.track, {
+      videoDurationMS,
+      volume: currentTrack?.volume,
+    });
     onSelectTrack(newTrack);
     onClose();
   };
@@ -123,11 +131,11 @@ export function MusicCatalogueModal({
           )}
         </View>
 
-        {/* Preview Error Banner */}
-        {audioPreview.error ? (
+        {/* Preview / Eligibility Error Banner */}
+        {(selectionError || audioPreview.error) ? (
           <View style={styles.previewErrorBanner}>
             <Ionicons name="alert-circle-outline" size={16} color="#F87171" />
-            <Text style={styles.previewErrorText}>{audioPreview.error}</Text>
+            <Text style={styles.previewErrorText}>{selectionError || audioPreview.error}</Text>
           </View>
         ) : null}
 
