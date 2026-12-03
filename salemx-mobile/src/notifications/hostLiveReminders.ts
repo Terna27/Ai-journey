@@ -49,7 +49,6 @@ async function ensureAndroidReminderChannel(): Promise<void> {
     name: "Go Live host reminders",
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 200, 250],
-    sound: "default",
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   });
 }
