@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE reels
+    ADD COLUMN IF NOT EXISTS edit_manifest JSONB;
+
+COMMIT;

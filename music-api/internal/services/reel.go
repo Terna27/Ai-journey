@@ -105,6 +105,8 @@ type CreateReelInput struct {
 	ProcessingStatus models.ReelProcessingStatus
 	ModerationStatus models.ReelModerationStatus
 
+	EditManifest *string
+
 	PublishedAt *time.Time
 }
 
@@ -131,6 +133,8 @@ type UpdateReelInput struct {
 	Visibility       models.ReelVisibility
 	ProcessingStatus models.ReelProcessingStatus
 	ModerationStatus models.ReelModerationStatus
+
+	EditManifest *string
 
 	PublishedAt *time.Time
 }
@@ -185,6 +189,8 @@ func (s *ReelService) Create(
 		Visibility:       input.Visibility,
 		ProcessingStatus: input.ProcessingStatus,
 		ModerationStatus: input.ModerationStatus,
+
+		EditManifest: trimOptionalString(input.EditManifest),
 
 		PublishedAt: input.PublishedAt,
 	}

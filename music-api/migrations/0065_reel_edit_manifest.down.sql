@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE reels
+    DROP COLUMN IF EXISTS edit_manifest;
+
+COMMIT;

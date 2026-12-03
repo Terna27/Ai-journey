@@ -60,6 +60,7 @@ type MediaStorage interface {
 	UploadAudio(ctx context.Context, file io.Reader, filename string, folder string) (MediaUploadResult, error)
 	UploadVideo(ctx context.Context, file io.Reader, filename string, folder string) (MediaUploadResult, error)
 	UploadObject(ctx context.Context, input MediaUploadInput) (MediaUploadResult, error)
+	DownloadObject(ctx context.Context, objectKey string, destination io.Writer) error
 	DeleteAsset(ctx context.Context, publicID string, resourceType string) error
 	PublicURL(objectKey string) string
 	ObjectExists(ctx context.Context, objectKey string) (bool, error)
@@ -112,6 +113,7 @@ type r2S3Client interface {
 	PutObject(ctx context.Context, params *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error)
 	DeleteObject(ctx context.Context, params *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
 	HeadObject(ctx context.Context, params *s3.HeadObjectInput, optFns ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
+	GetObject(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error)
 }
 
 // R2StorageService provides S3-compatible media storage backed by Cloudflare R2.
@@ -358,6 +360,36 @@ func (s *R2StorageService) DeleteAsset(
 			return nil
 		}
 		return fmt.Errorf("failed to delete R2 asset %q: %w", key, err)
+	}
+
+	return nil
+}
+
+// DownloadObject streams an object directly from Cloudflare R2 to the provided destination writer.
+func (s *R2StorageService) DownloadObject(ctx context.Context, objectKey string, destination io.Writer) error {
+	if s == nil || s.client == nil || s.bucket == "" {
+		return ErrStorageUnavailable
+	}
+	if destination == nil {
+		return errors.New("download destination writer cannot be nil")
+	}
+
+	key := strings.TrimLeft(strings.TrimSpace(objectKey), "/")
+	if key == "" {
+		return ErrInvalidObjectKey
+	}
+
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to download object %q from R2: %w", key, err)
+	}
+	defer out.Body.Close()
+
+	if _, err := io.Copy(destination, out.Body); err != nil {
+		return fmt.Errorf("failed to stream object %q from R2: %w", key, err)
 	}
 
 	return nil
