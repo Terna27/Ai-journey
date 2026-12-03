@@ -48,6 +48,9 @@ func reelColumns(prefix string) string {
 		` + prefix + `visibility,
 		` + prefix + `processing_status,
 		` + prefix + `moderation_status,
+		` + prefix + `render_attempts,
+		` + prefix + `render_error,
+		` + prefix + `edit_manifest::text,
 		` + prefix + `published_at,
 		` + prefix + `view_count,
 		` + prefix + `like_count,
@@ -86,6 +89,9 @@ func scanReel(
 		&reel.Visibility,
 		&reel.ProcessingStatus,
 		&reel.ModerationStatus,
+		&reel.RenderAttempts,
+		&reel.RenderError,
+		&reel.EditManifest,
 		&reel.PublishedAt,
 		&reel.ViewCount,
 		&reel.LikeCount,
@@ -128,6 +134,7 @@ func (r *ReelRepository) Create(
 			visibility,
 			processing_status,
 			moderation_status,
+			edit_manifest,
 			published_at
 		)
 		VALUES (
@@ -150,7 +157,8 @@ func (r *ReelRepository) Create(
 			$17,
 			$18,
 			$19,
-			$20
+			$20::jsonb,
+			$21
 		)
 		RETURNING
 	` + reelColumns("")
@@ -178,6 +186,7 @@ func (r *ReelRepository) Create(
 			reel.Visibility,
 			reel.ProcessingStatus,
 			reel.ModerationStatus,
+			reel.EditManifest,
 			reel.PublishedAt,
 		),
 	)
@@ -469,6 +478,7 @@ func (r *ReelRepository) Update(
 			reel.Visibility,
 			reel.ProcessingStatus,
 			reel.ModerationStatus,
+			reel.EditManifest,
 			reel.PublishedAt,
 		),
 	)

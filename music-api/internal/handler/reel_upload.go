@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -596,7 +597,90 @@ func (h *ReelHandler) CreateMyReel(
 		captionPtr = &caption
 	}
 
+	rawEditManifest := strings.TrimSpace(r.FormValue("edit_manifest"))
+	var editManifestPtr *string
+	if rawEditManifest != "" {
+		var parsedManifest models.ReelEditManifest
+		if err := json.Unmarshal([]byte(rawEditManifest), &parsedManifest); err != nil {
+			cleanupReelCloudinaryAsset(h, r, uploadedVideo.PublicID, "video")
+			WriteError(w, http.StatusBadRequest, "INVALID_REEL_MANIFEST", "edit_manifest must be valid JSON")
+			return
+		}
+
+		if len(parsedManifest.Clips) > 0 {
+			parsedManifest.Clips[0].URL = uploadedVideo.URL
+			parsedManifest.Clips[0].PublicID = &uploadedVideo.PublicID
+		}
+
+		if r.MultipartForm != nil {
+			if clipHeaders, ok := r.MultipartForm.File["clip_files"]; ok && len(clipHeaders) > 0 {
+				for i, header := range clipHeaders {
+					clipIdx := i + 1
+					file, openErr := header.Open()
+					if openErr != nil {
+						log.Printf("CreateMyReel: open clip_files[%d] failed: %v", i, openErr)
+						continue
+					}
+					uploadedClip, uploadErr := h.CloudinaryService.UploadVideo(
+						r.Context(),
+						file,
+						header.Filename,
+						"reels/clips",
+					)
+					_ = file.Close()
+					if uploadErr != nil {
+						log.Printf("CreateMyReel: upload clip_files[%d] failed: %v", i, uploadErr)
+						continue
+					}
+					if clipIdx < len(parsedManifest.Clips) {
+						parsedManifest.Clips[clipIdx].URL = uploadedClip.URL
+						parsedManifest.Clips[clipIdx].PublicID = &uploadedClip.PublicID
+					} else {
+						parsedManifest.Clips = append(parsedManifest.Clips, models.ReelEditClip{
+							URL:      uploadedClip.URL,
+							PublicID: &uploadedClip.PublicID,
+							Speed:    1.0,
+							Volume:   1.0,
+						})
+					}
+				}
+			}
+		}
+
+		updatedManifestBytes, marshalErr := json.Marshal(parsedManifest)
+		if marshalErr == nil {
+			updatedStr := string(updatedManifestBytes)
+			editManifestPtr = &updatedStr
+		} else {
+			editManifestPtr = &rawEditManifest
+		}
+	}
+
 	publishedAt := time.Now().UTC()
+
+	requiresProcessing := (musicID != nil) || originalAudioMuted || (math.Abs(originalAudioVolume-1.0) > 0.001) || (editManifestPtr != nil)
+
+	var (
+		processingStatus models.ReelProcessingStatus
+		publishedAtPtr   *time.Time
+	)
+
+	if requiresProcessing {
+		/*
+		 * When background music, audio transformations, or edit manifests are
+		 * applied, start as PENDING so ReelRenderer mixes audio and renders
+		 * the final video before publishing it as READY.
+		 */
+		processingStatus = models.ReelProcessingPending
+		publishedAtPtr = nil
+	} else {
+		/*
+		 * Direct video uploads with no audio or edit transformations are
+		 * playable immediately without separate server-side rendering.
+		 */
+		processingStatus = models.ReelProcessingReady
+		publishedAtPtr = &publishedAt
+	}
 
 	created, err :=
 		h.Service.Create(
@@ -626,17 +710,13 @@ func (h *ReelHandler) CreateMyReel(
 
 				Visibility: visibility,
 
-				/*
-				 * Cloudinary has already accepted the uploaded video.
-				 * This direct-upload path needs no separate FFmpeg render.
-				 * Publish automatically; admin moderation can still
-				 * reject or block the Reel afterward.
-				 */
-				ProcessingStatus: models.ReelProcessingReady,
+				ProcessingStatus: processingStatus,
 
 				ModerationStatus: models.ReelModerationApproved,
 
-				PublishedAt: &publishedAt,
+				EditManifest: editManifestPtr,
+
+				PublishedAt: publishedAtPtr,
 			},
 		)
 

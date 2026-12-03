@@ -16,10 +16,12 @@ type mockR2S3Client struct {
 	putObjectFn    func(ctx context.Context, params *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error)
 	deleteObjectFn func(ctx context.Context, params *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
 	headObjectFn   func(ctx context.Context, params *s3.HeadObjectInput, optFns ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
+	getObjectFn    func(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error)
 
 	putCalls    []*s3.PutObjectInput
 	deleteCalls []*s3.DeleteObjectInput
 	headCalls   []*s3.HeadObjectInput
+	getCalls    []*s3.GetObjectInput
 }
 
 func (m *mockR2S3Client) PutObject(ctx context.Context, params *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
@@ -44,6 +46,16 @@ func (m *mockR2S3Client) HeadObject(ctx context.Context, params *s3.HeadObjectIn
 		return m.headObjectFn(ctx, params, optFns...)
 	}
 	return &s3.HeadObjectOutput{}, nil
+}
+
+func (m *mockR2S3Client) GetObject(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	m.getCalls = append(m.getCalls, params)
+	if m.getObjectFn != nil {
+		return m.getObjectFn(ctx, params, optFns...)
+	}
+	return &s3.GetObjectOutput{
+		Body: io.NopCloser(strings.NewReader("")),
+	}, nil
 }
 
 type mockSmithyAPIError struct {

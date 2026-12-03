@@ -29,7 +29,8 @@ WORKDIR /app
 
 # TLS certificates are required for HTTPS connections
 # to services such as Neon and Cloudflare R2.
-RUN apk --no-cache add ca-certificates \
+# FFmpeg is required for Reel background music mixing and video rendering.
+RUN apk --no-cache add ca-certificates ffmpeg \
     && addgroup -S app \
     && adduser -S -G app app
 
