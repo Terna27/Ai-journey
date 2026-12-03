@@ -14,5 +14,6 @@ export type MusicTrack = {
   likes: number;
   loves: number;
   rating: number;
+  allow_reels_sync?: boolean;
   date_posted: string;
 };

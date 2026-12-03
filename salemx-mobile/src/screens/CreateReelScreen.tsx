@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -9,7 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useNavigation, useRoute } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RouteProp } from "@react-navigation/native";
 import * as ImagePicker from "expo-image-picker";
@@ -19,7 +20,7 @@ import {
 } from "../api/reelDrafts";
 
 import { APIError } from "../api/errors";
-import { getMusic } from "../api/music";
+import { getMusic, getMusicByID } from "../api/music";
 import { createReelUpload } from "../api/reelUpload";
 import { trimReelVideo } from "../api/reelTrim";
 
@@ -30,6 +31,7 @@ import { ReelVideoPreview } from "../components/reels/editor/ReelVideoPreview";
 import ReelVideoTrimTimeline from "../components/reels/editor/ReelVideoTrimTimeline";
 
 import { useAuth } from "../context/AuthContext";
+import { usePlayback } from "../context/PlaybackContext";
 import { useReelAudioPreview } from "../hooks/useReelAudioPreview";
 import { useReelEditor } from "../hooks/useReelEditor";
 
@@ -38,6 +40,11 @@ import { colors } from "../theme";
 import type { MusicTrack } from "../types/music";
 import type { ReelVisibility } from "../types/reel";
 import { REEL_TOP_SPACING } from "../styles/reelLayout";
+import {
+  getReelMusicUploadErrorMessage,
+  resolvePreloadedReelAudioTrack,
+  validateReelAudioTrack,
+} from "../utils/reelAudioSelection";
 
 function errorMessage(error: unknown) {
   if (error instanceof APIError) {
@@ -59,8 +66,15 @@ export function CreateReelScreen() {
   const route = useRoute<RouteProp<RootStackParamList, "CreateReel">>();
   const requestedDraftID = route.params?.draftId;
   const requestedDraftHandled = useRef<string | null>(null);
+  const initialTrack = route.params?.initialTrack;
+  const initialTrackId = route.params?.initialTrackId ?? initialTrack?.id;
+  const handledPreloadKeyRef = useRef<string | null>(null);
 
   const { status, artist } = useAuth();
+  const playback = usePlayback();
+
+  const [preloadedTrackLoading, setPreloadedTrackLoading] = useState(false);
+  const [preloadedTrackError, setPreloadedTrackError] = useState("");
 
   const [video, setVideo] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [drafts, setDrafts] = useState<ReelDraft[]>([]);
@@ -166,9 +180,96 @@ export function CreateReelScreen() {
     track: selectedTrack,
     musicVolume: editorMusicVolume,
     onPreviewStart: () => {
+      if (playback.isPlaying) {
+        playback.pause();
+      }
       setVideoRestartToken((value) => value + 1);
     },
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      if (playback.isPlaying) {
+        playback.pause();
+      }
+      return () => {
+        audioPreview.stop();
+      };
+    }, [playback.isPlaying, playback.pause, audioPreview.stop]),
+  );
+
+  // Preload and validate a catalog track passed from Music Home or Now Playing without touching saved drafts
+  useEffect(() => {
+    if (requestedDraftID || (initialTrackId == null && !initialTrack)) {
+      return;
+    }
+
+    const preloadKey = `${initialTrackId ?? "none"}:${initialTrack?.id ?? "none"}:${initialTrack?.audio_url ?? ""}`;
+    if (handledPreloadKeyRef.current === preloadKey) {
+      return;
+    }
+    handledPreloadKeyRef.current = preloadKey;
+
+    if (initialTrack) {
+      const quickEligibility = validateReelAudioTrack(initialTrack, {
+        viewerArtistID: artist?.id ?? null,
+      });
+      if (!quickEligibility.eligible) {
+        setPreloadedTrackLoading(false);
+        setPreloadedTrackError(quickEligibility.reason);
+        return;
+      }
+    }
+
+    let active = true;
+    setPreloadedTrackLoading(true);
+    setPreloadedTrackError("");
+
+    void resolvePreloadedReelAudioTrack({
+      initialTrack,
+      initialTrackId,
+      fetchTrackByID: getMusicByID,
+      viewerArtistID: artist?.id ?? null,
+    }).then((result) => {
+      if (!active) return;
+      setPreloadedTrackLoading(false);
+
+      if (!result.ok) {
+        setPreloadedTrackError(result.reason);
+        return;
+      }
+
+      const attachTrack = () => {
+        setPreloadedTrackError("");
+        setTracks((current) =>
+          current.some((item) => item.id === result.track.id)
+            ? current.map((item) =>
+                item.id === result.track.id ? result.track : item,
+              )
+            : [result.track, ...current],
+        );
+        setSelectedTrackID(result.track.id);
+      };
+
+      if (video && selectedTrackID != null && selectedTrackID !== result.track.id) {
+        Alert.alert(
+          "Replace soundtrack?",
+          `You have an unfinished Reel edit in progress. Replace its soundtrack with "${result.track.song_title}" by ${result.track.artist_name}?`,
+          [
+            { text: "Keep current", style: "cancel" },
+            { text: "Replace sound", onPress: attachTrack },
+          ],
+        );
+        return;
+      }
+
+      attachTrack();
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [requestedDraftID, initialTrack, initialTrackId, artist?.id, video, selectedTrackID]);
 
   const editor = useReelEditor({
     selectedTrackID,
@@ -370,17 +471,35 @@ export function CreateReelScreen() {
   const selectTrack = (track: MusicTrack) => {
     audioPreview.stop();
 
-    setSelectedTrackID(track.id === selectedTrackID ? null : track.id);
+    if (track.id === selectedTrackID) {
+      setPreloadedTrackError("");
+      setSelectedTrackID(null);
+      return;
+    }
+
+    const eligibility = validateReelAudioTrack(track, {
+      viewerArtistID: artist?.id ?? null,
+    });
+    if (!eligibility.eligible) {
+      setPreloadedTrackError(eligibility.reason);
+      return;
+    }
+
+    setPreloadedTrackError("");
+    setSelectedTrackID(track.id);
   };
 
   const removeMusic = () => {
     audioPreview.stop();
-
+    setPreloadedTrackError("");
     setSelectedTrackID(null);
     editor.resetMusic();
   };
 
   const previewEdit = async () => {
+    if (playback.isPlaying) {
+      playback.pause();
+    }
     await audioPreview.preview(editor.musicStartMS, editor.musicEndMS);
   };
 
@@ -466,7 +585,9 @@ export function CreateReelScreen() {
       }
       navigation.replace("MyReels");
     } catch (uploadError) {
-      setError(errorMessage(uploadError));
+      setError(
+        getReelMusicUploadErrorMessage(uploadError) ?? errorMessage(uploadError),
+      );
     } finally {
       setUploading(false);
     }
@@ -578,7 +699,19 @@ export function CreateReelScreen() {
               </Text>
             </View>
 
-            {selectedTrack ? (
+            {preloadedTrackLoading ? (
+            <View style={styles.musicState}>
+              <ActivityIndicator size="small" color={colors.primaryOrange} />
+            </View>
+          ) : null}
+
+          {preloadedTrackError ? (
+            <Text accessibilityRole="alert" style={styles.inlineError}>
+              {preloadedTrackError}
+            </Text>
+          ) : null}
+
+          {selectedTrack ? (
               <Pressable onPress={removeMusic}>
                 <Text style={styles.removeMusic}>Remove</Text>
               </Pressable>
@@ -677,6 +810,18 @@ export function CreateReelScreen() {
               })}
             </ScrollView>
           )}
+
+          {preloadedTrackLoading ? (
+            <View style={styles.musicState}>
+              <ActivityIndicator size="small" color={colors.primaryOrange} />
+            </View>
+          ) : null}
+
+          {preloadedTrackError ? (
+            <Text accessibilityRole="alert" style={styles.inlineError}>
+              {preloadedTrackError}
+            </Text>
+          ) : null}
 
           {selectedTrack ? (
             <View style={styles.editor}>

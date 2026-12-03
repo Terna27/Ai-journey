@@ -1,17 +1,18 @@
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { MusicTrack } from "../../types/music";
 
-import { colors, spacing } from "../../theme";
+import { colors, radius, spacing } from "../../theme";
 
 import { Artwork } from "./Artwork";
 
 type TrackCardProps = {
   track: MusicTrack;
   onPress?: () => void;
+  onMorePress?: () => void;
 };
 
-export function TrackCard({ track, onPress }: TrackCardProps) {
+export function TrackCard({ track, onPress, onMorePress }: TrackCardProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -19,7 +20,23 @@ export function TrackCard({ track, onPress }: TrackCardProps) {
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
-      <Artwork uri={track.image_url} label={`${track.song_title} artwork`} />
+      <View style={styles.artworkWrap}>
+        <Artwork uri={track.image_url} label={`${track.song_title} artwork`} />
+        {onMorePress ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`More options for ${track.song_title}`}
+            hitSlop={8}
+            onPress={(event) => {
+              event.stopPropagation?.();
+              onMorePress();
+            }}
+            style={({ pressed }) => [styles.moreBadge, pressed && styles.pressed]}
+          >
+            <Text style={styles.moreBadgeText}>•••</Text>
+          </Pressable>
+        ) : null}
+      </View>
 
       <Text numberOfLines={1} style={styles.title}>
         {track.song_title}
@@ -41,6 +58,29 @@ export function TrackCard({ track, onPress }: TrackCardProps) {
 const styles = StyleSheet.create({
   card: {
     width: 150,
+  },
+
+  artworkWrap: {
+    position: "relative",
+  },
+
+  moreBadge: {
+    position: "absolute",
+    right: 6,
+    top: 6,
+    width: 28,
+    height: 24,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(14, 16, 21, 0.82)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  moreBadgeText: {
+    color: colors.textPrimary,
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 1,
   },
 
   title: {

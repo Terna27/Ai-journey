@@ -47,7 +47,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "test": "node --experimental-strip-types --test src/__tests__/reels_ad_triggers.test.ts"
+    "test": "node --experimental-strip-types --test src/__tests__/reels_ad_triggers.test.ts src/__tests__/music_to_reels.test.ts"
   },
   "private": true
 }

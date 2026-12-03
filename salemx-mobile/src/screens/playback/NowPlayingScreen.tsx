@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
 import { Artwork } from "../../components/music/Artwork";
 import { NowPlayingArtist } from "../../components/playback/NowPlayingArtist";
 import { NowPlayingLyrics } from "../../components/playback/NowPlayingLyrics";
@@ -13,6 +14,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useLikedMusic } from "../../hooks/useLikedMusic";
 import type { RootStackParamList } from "../../navigation/types";
 import { colors } from "../../theme";
+import { buildCreateReelTrackParams } from "../../utils/reelAudioSelection";
 
 function formatTime(seconds: number) {
   const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
@@ -39,6 +41,17 @@ export function NowPlayingScreen() {
   const title = podcast ? currentEpisode?.title : currentTrack?.song_title;
   const subtitle = podcast ? currentPodcast?.title : currentTrack?.artist_name;
   const artworkURL = podcast ? currentEpisode?.artwork_url || currentPodcast?.artwork_url : currentTrack?.image_url;
+  const createReelWithSong = () => {
+    if (!currentTrack || podcast) return;
+    if (status !== "authenticated") {
+      navigation.navigate("LoginGate", {
+        message: "Sign in to create a Reel with this song.",
+      });
+      return;
+    }
+    playback.pause();
+    navigation.navigate("CreateReel", buildCreateReelTrackParams(currentTrack));
+  };
   const saveTrack = async () => {
     if (!currentTrack || saveBusy) return;
     if (status !== "authenticated") { navigation.navigate("LoginGate", { message: "Sign in to save songs." }); return; }
@@ -97,6 +110,20 @@ export function NowPlayingScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel={`Repeat ${repeatMode}. Tap to change.`} accessibilityState={{ selected: repeatMode !== "off" }}
         onPress={cycleRepeatMode} style={styles.control}><Text style={[styles.mode, repeatMode !== "off" && styles.active]}>{repeatMode === "one" ? "↻¹" : "↻"}</Text><Text style={[styles.caption, repeatMode !== "off" && styles.active]}>{repeatMode === "off" ? "Repeat" : repeatMode === "all" ? "All" : "One"}</Text></Pressable>
     </View>
+    {!podcast && currentTrack ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Create Reel with this song"
+        onPress={createReelWithSong}
+        style={({ pressed }) => [
+          styles.createReelButton,
+          pressed && styles.createReelButtonPressed,
+        ]}
+      >
+        <Ionicons name="film-outline" size={18} color={colors.primaryOrange} />
+        <Text style={styles.createReelButtonText}>Create Reel with this song</Text>
+      </Pressable>
+    ) : null}
     {podcast && <View style={styles.times}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back ten seconds" style={styles.control} onPress={() => void seek(Math.max(0, positionSeconds - 10))}><Text style={styles.subtitle}>−10s</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Forward ten seconds" style={styles.control} onPress={() => void seek(Math.min(durationSeconds, positionSeconds + 10))}><Text style={styles.subtitle}>+10s</Text></Pressable>
@@ -148,4 +175,19 @@ const styles = StyleSheet.create({
   hint: { color: colors.textSecondary, textAlign: "center", fontSize: 12, marginTop: 24, paddingVertical: 12 },
   error: { color: colors.error, fontSize: 12, marginTop: 8 },
   errorBox: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  createReelButton: {
+    marginTop: 16,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: "rgba(129,140,248,0.14)",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    alignSelf: "center",
+  },
+  createReelButtonPressed: { opacity: 0.78 },
+  createReelButtonText: { color: colors.primaryOrange, fontSize: 14, fontWeight: "800" },
 });

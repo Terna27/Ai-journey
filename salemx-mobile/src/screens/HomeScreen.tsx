@@ -51,6 +51,8 @@ import { HomeCollectionCards } from "../components/discovery/HomeCollectionCards
 import { PersonalHomeCards } from "../components/discovery/PersonalHomeCards";
 
 import { TrackCard } from "../components/music/TrackCard";
+import { TrackActionsModal } from "../components/music/TrackActionsModal";
+import type { MusicTrack } from "../types/music";
 
 import {
   ErrorState,
@@ -200,6 +202,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
   const homePromotions = premiumActive ? {after_new_music: allHomePromotions.after_new_music.filter(item => !item.content_type.endsWith("_AD")),after_new_releases: allHomePromotions.after_new_releases.filter(item => !item.content_type.endsWith("_AD"))} : allHomePromotions;
 
   const [adBanner, setAdBanner] = useState<AdDeliveryItem | null>(null);
+  const [menuTrack, setMenuTrack] = useState<MusicTrack | null>(null);
 
   const loadHome = useCallback(async () => {
     setDiscoveryState("loading");
@@ -582,6 +585,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
                 <TrackCard
                   key={item.music.id}
                   track={item.music}
+                  onMorePress={() => setMenuTrack(item.music)}
                   onPress={() => {
                     if (authStatus !== "authenticated") {
                       navigation.navigate("LoginGate", {
@@ -701,6 +705,11 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </Pressable>
         ) : null}
       </View>
+      <TrackActionsModal
+        visible={menuTrack !== null}
+        track={menuTrack}
+        onClose={() => setMenuTrack(null)}
+      />
     </Screen>
   );
 }
