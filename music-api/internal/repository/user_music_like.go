@@ -103,23 +103,7 @@ func (r *UserMusicLikeRepository) LikeMusic(
 			UPDATE music
 			SET likes = likes + 1
 			WHERE id = $1
-			RETURNING
-				id,
-				artist_id,
-				release_id,
-				track_number,
-				artist_name,
-				song_title,
-				genre,
-				COALESCE(image_url, ''),
-				COALESCE(image_public_id, ''),
-				COALESCE(audio_url, ''),
-				COALESCE(audio_public_id, ''),
-				COALESCE(audio_key, ''),
-				likes,
-				loves,
-				rating,
-				date_posted
+			RETURNING ` + musicSelectColumns("") + `
 			`,
 		)
 
@@ -211,23 +195,7 @@ func (r *UserMusicLikeRepository) UnlikeMusic(
 				0
 			)
 			WHERE id = $1
-			RETURNING
-				id,
-				artist_id,
-				release_id,
-				track_number,
-				artist_name,
-				song_title,
-				genre,
-				COALESCE(image_url, ''),
-				COALESCE(image_public_id, ''),
-				COALESCE(audio_url, ''),
-				COALESCE(audio_public_id, ''),
-				COALESCE(audio_key, ''),
-				likes,
-				loves,
-				rating,
-				date_posted
+			RETURNING ` + musicSelectColumns("") + `
 			`,
 		)
 
@@ -251,23 +219,7 @@ func (r *UserMusicLikeRepository) GetLikedMusic(
 	rows, err := r.DB.Query(
 		ctx,
 		`
-		SELECT
-			m.id,
-			m.artist_id,
-			m.release_id,
-			m.track_number,
-			m.artist_name,
-			m.song_title,
-			m.genre,
-			COALESCE(m.image_url, ''),
-			COALESCE(m.image_public_id, ''),
-			COALESCE(m.audio_url, ''),
-			COALESCE(m.audio_public_id, ''),
-			COALESCE(m.audio_key, ''),
-			m.likes,
-			m.loves,
-			m.rating,
-			m.date_posted
+		SELECT ` + musicSelectColumns("m") + `
 		FROM user_music_likes uml
 		INNER JOIN music m
 			ON m.id = uml.music_id
@@ -291,27 +243,7 @@ func (r *UserMusicLikeRepository) GetLikedMusic(
 		)
 
 	for rows.Next() {
-		var music models.Music
-
-		err := rows.Scan(
-			&music.ID,
-			&music.ArtistID,
-			&music.ReleaseID,
-			&music.TrackNumber,
-			&music.ArtistName,
-			&music.SongTitle,
-			&music.Genre,
-			&music.ImageURL,
-			&music.ImagePublicID,
-			&music.AudioURL,
-			&music.AudioPublicID,
-			&music.AudioKey,
-			&music.Likes,
-			&music.Loves,
-			&music.Rating,
-			&music.DatePosted,
-		)
-
+		music, err := scanMusicRow(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -370,30 +302,11 @@ func updateAndReturnMusic(
 	musicID int,
 	query string,
 ) (models.Music, error) {
-	var music models.Music
-
-	err := tx.QueryRow(
+	music, err := scanMusicRow(tx.QueryRow(
 		ctx,
 		query,
 		musicID,
-	).Scan(
-		&music.ID,
-		&music.ArtistID,
-		&music.ReleaseID,
-		&music.TrackNumber,
-		&music.ArtistName,
-		&music.SongTitle,
-		&music.Genre,
-		&music.ImageURL,
-		&music.ImagePublicID,
-		&music.AudioURL,
-		&music.AudioPublicID,
-		&music.AudioKey,
-		&music.Likes,
-		&music.Loves,
-		&music.Rating,
-		&music.DatePosted,
-	)
+	))
 
 	if err != nil {
 		return models.Music{}, err

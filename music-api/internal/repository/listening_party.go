@@ -20,7 +20,7 @@ var ErrPartyRateLimit = errors.New("wait a moment before sending again")
 var ErrPartyTrackUnavailable = errors.New("a party track is no longer available")
 
 const PartyMemberLimit = 25
-const partyTracksSQL = `SELECT m.id,m.artist_id,m.release_id,m.track_number,m.artist_name,m.song_title,m.genre,COALESCE(m.image_url,''),COALESCE(m.image_public_id,''),COALESCE(m.audio_url,''),COALESCE(m.audio_public_id,''),COALESCE(m.audio_key,''),m.likes,m.loves,m.rating,m.date_posted FROM music m WHERE m.id=ANY($1::integer[]) AND NOT m.is_moderated AND NULLIF(BTRIM(m.audio_url),'') IS NOT NULL AND (m.release_id IS NULL OR EXISTS(SELECT 1 FROM releases r WHERE r.id=m.release_id AND r.is_published AND NOT r.is_moderated AND (r.release_date IS NULL OR r.release_date<=NOW()))) ORDER BY array_position($1::integer[],m.id)`
+var partyTracksSQL = `SELECT ` + musicSelectColumns("m") + ` FROM music m WHERE m.id=ANY($1::integer[]) AND NOT m.is_moderated AND NULLIF(BTRIM(m.audio_url),'') IS NOT NULL AND (m.release_id IS NULL OR EXISTS(SELECT 1 FROM releases r WHERE r.id=m.release_id AND r.is_published AND NOT r.is_moderated AND (r.release_date IS NULL OR r.release_date<=NOW()))) ORDER BY array_position($1::integer[],m.id)`
 
 type ListeningPartyRepository struct{ DB *pgxpool.Pool }
 

@@ -53,23 +53,7 @@ func (r *SearchRepository) SearchTracks(
 	rows, err := r.DB.Query(
 		ctx,
 		`
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE
 			COALESCE(TRIM(audio_url), '') <> ''
@@ -181,26 +165,7 @@ func (r *SearchRepository) SearchTracks(
 	)
 
 	for rows.Next() {
-		var music models.Music
-
-		err := rows.Scan(
-			&music.ID,
-			&music.ArtistID,
-			&music.ReleaseID,
-			&music.TrackNumber,
-			&music.ArtistName,
-			&music.SongTitle,
-			&music.Genre,
-			&music.ImageURL,
-			&music.ImagePublicID,
-			&music.AudioURL,
-			&music.AudioPublicID,
-			&music.AudioKey,
-			&music.Likes,
-			&music.Loves,
-			&music.Rating,
-			&music.DatePosted,
-		)
+		music, err := scanMusicRow(rows)
 		if err != nil {
 			return nil, err
 		}

@@ -29,23 +29,7 @@ func (r *RecommendationRepository) LatestPlayedTrack(
 	row := r.DB.QueryRow(
 		ctx,
 		`
-			SELECT
-				m.id,
-				m.artist_id,
-				m.release_id,
-				m.track_number,
-				m.artist_name,
-				m.song_title,
-				m.genre,
-				COALESCE(m.image_url, ''),
-				COALESCE(m.image_public_id, ''),
-				COALESCE(m.audio_url, ''),
-				COALESCE(m.audio_public_id, ''),
-				COALESCE(m.audio_key, ''),
-				m.likes,
-				m.loves,
-				m.rating,
-				m.date_posted
+			SELECT ` + musicSelectColumns("m") + `
 			FROM playback_sessions ps
 			JOIN music m
 				ON m.id = ps.music_id
@@ -73,23 +57,7 @@ func (r *RecommendationRepository) MostPlayedTrack(
 	row := r.DB.QueryRow(
 		ctx,
 		`
-			SELECT
-				m.id,
-				m.artist_id,
-				m.release_id,
-				m.track_number,
-				m.artist_name,
-				m.song_title,
-				m.genre,
-				COALESCE(m.image_url, ''),
-				COALESCE(m.image_public_id, ''),
-				COALESCE(m.audio_url, ''),
-				COALESCE(m.audio_public_id, ''),
-				COALESCE(m.audio_key, ''),
-				m.likes,
-				m.loves,
-				m.rating,
-				m.date_posted
+			SELECT ` + musicSelectColumns("m") + `
 			FROM music m
 			JOIN playback_sessions ps
 				ON ps.music_id = m.id
@@ -145,23 +113,7 @@ func (r *RecommendationRepository) RelatedTracks(
 				GROUP BY music_id
 			)
 
-			SELECT
-				m.id,
-				m.artist_id,
-				m.release_id,
-				m.track_number,
-				m.artist_name,
-				m.song_title,
-				m.genre,
-				COALESCE(m.image_url, ''),
-				COALESCE(m.image_public_id, ''),
-				COALESCE(m.audio_url, ''),
-				COALESCE(m.audio_public_id, ''),
-				COALESCE(m.audio_key, ''),
-				m.likes,
-				m.loves,
-				m.rating,
-				m.date_posted
+			SELECT ` + musicSelectColumns("m") + `
 			FROM music m
 			CROSS JOIN anchor a
 
@@ -262,26 +214,7 @@ type recommendationMusicScanner interface {
 func scanRecommendationMusic(
 	row recommendationMusicScanner,
 ) (models.Music, error) {
-	var music models.Music
-
-	err := row.Scan(
-		&music.ID,
-		&music.ArtistID,
-		&music.ReleaseID,
-		&music.TrackNumber,
-		&music.ArtistName,
-		&music.SongTitle,
-		&music.Genre,
-		&music.ImageURL,
-		&music.ImagePublicID,
-		&music.AudioURL,
-		&music.AudioPublicID,
-		&music.AudioKey,
-		&music.Likes,
-		&music.Loves,
-		&music.Rating,
-		&music.DatePosted,
-	)
+	music, err := scanMusicRow(row)
 
 	if errors.Is(
 		err,

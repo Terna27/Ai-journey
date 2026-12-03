@@ -443,8 +443,15 @@ func main() {
 
 	cloudinaryService := mediaStorage
 
-	// Cleanup is committed with each song deletion and retried after R2 failures.
+	var dataSaverService *services.DataSaverAudioService
 	if mediaStorage != nil {
+		dataSaverRepo := repository.NewDataSaverRepository(db.Pool)
+		dataSaverService = services.NewDataSaverAudioService(
+			dataSaverRepo,
+			mediaStorage,
+			services.DataSaverOptions{},
+		)
+		// Cleanup is committed with each song deletion and retried after R2 failures.
 		go func() {
 			ticker := time.NewTicker(time.Minute)
 			defer ticker.Stop()
@@ -580,7 +587,7 @@ func main() {
 	// HANDLERS
 	// =========================
 
-	musicHandler :=
+		musicHandler :=
 		handler.NewMusicHandler(
 			musicService,
 			artistService,
@@ -593,6 +600,7 @@ func main() {
 			passwordResetService,
 			moodService,
 		)
+	musicHandler.DataSaverService = dataSaverService
 
 	playlistHandler :=
 		handler.NewPlaylistHandler(
@@ -709,6 +717,8 @@ func main() {
 			privateObjectStorage,
 		)
 
+	adminCatalogImportExecutor.SetDataSaverService(dataSaverService)
+
 	adminCatalogHandler :=
 		handler.NewAdminCatalogHandler(
 			adminCatalogService,
@@ -718,6 +728,7 @@ func main() {
 			cfg.MaxCatalogPackageBytes,
 			moodService,
 		)
+	adminCatalogHandler.DataSaverService = dataSaverService
 
 	adminModerationHandler :=
 		handler.NewAdminModerationHandler(

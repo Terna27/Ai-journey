@@ -183,10 +183,18 @@ type CatalogImportMediaStore interface {
 // The executor never publishes releases. Successfully imported releases remain
 // unpublished/DRAFT until the existing explicit publication workflow is used.
 type AdminCatalogImportExecutor struct {
-	repo    CatalogImportExecutionRepository
-	catalog CatalogImportCatalogService
-	media   CatalogImportMediaStore
-	storage PrivateObjectStorage
+	repo      CatalogImportExecutionRepository
+	catalog   CatalogImportCatalogService
+	media     CatalogImportMediaStore
+	storage   PrivateObjectStorage
+	dataSaver *DataSaverAudioService
+}
+
+// SetDataSaverService attaches an optional async Data Saver generator for imported tracks.
+func (e *AdminCatalogImportExecutor) SetDataSaverService(svc *DataSaverAudioService) {
+	if e != nil {
+		e.dataSaver = svc
+	}
 }
 
 func NewAdminCatalogImportExecutor(
@@ -472,6 +480,7 @@ func (
 	}
 
 	importedTracks := 0
+	createdTrackIDs := make([]int, 0, len(manifestRelease.Tracks))
 
 	for _, manifestTrack := range manifestRelease.Tracks {
 		audioEntry, openErr := archive.OpenMediaEntry(
@@ -577,7 +586,7 @@ func (
 			return fail(cause)
 		}
 
-		_, err = e.catalog.CreateTrack(
+		createdTrack, err := e.catalog.CreateTrack(
 			ctx,
 			actorUserID,
 			AdminCreateTrackInput{
@@ -618,7 +627,14 @@ func (
 			return fail(cause)
 		}
 
+		createdTrackIDs = append(createdTrackIDs, createdTrack.ID)
 		importedTracks++
+	}
+
+	if e.dataSaver != nil {
+		for _, trackID := range createdTrackIDs {
+			e.dataSaver.ScheduleTrack(trackID)
+		}
 	}
 
 	return CatalogImportReleaseResult{

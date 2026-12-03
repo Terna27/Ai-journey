@@ -78,26 +78,10 @@ func (r *AdminCatalogRepository) CreateTrackForCatalog(
 			$1, $2, $3, $4, $5, $6,
 			$7, $8, $9, $10, $11
 		)
-		RETURNING
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		RETURNING ` + musicSelectColumns("") + `
 	`
 
-	err = tx.QueryRow(
+	music, err = scanMusicRow(tx.QueryRow(
 		ctx,
 		query,
 		artistID,
@@ -111,24 +95,7 @@ func (r *AdminCatalogRepository) CreateTrackForCatalog(
 		music.AudioURL,
 		music.AudioPublicID,
 		music.AudioKey,
-	).Scan(
-		&music.ID,
-		&music.ArtistID,
-		&music.ReleaseID,
-		&music.TrackNumber,
-		&music.ArtistName,
-		&music.SongTitle,
-		&music.Genre,
-		&music.ImageURL,
-		&music.ImagePublicID,
-		&music.AudioURL,
-		&music.AudioPublicID,
-		&music.AudioKey,
-		&music.Likes,
-		&music.Loves,
-		&music.Rating,
-		&music.DatePosted,
-	)
+	))
 	if err != nil {
 		return models.Music{}, err
 	}

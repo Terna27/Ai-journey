@@ -50,6 +50,8 @@ type AdminCatalogHandler struct {
 	MaxCatalogPackageBytes int64
 
 	MoodService *services.MoodService
+
+	DataSaverService *services.DataSaverAudioService
 }
 
 // NewAdminCatalogHandler creates the privileged catalog handler.

@@ -131,23 +131,7 @@ func (r *DiscoveryRepository) TrendingTracks(
 	limit int,
 ) ([]models.Music, error) {
 	query := `
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE NOT is_moderated
 		ORDER BY
@@ -174,23 +158,7 @@ func (r *DiscoveryRepository) NewTracks(
 	limit int,
 ) ([]models.Music, error) {
 	query := `
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE NOT is_moderated
 		ORDER BY
@@ -432,26 +400,8 @@ func (r *DiscoveryRepository) queryMusic(
 	)
 
 	for rows.Next() {
-		var track models.Music
-
-		if err := rows.Scan(
-			&track.ID,
-			&track.ArtistID,
-			&track.ReleaseID,
-			&track.TrackNumber,
-			&track.ArtistName,
-			&track.SongTitle,
-			&track.Genre,
-			&track.ImageURL,
-			&track.ImagePublicID,
-			&track.AudioURL,
-			&track.AudioPublicID,
-			&track.AudioKey,
-			&track.Likes,
-			&track.Loves,
-			&track.Rating,
-			&track.DatePosted,
-		); err != nil {
+		track, err := scanMusicRow(rows)
+		if err != nil {
 			return nil, err
 		}
 

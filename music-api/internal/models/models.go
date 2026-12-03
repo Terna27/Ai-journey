@@ -12,9 +12,10 @@ type Music struct {
 	Genre         string    `json:"genre"`
 	ImageURL      string    `json:"image_url"`
 	ImagePublicID string    `json:"image_public_id"`
-	AudioURL      string    `json:"audio_url"`
-	AudioPublicID string    `json:"audio_public_id"`
-	AudioKey      string    `json:"audio_key"`
+	AudioURL          string    `json:"audio_url"`
+	AudioPublicID     string    `json:"audio_public_id"`
+	DataSaverAudioURL string    `json:"data_saver_audio_url,omitempty"`
+	AudioKey          string    `json:"audio_key"`
 	Likes         int       `json:"likes"`
 	Loves         int       `json:"loves"`
 	Rating        float64   `json:"rating"`

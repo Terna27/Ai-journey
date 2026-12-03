@@ -354,6 +354,10 @@ func (h *AdminCatalogHandler) CreateTrack(
 
 	audioCommitted = true
 
+	if h.DataSaverService != nil {
+		h.DataSaverService.ScheduleTrack(createdTrack.ID)
+	}
+
 	WriteJSON(
 		w,
 		http.StatusCreated,

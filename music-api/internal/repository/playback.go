@@ -439,23 +439,7 @@ func (r *PlaybackRepository) GetListeningHistory(
 	offset int,
 ) ([]models.ListeningHistoryItem, error) {
 	query := `
-		SELECT
-			m.id,
-			m.artist_id,
-			m.release_id,
-			m.track_number,
-			m.artist_name,
-			m.song_title,
-			m.genre,
-			m.image_url,
-			m.image_public_id,
-			m.audio_url,
-			m.audio_public_id,
-			m.audio_key,
-			m.likes,
-			m.loves,
-			m.rating,
-			m.date_posted,
+		SELECT ` + musicSelectColumns("m") + `,
 
 			h.last_position_ms,
 			h.duration_ms,
@@ -499,30 +483,14 @@ func (r *PlaybackRepository) GetListeningHistory(
 	for rows.Next() {
 		var item models.ListeningHistoryItem
 
-		err := rows.Scan(
-			&item.Music.ID,
-			&item.Music.ArtistID,
-			&item.Music.ReleaseID,
-			&item.Music.TrackNumber,
-			&item.Music.ArtistName,
-			&item.Music.SongTitle,
-			&item.Music.Genre,
-			&item.Music.ImageURL,
-			&item.Music.ImagePublicID,
-			&item.Music.AudioURL,
-			&item.Music.AudioPublicID,
-			&item.Music.AudioKey,
-			&item.Music.Likes,
-			&item.Music.Loves,
-			&item.Music.Rating,
-			&item.Music.DatePosted,
-
+		err := rows.Scan(musicScanTargets(
+			&item.Music,
 			&item.LastPositionMS,
 			&item.DurationMS,
 			&item.QualifiedPlayCount,
 			&item.LastPlayedAt,
 			&item.LastQualifiedAt,
-		)
+		)...)
 		if err != nil {
 			return nil, err
 		}

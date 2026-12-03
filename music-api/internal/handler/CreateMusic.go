@@ -295,6 +295,10 @@ func (h *MusicHandler) CreateMusic(w http.ResponseWriter, r *http.Request) {
 	imageCommitted = true
 	audioCommitted = true
 
+	if h.DataSaverService != nil {
+		h.DataSaverService.ScheduleTrack(createdMusic.ID)
+	}
+
 	WriteJSON(
 		w,
 		http.StatusCreated,

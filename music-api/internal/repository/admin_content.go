@@ -85,23 +85,7 @@ func (r *AdminRepository) ListAdminTracks(
 	)
 
 	query := `
-		SELECT
-			m.id,
-			m.artist_id,
-			m.release_id,
-			m.track_number,
-			m.artist_name,
-			m.song_title,
-			m.genre,
-			COALESCE(m.image_url, ''),
-			COALESCE(m.image_public_id, ''),
-			COALESCE(m.audio_url, ''),
-			COALESCE(m.audio_public_id, ''),
-			COALESCE(m.audio_key, ''),
-			m.likes,
-			m.loves,
-			m.rating,
-			m.date_posted,
+		SELECT ` + musicSelectColumns("m") + `,
 			m.is_moderated,
 			m.moderated_at,
 			m.moderation_reason
@@ -131,27 +115,12 @@ func (r *AdminRepository) ListAdminTracks(
 	for rows.Next() {
 		track := models.AdminTrackSummary{}
 
-		err := rows.Scan(
-			&track.ID,
-			&track.ArtistID,
-			&track.ReleaseID,
-			&track.TrackNumber,
-			&track.ArtistName,
-			&track.SongTitle,
-			&track.Genre,
-			&track.ImageURL,
-			&track.ImagePublicID,
-			&track.AudioURL,
-			&track.AudioPublicID,
-			&track.AudioKey,
-			&track.Likes,
-			&track.Loves,
-			&track.Rating,
-			&track.DatePosted,
+		err := rows.Scan(musicScanTargets(
+			&track.Music,
 			&track.IsModerated,
 			&track.ModeratedAt,
 			&track.ModerationReason,
-		)
+		)...)
 
 		if err != nil {
 			return nil, err

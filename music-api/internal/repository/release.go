@@ -368,23 +368,7 @@ func (r *ReleaseRepository) GetTracks(
 	releaseID int,
 ) ([]models.Music, error) {
 	query := `
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE release_id = $1
 		ORDER BY
@@ -409,26 +393,7 @@ func (r *ReleaseRepository) GetTracks(
 	)
 
 	for rows.Next() {
-		var music models.Music
-
-		err := rows.Scan(
-			&music.ID,
-			&music.ArtistID,
-			&music.ReleaseID,
-			&music.TrackNumber,
-			&music.ArtistName,
-			&music.SongTitle,
-			&music.Genre,
-			&music.ImageURL,
-			&music.ImagePublicID,
-			&music.AudioURL,
-			&music.AudioPublicID,
-			&music.AudioKey,
-			&music.Likes,
-			&music.Loves,
-			&music.Rating,
-			&music.DatePosted,
-		)
+		music, err := scanMusicRow(rows)
 
 		if err != nil {
 			return nil, err
@@ -454,23 +419,7 @@ func (r *ReleaseRepository) GetPublicTracks(
 	releaseID int,
 ) ([]models.Music, error) {
 	query := `
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE release_id = $1
 			AND NOT is_moderated
@@ -507,26 +456,7 @@ func (r *ReleaseRepository) GetPublicTracks(
 	)
 
 	for rows.Next() {
-		var music models.Music
-
-		err := rows.Scan(
-			&music.ID,
-			&music.ArtistID,
-			&music.ReleaseID,
-			&music.TrackNumber,
-			&music.ArtistName,
-			&music.SongTitle,
-			&music.Genre,
-			&music.ImageURL,
-			&music.ImagePublicID,
-			&music.AudioURL,
-			&music.AudioPublicID,
-			&music.AudioKey,
-			&music.Likes,
-			&music.Loves,
-			&music.Rating,
-			&music.DatePosted,
-		)
+		music, err := scanMusicRow(rows)
 
 		if err != nil {
 			return nil, err

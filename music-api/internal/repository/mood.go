@@ -155,23 +155,7 @@ func (r *MoodRepository) TracksBySlug(
 	offset int,
 ) ([]models.Music, error) {
 	query := `
-		SELECT
-			music.id,
-			music.artist_id,
-			music.release_id,
-			music.track_number,
-			music.artist_name,
-			music.song_title,
-			music.genre,
-			COALESCE(music.image_url, ''),
-			COALESCE(music.image_public_id, ''),
-			COALESCE(music.audio_url, ''),
-			COALESCE(music.audio_public_id, ''),
-			COALESCE(music.audio_key, ''),
-			music.likes,
-			music.loves,
-			music.rating,
-			music.date_posted
+		SELECT ` + musicSelectColumns("music") + `
 		FROM music
 		INNER JOIN music_moods mm
 			ON mm.music_id = music.id
@@ -206,26 +190,8 @@ func (r *MoodRepository) TracksBySlug(
 	)
 
 	for rows.Next() {
-		var music models.Music
-
-		if err := rows.Scan(
-			&music.ID,
-			&music.ArtistID,
-			&music.ReleaseID,
-			&music.TrackNumber,
-			&music.ArtistName,
-			&music.SongTitle,
-			&music.Genre,
-			&music.ImageURL,
-			&music.ImagePublicID,
-			&music.AudioURL,
-			&music.AudioPublicID,
-			&music.AudioKey,
-			&music.Likes,
-			&music.Loves,
-			&music.Rating,
-			&music.DatePosted,
-		); err != nil {
+		music, err := scanMusicRow(rows)
+		if err != nil {
 			return nil, err
 		}
 

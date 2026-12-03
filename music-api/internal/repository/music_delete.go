@@ -20,15 +20,15 @@ func (r *MusicRepository) deleteTrack(ctx context.Context, id, artistID, actorID
 	}
 	defer tx.Rollback(ctx)
 
-	var audioKey, imageKey, title string
-	err = tx.QueryRow(ctx, `SELECT COALESCE(audio_public_id, ''), COALESCE(image_public_id, ''), song_title
+	var audioKey, dataSaverAudioKey, imageKey, title string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(audio_public_id, ''), COALESCE(data_saver_audio_public_id, ''), COALESCE(image_public_id, ''), song_title
         FROM music WHERE id = $1 AND (
             ($2 > 0 AND artist_id = $2) OR
             ($3 > 0 AND EXISTS (
                 SELECT 1 FROM users WHERE id = $3
                 AND platform_role = 'SUPER_ADMIN' AND NOT is_suspended
             ))
-        ) FOR UPDATE`, id, artistID, actorID).Scan(&audioKey, &imageKey, &title)
+        ) FOR UPDATE`, id, artistID, actorID).Scan(&audioKey, &dataSaverAudioKey, &imageKey, &title)
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func (r *MusicRepository) deleteTrack(ctx context.Context, id, artistID, actorID
 		return err
 	}
 
-	for _, asset := range []struct{ key, kind string }{{audioKey, "video"}, {imageKey, "image"}} {
+	for _, asset := range []struct{ key, kind string }{{audioKey, "video"}, {dataSaverAudioKey, "video"}, {imageKey, "image"}} {
 		if strings.TrimSpace(asset.key) == "" {
 			continue
 		}
@@ -99,7 +99,7 @@ func (r *MusicRepository) processMediaCleanupItem(ctx context.Context, deleteAss
 	}
 	var shared bool
 	err = tx.QueryRow(ctx, `SELECT
-        EXISTS(SELECT 1 FROM music WHERE audio_public_id = $1 OR image_public_id = $1) OR
+        EXISTS(SELECT 1 FROM music WHERE audio_public_id = $1 OR data_saver_audio_public_id = $1 OR image_public_id = $1) OR
         EXISTS(SELECT 1 FROM releases WHERE cover_image_public_id = $1) OR
         EXISTS(SELECT 1 FROM artists WHERE profile_image_public_id = $1
             OR hero_video_public_id = $1 OR hero_video_poster_public_id = $1) OR

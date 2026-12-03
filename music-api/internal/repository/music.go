@@ -3,12 +3,61 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"music-api/internal/models"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type musicRowScanner interface {
+	Scan(dest ...any) error
+}
+
+// musicSelectColumns returns the canonical SELECT column list for models.Music,
+// gating data_saver_audio_url on an exact match with the track's current source audio.
+func musicSelectColumns(alias string) string {
+	p := strings.TrimSpace(alias)
+	if p != "" {
+		p += "."
+	}
+	return fmt.Sprintf(`%sid, %sartist_id, %srelease_id, %strack_number, %sartist_name, %ssong_title, %sgenre, COALESCE(%simage_url, ''), COALESCE(%simage_public_id, ''), COALESCE(%saudio_url, ''), COALESCE(%saudio_public_id, ''), CASE WHEN COALESCE(%sdata_saver_audio_url, '') <> '' AND COALESCE(%sdata_saver_source_audio_url, '') = COALESCE(%saudio_url, '') AND COALESCE(%sdata_saver_source_audio_public_id, '') = COALESCE(%saudio_public_id, '') THEN %sdata_saver_audio_url ELSE '' END, COALESCE(%saudio_key, ''), %slikes, %sloves, %srating, %sdate_posted`,
+		p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p,
+	)
+}
+
+func musicScanTargets(music *models.Music, extra ...any) []any {
+	targets := []any{
+		&music.ID,
+		&music.ArtistID,
+		&music.ReleaseID,
+		&music.TrackNumber,
+		&music.ArtistName,
+		&music.SongTitle,
+		&music.Genre,
+		&music.ImageURL,
+		&music.ImagePublicID,
+		&music.AudioURL,
+		&music.AudioPublicID,
+		&music.DataSaverAudioURL,
+		&music.AudioKey,
+		&music.Likes,
+		&music.Loves,
+		&music.Rating,
+		&music.DatePosted,
+	}
+	return append(targets, extra...)
+}
+
+func scanMusicRow(row musicRowScanner) (models.Music, error) {
+	var music models.Music
+	if err := row.Scan(musicScanTargets(&music)...); err != nil {
+		return models.Music{}, err
+	}
+	return music, nil
+}
 
 type MusicRepository struct {
 	DB *pgxpool.Pool
@@ -41,26 +90,10 @@ func (r *MusicRepository) Create(
 			audio_key
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		RETURNING
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		RETURNING ` + musicSelectColumns("") + `
 	`
 
-	err := r.DB.QueryRow(
+	music, err := scanMusicRow(r.DB.QueryRow(
 		ctx,
 		query,
 		artistID,
@@ -72,24 +105,7 @@ func (r *MusicRepository) Create(
 		music.AudioURL,
 		music.AudioPublicID,
 		music.AudioKey,
-	).Scan(
-		&music.ID,
-		&music.ArtistID,
-		&music.ReleaseID,
-		&music.TrackNumber,
-		&music.ArtistName,
-		&music.SongTitle,
-		&music.Genre,
-		&music.ImageURL,
-		&music.ImagePublicID,
-		&music.AudioURL,
-		&music.AudioPublicID,
-		&music.AudioKey,
-		&music.Likes,
-		&music.Loves,
-		&music.Rating,
-		&music.DatePosted,
-	)
+	))
 
 	if err != nil {
 		return models.Music{}, err
@@ -124,23 +140,7 @@ func (r *MusicRepository) GetAll(
 	offset := (page - 1) * limit
 
 	query := `
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE
 			NOT is_moderated
@@ -189,26 +189,7 @@ func (r *MusicRepository) GetAll(
 	musicList := []models.Music{}
 
 	for rows.Next() {
-		var music models.Music
-
-		err := rows.Scan(
-			&music.ID,
-			&music.ArtistID,
-			&music.ReleaseID,
-			&music.TrackNumber,
-			&music.ArtistName,
-			&music.SongTitle,
-			&music.Genre,
-			&music.ImageURL,
-			&music.ImagePublicID,
-			&music.AudioURL,
-			&music.AudioPublicID,
-			&music.AudioKey,
-			&music.Likes,
-			&music.Loves,
-			&music.Rating,
-			&music.DatePosted,
-		)
+		music, err := scanMusicRow(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -235,23 +216,7 @@ func (r *MusicRepository) GetPublicByID(
 	id int,
 ) (models.Music, error) {
 	query := `
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE id = $1
 			AND NOT is_moderated
@@ -271,30 +236,11 @@ func (r *MusicRepository) GetPublicByID(
 			)
 	`
 
-	var music models.Music
-
-	err := r.DB.QueryRow(
+	music, err := scanMusicRow(r.DB.QueryRow(
 		ctx,
 		query,
 		id,
-	).Scan(
-		&music.ID,
-		&music.ArtistID,
-		&music.ReleaseID,
-		&music.TrackNumber,
-		&music.ArtistName,
-		&music.SongTitle,
-		&music.Genre,
-		&music.ImageURL,
-		&music.ImagePublicID,
-		&music.AudioURL,
-		&music.AudioPublicID,
-		&music.AudioKey,
-		&music.Likes,
-		&music.Loves,
-		&music.Rating,
-		&music.DatePosted,
-	)
+	))
 
 	if err != nil {
 		if errors.Is(
@@ -316,51 +262,16 @@ func (r *MusicRepository) GetByID(
 	id int,
 ) (models.Music, error) {
 	query := `
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE id = $1
 	`
 
-	var music models.Music
-
-	err := r.DB.QueryRow(
+	music, err := scanMusicRow(r.DB.QueryRow(
 		ctx,
 		query,
 		id,
-	).Scan(
-		&music.ID,
-		&music.ArtistID,
-		&music.ReleaseID,
-		&music.TrackNumber,
-		&music.ArtistName,
-		&music.SongTitle,
-		&music.Genre,
-		&music.ImageURL,
-		&music.ImagePublicID,
-		&music.AudioURL,
-		&music.AudioPublicID,
-		&music.AudioKey,
-		&music.Likes,
-		&music.Loves,
-		&music.Rating,
-		&music.DatePosted,
-	)
+	))
 
 	if err != nil {
 		if errors.Is(
@@ -396,26 +307,10 @@ func (r *MusicRepository) Update(
 			audio_key = $8
 		WHERE id = $9
 		  AND artist_id = $10
-		RETURNING
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		RETURNING ` + musicSelectColumns("") + `
 	`
 
-	err := r.DB.QueryRow(
+	updated, err := scanMusicRow(r.DB.QueryRow(
 		ctx,
 		query,
 		music.ArtistName,
@@ -428,24 +323,7 @@ func (r *MusicRepository) Update(
 		music.AudioKey,
 		id,
 		artistID,
-	).Scan(
-		&music.ID,
-		&music.ArtistID,
-		&music.ReleaseID,
-		&music.TrackNumber,
-		&music.ArtistName,
-		&music.SongTitle,
-		&music.Genre,
-		&music.ImageURL,
-		&music.ImagePublicID,
-		&music.AudioURL,
-		&music.AudioPublicID,
-		&music.AudioKey,
-		&music.Likes,
-		&music.Loves,
-		&music.Rating,
-		&music.DatePosted,
-	)
+	))
 
 	if err != nil {
 		if errors.Is(
@@ -458,7 +336,7 @@ func (r *MusicRepository) Update(
 		return models.Music{}, err
 	}
 
-	return music, nil
+	return updated, nil
 }
 
 // Delete only deletes a music record when it belongs to artistID.
@@ -530,49 +408,14 @@ func (r *MusicRepository) RecordLike(
 		UPDATE music
 		SET likes = likes + 1
 		WHERE id = $1
-		RETURNING
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		RETURNING ` + musicSelectColumns("") + `
 	`
 
-	var music models.Music
-
-	err = tx.QueryRow(
+	music, err := scanMusicRow(tx.QueryRow(
 		ctx,
 		query,
 		musicID,
-	).Scan(
-		&music.ID,
-		&music.ArtistID,
-		&music.ReleaseID,
-		&music.TrackNumber,
-		&music.ArtistName,
-		&music.SongTitle,
-		&music.Genre,
-		&music.ImageURL,
-		&music.ImagePublicID,
-		&music.AudioURL,
-		&music.AudioPublicID,
-		&music.AudioKey,
-		&music.Likes,
-		&music.Loves,
-		&music.Rating,
-		&music.DatePosted,
-	)
+	))
 
 	if err != nil {
 		return models.Music{}, err
@@ -601,23 +444,7 @@ func (r *MusicRepository) GetOwnedByArtistID(ctx context.Context, artistID int) 
 
 func (r *MusicRepository) listByArtistID(ctx context.Context, artistID int, includeHidden bool) ([]models.Music, error) {
 	query := `
-		SELECT
-			id,
-			artist_id,
-			release_id,
-			track_number,
-			artist_name,
-			song_title,
-			genre,
-			COALESCE(image_url, ''),
-			COALESCE(image_public_id, ''),
-			COALESCE(audio_url, ''),
-			COALESCE(audio_public_id, ''),
-			COALESCE(audio_key, ''),
-			likes,
-			loves,
-			rating,
-			date_posted
+		SELECT ` + musicSelectColumns("") + `
 		FROM music
 		WHERE artist_id = $1
 			AND ($2 OR NOT is_moderated)
@@ -642,26 +469,7 @@ func (r *MusicRepository) listByArtistID(ctx context.Context, artistID int, incl
 	)
 
 	for rows.Next() {
-		var music models.Music
-
-		err := rows.Scan(
-			&music.ID,
-			&music.ArtistID,
-			&music.ReleaseID,
-			&music.TrackNumber,
-			&music.ArtistName,
-			&music.SongTitle,
-			&music.Genre,
-			&music.ImageURL,
-			&music.ImagePublicID,
-			&music.AudioURL,
-			&music.AudioPublicID,
-			&music.AudioKey,
-			&music.Likes,
-			&music.Loves,
-			&music.Rating,
-			&music.DatePosted,
-		)
+		music, err := scanMusicRow(rows)
 
 		if err != nil {
 			return nil, err

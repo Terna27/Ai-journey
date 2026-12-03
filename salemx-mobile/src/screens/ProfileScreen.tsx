@@ -16,6 +16,7 @@ import { APIError } from "../api/errors";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
 import { useScreenTopSpacing } from "../components/layout/Screen";
 import { useAuth } from "../context/AuthContext";
+import { usePlayback } from "../context/PlaybackContext";
 import { colors, radius, spacing } from "../theme";
 import type { RootStackParamList } from "../navigation/types";
 
@@ -47,6 +48,7 @@ export function ProfileScreen() {
   const topPadding = useScreenTopSpacing();
 
   const { user, artist, refreshProfile, signOut } = useAuth();
+  const { musicQuality, setMusicQuality } = usePlayback();
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -303,6 +305,53 @@ export function ProfileScreen() {
         </>
       )}
 
+
+      <Text style={styles.sectionTitle}>Music quality</Text>
+
+      <View style={styles.card}>
+        <View style={styles.bioSection}>
+          <Text style={styles.rowLabel}>Audio streaming</Text>
+
+          <View style={styles.qualityOptions}>
+            {(
+              [
+                { value: "standard", label: "Standard" },
+                { value: "data_saver", label: "Data Saver" },
+              ] as const
+            ).map((option) => {
+              const selected = musicQuality === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`Music quality ${option.label}`}
+                  accessibilityState={{ checked: selected, selected }}
+                  onPress={() => setMusicQuality(option.value)}
+                  style={({ pressed }) => [
+                    styles.qualityPill,
+                    selected && styles.qualityPillActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.qualityPillText,
+                      selected && styles.qualityPillTextActive,
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Text style={styles.qualityCaption}>
+            Applies from the next track so the current song keeps playing. Songs
+            without a smaller version use Standard.
+          </Text>
+        </View>
+      </View>
 
       <Text style={styles.sectionTitle}>Session</Text>
 
@@ -586,6 +635,43 @@ const styles = StyleSheet.create({
     color: colors.error,
     fontSize: 13,
     lineHeight: 19,
+  },
+
+  qualityOptions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+
+  qualityPill: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.md,
+    backgroundColor: "rgba(129,140,248,0.10)",
+    paddingHorizontal: spacing.md,
+  },
+
+  qualityPillActive: {
+    backgroundColor: colors.primaryOrange,
+  },
+
+  qualityPillText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+
+  qualityPillTextActive: {
+    color: colors.textPrimary,
+  },
+
+  qualityCaption: {
+    marginTop: spacing.md,
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
   },
 
   actionButton: {

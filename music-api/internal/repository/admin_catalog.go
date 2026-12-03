@@ -458,10 +458,8 @@ func (r *AdminCatalogRepository) RollbackDraftReleaseForCatalog(
 		ctx,
 		`
 			SELECT
-				COALESCE(
-					audio_public_id,
-					''
-				)
+				COALESCE(audio_public_id, ''),
+				COALESCE(data_saver_audio_public_id, '')
 			FROM music
 			WHERE release_id = $1
 			ORDER BY
@@ -476,20 +474,21 @@ func (r *AdminCatalogRepository) RollbackDraftReleaseForCatalog(
 	}
 
 	for rows.Next() {
-		var publicID string
+		var publicID, dataSaverPublicID string
 
-		if err := rows.Scan(&publicID); err != nil {
+		if err := rows.Scan(&publicID, &dataSaverPublicID); err != nil {
 			rows.Close()
 			return CatalogReleaseRollbackAssets{}, err
 		}
 
-		publicID = strings.TrimSpace(publicID)
-
-		if publicID != "" {
-			assets.AudioPublicIDs = append(
-				assets.AudioPublicIDs,
-				publicID,
-			)
+		for _, candidate := range []string{publicID, dataSaverPublicID} {
+			candidate = strings.TrimSpace(candidate)
+			if candidate != "" {
+				assets.AudioPublicIDs = append(
+					assets.AudioPublicIDs,
+					candidate,
+				)
+			}
 		}
 	}
 

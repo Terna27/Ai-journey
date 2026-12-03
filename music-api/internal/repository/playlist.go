@@ -494,23 +494,7 @@ func (r *PlaylistRepository) GetTracks(
 	rows, err := r.DB.Query(
 		ctx,
 		`
-		SELECT
-			m.id,
-			m.artist_id,
-			m.release_id,
-			m.track_number,
-			m.artist_name,
-			m.song_title,
-			m.genre,
-			m.image_url,
-			m.image_public_id,
-			m.audio_url,
-			m.audio_public_id,
-			m.audio_key,
-			m.likes,
-			m.loves,
-			m.rating,
-			m.date_posted
+		SELECT ` + musicSelectColumns("m") + `
 		FROM playlist_tracks pt
 		INNER JOIN music m
 			ON m.id = pt.music_id
@@ -533,26 +517,7 @@ func (r *PlaylistRepository) GetTracks(
 	)
 
 	for rows.Next() {
-		var track models.Music
-
-		err := rows.Scan(
-			&track.ID,
-			&track.ArtistID,
-			&track.ReleaseID,
-			&track.TrackNumber,
-			&track.ArtistName,
-			&track.SongTitle,
-			&track.Genre,
-			&track.ImageURL,
-			&track.ImagePublicID,
-			&track.AudioURL,
-			&track.AudioPublicID,
-			&track.AudioKey,
-			&track.Likes,
-			&track.Loves,
-			&track.Rating,
-			&track.DatePosted,
-		)
+		track, err := scanMusicRow(rows)
 		if err != nil {
 			return nil, err
 		}

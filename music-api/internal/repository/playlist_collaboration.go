@@ -15,8 +15,7 @@ const MaxPlaylistMembers = 50
 
 const playlistMemberSQL = `SELECT EXISTS(SELECT 1 FROM playlist_members WHERE playlist_id=$1 AND user_id=$2)`
 const accessiblePlaylistSQL = `SELECT id,user_id,name,description,is_public,is_collaborative,created_at,updated_at FROM playlists WHERE id=$1 FOR SHARE`
-const accessibleTracksSQL = `SELECT m.id,m.artist_id,m.release_id,m.track_number,m.artist_name,m.song_title,m.genre,
- COALESCE(m.image_url,''),COALESCE(m.image_public_id,''),COALESCE(m.audio_url,''),COALESCE(m.audio_public_id,''),COALESCE(m.audio_key,''),m.likes,m.loves,m.rating,m.date_posted
+var accessibleTracksSQL = `SELECT ` + musicSelectColumns("m") + `
  FROM playlist_tracks pt JOIN music m ON m.id=pt.music_id
  WHERE pt.playlist_id=$1 AND NOT m.is_moderated
  AND (m.release_id IS NULL OR EXISTS(SELECT 1 FROM releases r WHERE r.id=m.release_id AND r.is_published=TRUE AND NOT r.is_moderated AND (r.release_date IS NULL OR r.release_date<=NOW())))

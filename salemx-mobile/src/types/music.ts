@@ -10,6 +10,7 @@ export type MusicTrack = {
   image_public_id: string;
   audio_url: string;
   audio_public_id: string;
+  data_saver_audio_url?: string | null;
   audio_key: string;
   likes: number;
   loves: number;

@@ -13,6 +13,7 @@ type MusicHandler struct {
 	EmailVerificationService *services.EmailVerificationService
 	PasswordResetService     *services.PasswordResetService
 	MoodService              *services.MoodService
+	DataSaverService         *services.DataSaverAudioService
 }
 
 func NewMusicHandler(

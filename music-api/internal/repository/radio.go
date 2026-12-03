@@ -10,7 +10,7 @@ func (r *RecommendationRepository) RadioAnchor(ctx context.Context, id int) (mod
 }
 
 // Radio candidates follow exactly the public catalogue's release visibility rules.
-const radioTracksSQL = `
+var radioTracksSQL = `
 WITH public_tracks AS (
  SELECT m.* FROM music m
  WHERE NOT m.is_moderated
@@ -22,9 +22,7 @@ WITH public_tracks AS (
  ))
 ), anchor AS (SELECT * FROM public_tracks WHERE id=$1),
 anchor_moods AS (SELECT mood_id FROM music_moods WHERE music_id=$1)
-SELECT m.id,m.artist_id,m.release_id,m.track_number,m.artist_name,m.song_title,m.genre,
- COALESCE(m.image_url,''),COALESCE(m.image_public_id,''),COALESCE(m.audio_url,''),
- COALESCE(m.audio_public_id,''),COALESCE(m.audio_key,''),m.likes,m.loves,m.rating,m.date_posted
+SELECT ` + musicSelectColumns("m") + `
 FROM public_tracks m CROSS JOIN anchor a
 LEFT JOIN LATERAL (
  SELECT COUNT(*) AS shared FROM music_moods mm
