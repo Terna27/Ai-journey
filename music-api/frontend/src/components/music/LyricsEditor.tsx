@@ -2340,12 +2340,14 @@ function LyricsEditor({
           audioURL={track.audio_url ?? ''}
           token={token}
           disabled={isBusy}
+          hasExistingLyrics={hasExistingLyrics}
+          defaultLanguageCode={languageCode}
           onBusyChange={setSaving}
           onSaved={saved => {
             applySavedLyrics(saved)
             setHasExistingLyrics(true)
             setError('')
-            setSuccess('Lyrics imported and saved automatically.')
+            setSuccess('Lyrics imported and saved.')
           }}
         />
         <header className="lyrics-editor-header">

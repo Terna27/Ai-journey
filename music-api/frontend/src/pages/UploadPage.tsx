@@ -7,7 +7,7 @@ import { useEffect,
 // SALEM_AUTO_LYRICS_V1
 import { useRef } from 'react'
 import { saveTrackLyrics } from '../lib/api'
-import { getAudioDurationMS, readLyricsFile } from '../lib/lyricsImport'
+import LyricsImporterPanel, { type UploadImportState } from '../components/music/LyricsImporterPanel'
 import MoodPicker from "../components/music/MoodPicker"
 
 
@@ -93,7 +93,11 @@ function createClientID() {
 }
 
 function UploadPage() {
-  const [lyricsFile, setLyricsFile] = useState<File | null>(null)
+  const [lyricsImportState, setLyricsImportState] = useState<UploadImportState>({
+    payload: null,
+    hasPendingImport: false,
+    errorMessage: '',
+  })
   const uploadedTrackID = useRef<number | null>(null)
   const navigate = useNavigate()
   const { artist, token } = useAuth()
@@ -456,9 +460,10 @@ function UploadPage() {
 
   async function uploadWithLyrics(payload: Parameters<typeof uploadMusic>[0], authToken: string) {
     // Validate before uploading media. Retry the same track if lyrics saving fails.
-    const lyrics = lyricsFile
-      ? await readLyricsFile(lyricsFile, await getAudioDurationMS(payload.audio))
-      : null
+    if (lyricsImportState.hasPendingImport && lyricsImportState.errorMessage) {
+      throw new Error(lyricsImportState.errorMessage)
+    }
+    const lyrics = lyricsImportState.payload
     if (uploadedTrackID.current === null) {
       const created = await uploadMusic(payload, authToken)
       uploadedTrackID.current = created.id
@@ -957,17 +962,12 @@ function UploadPage() {
               </div>
             )}
 
-            <div className="upload-form-section">
-              <h3>Synchronized lyrics (optional)</h3>
-              <p>Upload the JSON made from the LRC for this audio. It will be checked and saved automatically.</p>
-              <label>
-                Lyrics JSON
-                <input type="file" accept=".json,application/json"
-                  disabled={isSubmitting}
-                  onChange={event => setLyricsFile(event.target.files?.[0] ?? null)} />
-              </label>
-              {lyricsFile && <p>{lyricsFile.name}</p>}
-            </div>
+            <LyricsImporterPanel
+              mode="upload"
+              audioSource={audio}
+              disabled={isSubmitting}
+              onUploadStateChange={setLyricsImportState}
+            />
 
             <div className="upload-submit-row">
               <p>
