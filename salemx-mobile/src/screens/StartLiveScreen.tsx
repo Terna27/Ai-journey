@@ -20,11 +20,13 @@ import {
 import { getMyPodcast, getMyPodcasts } from "../api/podcasts";
 import { Screen } from "../components/layout/Screen";
 import { LiveMicrophoneIndicator } from "../components/live/LiveMicrophoneIndicator";
+import { VoiceClarityControl } from "../components/live/VoiceClarityControl";
 import { PodcastArtwork } from "../components/podcast/PodcastArtwork";
 import { ErrorState, LoadingState } from "../components/states";
 import { useAuth } from "../context/AuthContext";
 import { usePlayback } from "../context/PlaybackContext";
 import { LiveAudioRoom } from "../live/liveAudioRoom";
+import type { VoiceClarityState } from "../live/voiceClarity";
 import {
   resetHostLiveMicState,
   updateHostLiveMicState,
@@ -69,6 +71,9 @@ export function StartLiveScreen() {
   const [live, setLive] = useState(false);
   const [muted, setMuted] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
+  const [voiceClarityState, setVoiceClarityState] = useState<VoiceClarityState>(
+    () => roomRef.current!.getVoiceClarityState(),
+  );
   const [listeners, setListeners] = useState(0);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -177,6 +182,7 @@ export function StartLiveScreen() {
             level: micState.level,
           });
         },
+        onVoiceClarityChanged: setVoiceClarityState,
         onDisconnected: () => {
           setLive(false);
           setMicLevel(0);
@@ -332,6 +338,12 @@ export function StartLiveScreen() {
     }
   }, [busy, load, selected, user?.id]);
 
+  const toggleVoiceClarity = useCallback((enabled: boolean) => {
+    const room = roomRef.current;
+    if (!room) return;
+    void room.setVoiceClarityEnabled(enabled).then(setVoiceClarityState);
+  }, []);
+
   const toggleMute = useCallback(async () => {
     const room = roomRef.current;
     if (!room) return;
@@ -401,6 +413,14 @@ export function StartLiveScreen() {
               status="connected"
               muted={muted}
               level={micLevel}
+            />
+          </View>
+          <View style={styles.voiceClarityWrap}>
+            <VoiceClarityControl
+              state={voiceClarityState}
+              connected={live}
+              disabled={busy}
+              onToggle={toggleVoiceClarity}
             />
           </View>
           <View style={styles.controls}>
@@ -474,6 +494,13 @@ export function StartLiveScreen() {
               </Pressable>
             );
           })}
+
+          <VoiceClarityControl
+            state={voiceClarityState}
+            connected={live}
+            disabled={busy}
+            onToggle={toggleVoiceClarity}
+          />
 
           {selected?.liveDetails?.live_session.status === "SCHEDULED" ? (
             <View style={styles.schedulePanel}>
@@ -661,6 +688,10 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   micIndicatorWrap: {
+    marginTop: spacing.lg,
+  },
+  voiceClarityWrap: {
+    width: "100%",
     marginTop: spacing.lg,
   },
   controls: { width: "100%", marginTop: spacing.xxl, gap: spacing.md },

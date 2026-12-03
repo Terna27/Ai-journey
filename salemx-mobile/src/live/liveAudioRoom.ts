@@ -19,6 +19,12 @@ import {
   smoothMicrophoneLevel,
   type AudioEnergySample,
 } from "./micLevel";
+import {
+  defaultVoiceClarityAdapter,
+  VoiceClarityController,
+  type VoiceClarityRuntimeAdapter,
+  type VoiceClarityState,
+} from "./voiceClarity";
 
 export type LiveAudienceMember = {
   id: string;
@@ -38,6 +44,8 @@ type LiveAudioRoomCallbacks = {
   onAudienceChanged?: (audience: LiveAudienceMember[]) => void;
 
   onLocalMicStateChanged?: (state: LocalMicState) => void;
+
+  onVoiceClarityChanged?: (state: VoiceClarityState) => void;
 
   onDisconnected?: () => void;
 };
@@ -95,9 +103,46 @@ export class LiveAudioRoom {
   private room: Room | null = null;
   private micPollTimer: ReturnType<typeof setInterval> | null = null;
   private micCallback: ((state: LocalMicState) => void) | null = null;
+  private voiceClarity: VoiceClarityController;
   private smoothedLevel = 0;
   private previousEnergySample: AudioEnergySample | null = null;
   private readingStats = false;
+
+  constructor(
+    voiceClarityAdapter: VoiceClarityRuntimeAdapter = defaultVoiceClarityAdapter(),
+  ) {
+    this.voiceClarity = new VoiceClarityController(voiceClarityAdapter);
+  }
+
+  getVoiceClarityState(): VoiceClarityState {
+    return this.voiceClarity.getState();
+  }
+
+  async setVoiceClarityEnabled(enabled: boolean): Promise<VoiceClarityState> {
+    const room = this.room;
+    const track = room ? this.getPublishedMicrophone(room)?.track : undefined;
+    return this.voiceClarity.setEnabled(
+      enabled,
+      room,
+      track as any,
+      () => this.room === room,
+    );
+  }
+
+  private applyVoiceClarityIfRequested(room: Room): Promise<VoiceClarityState> {
+    if (!this.voiceClarity.isRequested()) {
+      return Promise.resolve(this.voiceClarity.getState());
+    }
+    const track = this.getPublishedMicrophone(room)?.track;
+    if (!track) {
+      return Promise.resolve(this.voiceClarity.getState());
+    }
+    return this.voiceClarity.applyToTrack(
+      room,
+      track as any,
+      () => this.room === room,
+    );
+  }
 
   get participantCount() {
     return this.room?.remoteParticipants.size ?? 0;
@@ -206,6 +251,7 @@ export class LiveAudioRoom {
     });
 
     this.micCallback = callbacks.onLocalMicStateChanged ?? null;
+    this.voiceClarity.setListener(callbacks.onVoiceClarityChanged ?? null);
 
     const updateAudience = () => {
       const audience = buildAudience(room);
@@ -230,7 +276,12 @@ export class LiveAudioRoom {
 
     room.on(RoomEvent.ParticipantNameChanged, updateAudience);
 
-    room.on(RoomEvent.Reconnected, updateAudience);
+    room.on(RoomEvent.Reconnected, () => {
+      updateAudience();
+      if (this.room === room) {
+        void this.applyVoiceClarityIfRequested(room);
+      }
+    });
 
     room.on(RoomEvent.ActiveSpeakersChanged, () => {
       syncMuteState();
@@ -248,10 +299,19 @@ export class LiveAudioRoom {
       }
     });
 
-    room.on(RoomEvent.LocalTrackPublished, syncMuteState);
+    room.on(RoomEvent.LocalTrackPublished, (pub) => {
+      syncMuteState();
+      if (
+        this.room === room &&
+        pub.source === Track.Source.Microphone
+      ) {
+        void this.applyVoiceClarityIfRequested(room);
+      }
+    });
     room.on(RoomEvent.LocalTrackUnpublished, syncMuteState);
 
     room.on(RoomEvent.Disconnected, () => {
+      void this.voiceClarity.handleDisconnected();
       this.stopMicMonitor();
       this.emitMicState(false, false, 0);
       callbacks.onAudienceChanged?.([]);
@@ -295,6 +355,8 @@ export class LiveAudioRoom {
     }
 
     this.emitMicState(true, false, this.room.localParticipant.audioLevel ?? 0);
+
+    await this.applyVoiceClarityIfRequested(this.room);
   }
 
   async setMicrophoneEnabled(enabled: boolean) {
@@ -317,6 +379,7 @@ export class LiveAudioRoom {
     this.room = null;
     this.stopMicMonitor();
     this.micCallback = null;
+    await this.voiceClarity.destroy();
 
     if (room) {
       try {

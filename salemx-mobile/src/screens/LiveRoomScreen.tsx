@@ -26,9 +26,11 @@ import { APIError } from "../api/errors";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
 import { useScreenTopSpacing } from "../components/layout/Screen";
 import { LiveMicrophoneIndicator } from "../components/live/LiveMicrophoneIndicator";
+import { VoiceClarityControl } from "../components/live/VoiceClarityControl";
 import { useAuth } from "../context/AuthContext";
 import { usePlayback } from "../context/PlaybackContext";
 import { LiveAudioRoom, type LiveAudienceMember } from "../live/liveAudioRoom";
+import type { VoiceClarityState } from "../live/voiceClarity";
 import {
   resetHostLiveMicState,
   updateHostLiveMicState,
@@ -103,6 +105,9 @@ export function LiveRoomScreen() {
   );
   const [muted, setMuted] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
+  const [voiceClarityState, setVoiceClarityState] = useState<VoiceClarityState>(
+    () => roomRef.current!.getVoiceClarityState(),
+  );
 
   const [participants, setParticipants] = useState(0);
 
@@ -253,6 +258,7 @@ export function LiveRoomScreen() {
               level: micState.level,
             });
           },
+          onVoiceClarityChanged: setVoiceClarityState,
           onDisconnected: () => {
             setMicLevel(0);
             resetHostLiveMicState(sessionID);
@@ -308,6 +314,14 @@ export function LiveRoomScreen() {
       );
       setError(message);
     }
+  }
+
+  function handleVoiceClarityToggle(enabled: boolean) {
+    const room = roomRef.current;
+    if (!room || !host) {
+      return;
+    }
+    void room.setVoiceClarityEnabled(enabled).then(setVoiceClarityState);
   }
 
   async function handleMuteToggle() {
@@ -467,6 +481,17 @@ export function LiveRoomScreen() {
             }
             muted={muted}
             level={micLevel}
+          />
+        </View>
+      ) : null}
+
+      {host && status !== "ended" ? (
+        <View style={styles.voiceClarityPanel}>
+          <VoiceClarityControl
+            state={voiceClarityState}
+            connected={connected}
+            disabled={status === "connecting"}
+            onToggle={handleVoiceClarityToggle}
           />
         </View>
       ) : null}
@@ -1020,5 +1045,9 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 10,
     lineHeight: 15,
+  },
+
+  voiceClarityPanel: {
+    marginTop: spacing.lg,
   },
 });
