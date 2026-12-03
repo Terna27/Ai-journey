@@ -42,9 +42,17 @@ import { KeyboardAwareInput } from "../components/forms/KeyboardAwareInput";
 import { SchedulePicker } from "../components/forms/SchedulePicker";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
 import { SCREEN_TOP_PADDING } from "../components/layout/screenSpacing";
+import { LiveMicrophoneIndicator } from "../components/live/LiveMicrophoneIndicator";
 import { PodcastArtwork } from "../components/podcast/PodcastArtwork";
 import { RecordedPodcastUpload } from "../components/podcast/RecordedPodcastUpload";
 import { useAuth } from "../context/AuthContext";
+import { useHostLiveMicState } from "../live/micLevel";
+import {
+  cancelHostLiveReminder,
+  reconcileHostLiveReminders,
+  reminderInputFromLiveDetails,
+  scheduleHostLiveReminder,
+} from "../notifications/hostLiveReminders";
 import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, shadows, spacing } from "../theme";
 import type {
@@ -149,12 +157,17 @@ async function pickArtwork() {
 
 function ActiveLiveBroadcastCard({
   item,
+  isOwnBroadcast = false,
   onJoin,
 }: {
   item: PodcastLiveBroadcast;
+  isOwnBroadcast?: boolean;
   onJoin: () => void;
 }) {
   const artworkURI = item.podcast.artwork_url || item.episode.artwork_url;
+  const hostMic = useHostLiveMicState(
+    isOwnBroadcast ? item.live_session.id : null,
+  );
 
   return (
     <Pressable
@@ -183,6 +196,15 @@ function ActiveLiveBroadcastCard({
               <View style={styles.liveStatusDot} />
               <Text style={styles.liveStatusText}>Live</Text>
             </View>
+
+            {isOwnBroadcast ? (
+              <LiveMicrophoneIndicator
+                compact
+                status={hostMic.status}
+                muted={hostMic.muted}
+                level={hostMic.level}
+              />
+            ) : null}
           </View>
 
           <Text style={styles.liveCardTitle} numberOfLines={2}>
@@ -197,7 +219,7 @@ function ActiveLiveBroadcastCard({
 
       <View style={styles.liveCardFooter}>
         <Text style={styles.liveCardListenerHint} numberOfLines={1}>
-          Open to listeners
+          {isOwnBroadcast ? "Your active broadcast" : "Open to listeners"}
         </Text>
 
         <View style={styles.joinLiveButton}>
@@ -206,6 +228,93 @@ function ActiveLiveBroadcastCard({
         </View>
       </View>
     </Pressable>
+  );
+}
+
+function OwnerLiveSessionCard({
+  details,
+  busy,
+  onOpenHostRoom,
+  onCancelLive,
+}: {
+  details: PodcastLiveDetails;
+  busy: boolean;
+  onOpenHostRoom: (details: PodcastLiveDetails) => void;
+  onCancelLive: (details: PodcastLiveDetails) => void;
+}) {
+  const live = details.live_session.status === "LIVE";
+  const scheduledAt = new Date(
+    details.live_session.scheduled_start_at,
+  ).getTime();
+  const canStart = live || scheduledAt - Date.now() <= hostEarlyStartMS;
+  const hostMic = useHostLiveMicState(live ? details.live_session.id : null);
+
+  return (
+    <View style={styles.ownerLiveCard}>
+      <View style={styles.ownerLiveCopy}>
+        <View style={styles.ownerStatusRow}>
+          {live ? (
+            <View style={styles.liveStatusPill}>
+              <View style={styles.liveStatusDot} />
+              <Text style={styles.liveStatusText}>Live</Text>
+            </View>
+          ) : (
+            <View style={styles.upcomingStatusPill}>
+              <Text style={styles.upcomingStatusText}>Scheduled</Text>
+            </View>
+          )}
+
+          {live ? (
+            <LiveMicrophoneIndicator
+              compact
+              status={hostMic.status}
+              muted={hostMic.muted}
+              level={hostMic.level}
+            />
+          ) : null}
+        </View>
+
+        <Text style={styles.ownerLiveTitle} numberOfLines={1}>
+          {details.episode.title}
+        </Text>
+        <Text style={styles.ownerLiveMeta}>
+          {live
+            ? "Broadcast is live"
+            : formatBroadcastSchedule(details.live_session.scheduled_start_at)}
+        </Text>
+      </View>
+
+      <View style={styles.ownerActions}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!canStart}
+          onPress={() => {
+            onOpenHostRoom(details);
+          }}
+          style={[
+            styles.inlinePrimary,
+            !canStart && styles.disabledButton,
+          ]}
+        >
+          <Text style={styles.inlinePrimaryText}>
+            {live ? "Open" : canStart ? "Start" : "Not yet"}
+          </Text>
+        </Pressable>
+
+        {!live ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => {
+              onCancelLive(details);
+            }}
+            style={styles.inlineSecondary}
+          >
+            <Text style={styles.inlineSecondaryText}>Cancel</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
@@ -392,6 +501,23 @@ export function GoLiveScreen() {
 
     setCurrent(liveItems);
     setUpcoming(upcomingItems);
+
+    if (accountRef.current) {
+      const ownUpcoming = upcomingItems.filter(
+        (item) => item.podcast.owner_user_id === accountRef.current,
+      );
+      const ownLive = liveItems.filter(
+        (item) => item.podcast.owner_user_id === accountRef.current,
+      );
+      const ownSessions = [...ownUpcoming, ...ownLive];
+      if (ownSessions.length > 0) {
+        void reconcileHostLiveReminders({
+          accountId: accountRef.current,
+          syncedPodcastIds: [],
+          sessions: ownSessions.map(reminderInputFromLiveDetails),
+        });
+      }
+    }
   }, []);
 
   const refreshMyPodcasts = useCallback(async () => {
@@ -449,11 +575,16 @@ export function GoLiveScreen() {
     ) {
       return;
     }
-    setOwnedLives(
-      resolved.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : [],
-      ),
+    const nextOwnedLives = resolved.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
     );
+    setOwnedLives(nextOwnedLives);
+
+    void reconcileHostLiveReminders({
+      accountId: owner,
+      syncedPodcastIds: [selectedPodcastID],
+      sessions: nextOwnedLives.map(reminderInputFromLiveDetails),
+    });
   }, [authenticated, selectedPodcastID, user?.id]);
 
   const refreshAll = useCallback(async () => {
@@ -789,8 +920,16 @@ export function GoLiveScreen() {
             details.live_session.status === "LIVE" ? "LIVE" : "SCHEDULED",
         });
       } else if (scheduledDate) {
-        await schedulePodcastLive(episode.id, scheduledDate.toISOString());
+        const scheduledDetails = await schedulePodcastLive(
+          episode.id,
+          scheduledDate.toISOString(),
+        );
         liveSessionCreated = true;
+
+        const reminderResult = await scheduleHostLiveReminder({
+          accountId: user?.id,
+          details: scheduledDetails,
+        });
 
         setEpisodeTitle("");
         setEpisodeDescription("");
@@ -798,7 +937,9 @@ export function GoLiveScreen() {
         setScheduleDate(next.date);
         setScheduleTime(next.time);
         setNotice(
-          "Live episode scheduled. It will stay upcoming until you connect your microphone and start the broadcast.",
+          reminderResult.status === "permission_denied"
+            ? "Live episode scheduled. Notification permission was denied, so reminders are off. You can still start the broadcast from Go Live."
+            : "Live episode scheduled with a reminder notification. It will stay upcoming until you connect your microphone and start the broadcast.",
         );
 
         await Promise.all([refreshSelectedPodcast(), refreshPublic()]);
@@ -823,6 +964,11 @@ export function GoLiveScreen() {
 
     try {
       await cancelPodcastLive(details.episode.id);
+      await cancelHostLiveReminder({
+        accountId: user?.id,
+        sessionId: details.live_session.id,
+        episodeId: details.episode.id,
+      });
 
       setNotice("Scheduled broadcast cancelled.");
 
@@ -1078,6 +1224,9 @@ export function GoLiveScreen() {
                 <ActiveLiveBroadcastCard
                   key={item.live_session.id}
                   item={item}
+                  isOwnBroadcast={
+                    authenticated && item.podcast.owner_user_id === user?.id
+                  }
                   onJoin={() => {
                     openListenerRoom(item);
                   }}
@@ -1820,85 +1969,17 @@ export function GoLiveScreen() {
                 />
 
                 <View style={styles.cardStack}>
-                  {ownedLives.map((details) => {
-                    const live = details.live_session.status === "LIVE";
-                    const scheduledAt = new Date(
-                      details.live_session.scheduled_start_at,
-                    ).getTime();
-                    const canStart =
-                      live || scheduledAt - Date.now() <= hostEarlyStartMS;
-
-                    return (
-                      <View
-                        key={details.live_session.id}
-                        style={styles.ownerLiveCard}
-                      >
-                        <View style={styles.ownerLiveCopy}>
-                          <View style={styles.ownerStatusRow}>
-                            {live ? (
-                              <View style={styles.liveStatusPill}>
-                                <View style={styles.liveStatusDot} />
-                                <Text style={styles.liveStatusText}>Live</Text>
-                              </View>
-                            ) : (
-                              <View style={styles.upcomingStatusPill}>
-                                <Text style={styles.upcomingStatusText}>
-                                  Scheduled
-                                </Text>
-                              </View>
-                            )}
-                          </View>
-
-                          <Text
-                            style={styles.ownerLiveTitle}
-                            numberOfLines={1}
-                          >
-                            {details.episode.title}
-                          </Text>
-                          <Text style={styles.ownerLiveMeta}>
-                            {live
-                              ? "Broadcast is live"
-                              : formatBroadcastSchedule(
-                                  details.live_session.scheduled_start_at,
-                                )}
-                          </Text>
-                        </View>
-
-                        <View style={styles.ownerActions}>
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={!canStart}
-                            onPress={() => {
-                              openHostRoom(details);
-                            }}
-                            style={[
-                              styles.inlinePrimary,
-                              !canStart && styles.disabledButton,
-                            ]}
-                          >
-                            <Text style={styles.inlinePrimaryText}>
-                              {live ? "Open" : canStart ? "Start" : "Not yet"}
-                            </Text>
-                          </Pressable>
-
-                          {!live ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={busy !== null}
-                              onPress={() => {
-                                void handleCancelLive(details);
-                              }}
-                              style={styles.inlineSecondary}
-                            >
-                              <Text style={styles.inlineSecondaryText}>
-                                Cancel
-                              </Text>
-                            </Pressable>
-                          ) : null}
-                        </View>
-                      </View>
-                    );
-                  })}
+                  {ownedLives.map((details) => (
+                    <OwnerLiveSessionCard
+                      key={details.live_session.id}
+                      details={details}
+                      busy={busy !== null}
+                      onOpenHostRoom={openHostRoom}
+                      onCancelLive={(item) => {
+                        void handleCancelLive(item);
+                      }}
+                    />
+                  ))}
                 </View>
               </View>
             ) : null}
@@ -2078,6 +2159,8 @@ const styles = StyleSheet.create({
   liveBadgeRow: {
     flexDirection: "row",
     alignItems: "center",
+    flexWrap: "wrap",
+    gap: 8,
     marginBottom: 6,
   },
   liveStatusPill: {
@@ -2637,6 +2720,9 @@ const styles = StyleSheet.create({
   },
   ownerStatusRow: {
     flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 8,
     marginBottom: 5,
   },
   ownerLiveTitle: {

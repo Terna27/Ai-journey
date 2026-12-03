@@ -16,7 +16,10 @@ import { PlatformSettingsProvider } from './src/context/PlatformSettingsContext'
 import { PlaybackProvider } from './src/context/PlaybackContext'
 import { AppNavigator } from './src/navigation/AppNavigator'
 import { ErrorBoundary } from './src/components/common/ErrorBoundary'
+import { configureHostReminderNotifications } from './src/notifications/hostLiveReminders'
 import { colors } from './src/theme'
+
+configureHostReminderNotifications()
 
 const linking: LinkingOptions<AppStackParamList> = {
   prefixes: ['salemx://', 'https://salemx.com.ng', 'https://www.salemx.com.ng'],

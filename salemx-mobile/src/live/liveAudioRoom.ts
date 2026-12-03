@@ -5,9 +5,20 @@ import {
 
 import { PermissionsAndroid, Platform } from "react-native";
 
-import { Room, RoomEvent } from "livekit-client";
+import {
+  Room,
+  RoomEvent,
+  Track,
+  type LocalTrackPublication,
+} from "livekit-client";
 
 import type { LiveAccessToken } from "../types/podcast";
+import {
+  extractLocalMicrophoneLevelFromStats,
+  normalizeMicrophoneAudioLevel,
+  smoothMicrophoneLevel,
+  type AudioEnergySample,
+} from "./micLevel";
 
 export type LiveAudienceMember = {
   id: string;
@@ -15,10 +26,18 @@ export type LiveAudienceMember = {
   anonymous: boolean;
 };
 
+export type LocalMicState = {
+  connected: boolean;
+  muted: boolean;
+  level: number;
+};
+
 type LiveAudioRoomCallbacks = {
   onParticipantsChanged?: (count: number) => void;
 
   onAudienceChanged?: (audience: LiveAudienceMember[]) => void;
+
+  onLocalMicStateChanged?: (state: LocalMicState) => void;
 
   onDisconnected?: () => void;
 };
@@ -74,6 +93,11 @@ function buildAudience(room: Room): LiveAudienceMember[] {
 
 export class LiveAudioRoom {
   private room: Room | null = null;
+  private micPollTimer: ReturnType<typeof setInterval> | null = null;
+  private micCallback: ((state: LocalMicState) => void) | null = null;
+  private smoothedLevel = 0;
+  private previousEnergySample: AudioEnergySample | null = null;
+  private readingStats = false;
 
   get participantCount() {
     return this.room?.remoteParticipants.size ?? 0;
@@ -81,6 +105,91 @@ export class LiveAudioRoom {
 
   get microphoneEnabled() {
     return this.room?.localParticipant.isMicrophoneEnabled ?? false;
+  }
+
+  private getPublishedMicrophone(room: Room): LocalTrackPublication | undefined {
+    return room.localParticipant.getTrackPublication(Track.Source.Microphone);
+  }
+
+  private emitMicState(connected: boolean, muted: boolean, rawLevel: number) {
+    if (!connected || muted) {
+      this.smoothedLevel = 0;
+      this.previousEnergySample = null;
+      this.micCallback?.({ connected, muted, level: 0 });
+      return;
+    }
+
+    const normalized = normalizeMicrophoneAudioLevel(rawLevel);
+    this.smoothedLevel = smoothMicrophoneLevel(this.smoothedLevel, normalized);
+    this.micCallback?.({
+      connected: true,
+      muted: false,
+      level: this.smoothedLevel,
+    });
+  }
+
+  private startMicMonitor(room: Room) {
+    this.stopMicMonitor();
+
+    const sampleMic = async () => {
+      if (this.room !== room || this.readingStats) {
+        return;
+      }
+
+      const publication = this.getPublishedMicrophone(room);
+      const isEnabled =
+        Boolean(publication?.track) &&
+        !publication?.isMuted &&
+        room.localParticipant.isMicrophoneEnabled;
+
+      if (!isEnabled) {
+        this.emitMicState(true, true, 0);
+        return;
+      }
+
+      this.readingStats = true;
+      try {
+        let rawLevel: number | null = null;
+        const sender = publication?.track?.sender;
+        if (sender && typeof sender.getStats === "function") {
+          const stats = await sender.getStats();
+          const extracted = extractLocalMicrophoneLevelFromStats(
+            stats,
+            this.previousEnergySample,
+          );
+          this.previousEnergySample = extracted.energySample;
+          rawLevel = extracted.level;
+        }
+
+        if (rawLevel === null) {
+          rawLevel = room.localParticipant.audioLevel ?? 0;
+        }
+
+        if (this.room === room) {
+          this.emitMicState(true, false, rawLevel);
+        }
+      } catch {
+        if (this.room === room) {
+          this.emitMicState(true, false, room.localParticipant.audioLevel ?? 0);
+        }
+      } finally {
+        this.readingStats = false;
+      }
+    };
+
+    this.micPollTimer = setInterval(() => {
+      void sampleMic();
+    }, 120);
+  }
+
+  private stopMicMonitor() {
+    if (this.micPollTimer) {
+      clearInterval(this.micPollTimer);
+      this.micPollTimer = null;
+    }
+    this.smoothedLevel = 0;
+    this.previousEnergySample = null;
+    this.readingStats = false;
   }
 
   async connect(
@@ -96,12 +205,23 @@ export class LiveAudioRoom {
       dynacast: true,
     });
 
+    this.micCallback = callbacks.onLocalMicStateChanged ?? null;
+
     const updateAudience = () => {
       const audience = buildAudience(room);
 
       callbacks.onParticipantsChanged?.(audience.length);
 
       callbacks.onAudienceChanged?.(audience);
+    };
+
+    const syncMuteState = () => {
+      const publication = this.getPublishedMicrophone(room);
+      const muted =
+        !publication?.track ||
+        publication.isMuted ||
+        !room.localParticipant.isMicrophoneEnabled;
+      this.emitMicState(true, muted, room.localParticipant.audioLevel ?? 0);
     };
 
     room.on(RoomEvent.ParticipantConnected, updateAudience);
@@ -112,7 +232,28 @@ export class LiveAudioRoom {
 
     room.on(RoomEvent.Reconnected, updateAudience);
 
+    room.on(RoomEvent.ActiveSpeakersChanged, () => {
+      syncMuteState();
+    });
+
+    room.on(RoomEvent.TrackMuted, (_pub, participant) => {
+      if (participant === room.localParticipant) {
+        syncMuteState();
+      }
+    });
+
+    room.on(RoomEvent.TrackUnmuted, (_pub, participant) => {
+      if (participant === room.localParticipant) {
+        syncMuteState();
+      }
+    });
+
+    room.on(RoomEvent.LocalTrackPublished, syncMuteState);
+    room.on(RoomEvent.LocalTrackUnpublished, syncMuteState);
+
     room.on(RoomEvent.Disconnected, () => {
+      this.stopMicMonitor();
+      this.emitMicState(false, false, 0);
       callbacks.onAudienceChanged?.([]);
       callbacks.onParticipantsChanged?.(0);
 
@@ -123,9 +264,12 @@ export class LiveAudioRoom {
       await room.connect(access.connect_url, access.token);
 
       this.room = room;
+      this.startMicMonitor(room);
 
       updateAudience();
     } catch (error) {
+      this.stopMicMonitor();
+      this.micCallback = null;
       room.removeAllListeners();
 
       await room.disconnect().catch(() => undefined);
@@ -149,6 +293,8 @@ export class LiveAudioRoom {
     if (!publication && !this.room.localParticipant.isMicrophoneEnabled) {
       throw new Error("The microphone could not be published.");
     }
+
+    this.emitMicState(true, false, this.room.localParticipant.audioLevel ?? 0);
   }
 
   async setMicrophoneEnabled(enabled: boolean) {
@@ -157,12 +303,20 @@ export class LiveAudioRoom {
     }
 
     await this.room.localParticipant.setMicrophoneEnabled(enabled);
+    this.emitMicState(
+      true,
+      !enabled,
+      enabled ? (this.room.localParticipant.audioLevel ?? 0) : 0,
+    );
   }
 
   async disconnect() {
     const room = this.room;
+    const callback = this.micCallback;
 
     this.room = null;
+    this.stopMicMonitor();
+    this.micCallback = null;
 
     if (room) {
       try {
@@ -175,6 +329,8 @@ export class LiveAudioRoom {
 
       await room.disconnect().catch(() => undefined);
     }
+
+    callback?.({ connected: false, muted: false, level: 0 });
 
     await stopLiveAudioSession();
   }

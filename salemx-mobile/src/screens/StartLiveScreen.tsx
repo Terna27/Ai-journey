@@ -7,11 +7,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import {
-  startLiveAudioSession,
-  stopLiveAudioSession,
-} from "../live/liveKitManager";
-import { Room, RoomEvent } from "livekit-client";
 
 import {
   cancelPodcastLive,
@@ -24,9 +19,22 @@ import {
 } from "../api/podcastLive";
 import { getMyPodcast, getMyPodcasts } from "../api/podcasts";
 import { Screen } from "../components/layout/Screen";
+import { LiveMicrophoneIndicator } from "../components/live/LiveMicrophoneIndicator";
 import { PodcastArtwork } from "../components/podcast/PodcastArtwork";
 import { ErrorState, LoadingState } from "../components/states";
+import { useAuth } from "../context/AuthContext";
 import { usePlayback } from "../context/PlaybackContext";
+import { LiveAudioRoom } from "../live/liveAudioRoom";
+import {
+  resetHostLiveMicState,
+  updateHostLiveMicState,
+} from "../live/micLevel";
+import {
+  cancelHostLiveReminder,
+  reconcileHostLiveReminders,
+  reminderInputFromLiveDetails,
+  scheduleHostLiveReminder,
+} from "../notifications/hostLiveReminders";
 import { colors, radius, spacing } from "../theme";
 import type { Podcast, PodcastEpisode } from "../types/podcast";
 import type { PodcastLiveBroadcast } from "../types/podcastLive";
@@ -48,13 +56,19 @@ function initialScheduleFields() {
 
 export function StartLiveScreen() {
   const { clear } = usePlayback();
-  const roomRef = useRef<Room | null>(null);
+  const { user } = useAuth();
+  const roomRef = useRef<LiveAudioRoom | null>(null);
+  if (!roomRef.current) {
+    roomRef.current = new LiveAudioRoom();
+  }
+  const activeSessionRef = useRef<string | null>(null);
   const [choices, setChoices] = useState<Choice[]>([]);
   const [selected, setSelected] = useState<Choice | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const [listeners, setListeners] = useState(0);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -94,6 +108,16 @@ export function StartLiveScreen() {
         available[0] ??
         null,
       );
+
+      void reconcileHostLiveReminders({
+        accountId: user?.id,
+        syncedPodcastIds: podcasts.map((item) => item.id),
+        sessions: available.flatMap((item) =>
+          item.liveDetails
+            ? [reminderInputFromLiveDetails(item.liveDetails)]
+            : [],
+        ),
+      });
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -103,21 +127,70 @@ export function StartLiveScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const disconnect = useCallback(() => {
-    roomRef.current?.disconnect();
-    roomRef.current = null;
-    void stopLiveAudioSession();
+  const disconnect = useCallback(async () => {
+    const sessionId = activeSessionRef.current;
+    activeSessionRef.current = null;
+    if (roomRef.current) {
+      await roomRef.current.disconnect();
+    }
     setLive(false);
+    setMuted(false);
+    setMicLevel(0);
     setListeners(0);
+    resetHostLiveMicState(sessionId);
   }, []);
 
-  useEffect(() => () => disconnect(), [disconnect]);
+  useEffect(() => () => {
+    void disconnect();
+  }, [disconnect]);
+
+  const connectHostRoom = useCallback(
+    async (sessionID: string) => {
+      clear();
+      activeSessionRef.current = sessionID;
+      updateHostLiveMicState({
+        sessionId: sessionID,
+        status: "connecting",
+        muted: false,
+        level: 0,
+      });
+
+      const room = roomRef.current ?? new LiveAudioRoom();
+      roomRef.current = room;
+
+      const access = await getPodcastLiveHostToken(sessionID);
+      await room.connect(access, {
+        onParticipantsChanged: setListeners,
+        onLocalMicStateChanged: (micState) => {
+          setMicLevel(micState.level);
+          setMuted(micState.muted);
+          updateHostLiveMicState({
+            sessionId: sessionID,
+            status: micState.connected ? "connected" : "disconnected",
+            muted: micState.muted,
+            level: micState.level,
+          });
+        },
+        onDisconnected: () => {
+          setLive(false);
+          setMicLevel(0);
+          setListeners(0);
+          resetHostLiveMicState(sessionID);
+        },
+      });
+      await room.enableMicrophone();
+      setMuted(false);
+      setLive(true);
+      setListeners(room.participantCount);
+    },
+    [clear],
+  );
 
   const start = useCallback(async () => {
     if (!selected || busy) return;
@@ -125,28 +198,17 @@ export function StartLiveScreen() {
     setError("");
     try {
       const details = await goLiveNowPodcastEpisode(selected.episode.id);
-      const access = await getPodcastLiveHostToken(details.live_session.id);
-      clear();
-      await startLiveAudioSession();
-      const room = new Room({ adaptiveStream: true, dynacast: true });
-      const updateListeners = () => setListeners(room.remoteParticipants.size);
-      room.on(RoomEvent.ParticipantConnected, updateListeners);
-      room.on(RoomEvent.ParticipantDisconnected, updateListeners);
-      room.on(RoomEvent.Disconnected, () => {
-        setLive(false);
-        setListeners(0);
+      await cancelHostLiveReminder({
+        accountId: user?.id,
+        sessionId: details.live_session.id,
+        episodeId: selected.episode.id,
       });
-      await room.connect(access.connect_url, access.token);
-      await room.localParticipant.setMicrophoneEnabled(true);
-      roomRef.current = room;
+      await connectHostRoom(details.live_session.id);
       setSelected((current) =>
         current ? { ...current, liveDetails: details } : current,
       );
-      setMuted(false);
-      setLive(true);
-      updateListeners();
     } catch (reason) {
-      disconnect();
+      await disconnect();
       setError(
         reason instanceof Error
           ? reason.message
@@ -155,7 +217,7 @@ export function StartLiveScreen() {
     } finally {
       setBusy(false);
     }
-  }, [busy, clear, disconnect, selected]);
+  }, [busy, connectHostRoom, disconnect, selected, user?.id]);
 
   const schedule = useCallback(async () => {
     if (!selected || busy) return;
@@ -184,7 +246,15 @@ export function StartLiveScreen() {
             : item,
         ),
       );
-      setMessage("Live broadcast scheduled.");
+      const reminderResult = await scheduleHostLiveReminder({
+        accountId: user?.id,
+        details,
+      });
+      setMessage(
+        reminderResult.status === "permission_denied"
+          ? "Live broadcast scheduled. Notification permission was denied, so reminders are off."
+          : "Live broadcast scheduled with a reminder notification.",
+      );
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "Unable to schedule live.",
@@ -192,32 +262,16 @@ export function StartLiveScreen() {
     } finally {
       setBusy(false);
     }
-  }, [busy, scheduleDate, scheduleTime, selected]);
+  }, [busy, scheduleDate, scheduleTime, selected, user?.id]);
 
   const connectHost = useCallback(
     async (sessionID: string) => {
       setBusy(true);
       setError("");
       try {
-        const access = await getPodcastLiveHostToken(sessionID);
-        clear();
-        await startLiveAudioSession();
-        const room = new Room({ adaptiveStream: true, dynacast: true });
-        const updateListeners = () => setListeners(room.remoteParticipants.size);
-        room.on(RoomEvent.ParticipantConnected, updateListeners);
-        room.on(RoomEvent.ParticipantDisconnected, updateListeners);
-        room.on(RoomEvent.Disconnected, () => {
-          setLive(false);
-          setListeners(0);
-        });
-        await room.connect(access.connect_url, access.token);
-        await room.localParticipant.setMicrophoneEnabled(true);
-        roomRef.current = room;
-        setMuted(false);
-        setLive(true);
-        updateListeners();
+        await connectHostRoom(sessionID);
       } catch (reason) {
-        disconnect();
+        await disconnect();
         setError(
           reason instanceof Error
             ? reason.message
@@ -227,7 +281,7 @@ export function StartLiveScreen() {
         setBusy(false);
       }
     },
-    [clear, disconnect],
+    [connectHostRoom, disconnect],
   );
 
   const startScheduled = useCallback(async () => {
@@ -237,6 +291,11 @@ export function StartLiveScreen() {
     setMessage("");
     try {
       const details = await startPodcastLive(selected.episode.id);
+      await cancelHostLiveReminder({
+        accountId: user?.id,
+        sessionId: details.live_session.id,
+        episodeId: selected.episode.id,
+      });
       setSelected((current) =>
         current ? { ...current, liveDetails: details } : current,
       );
@@ -248,7 +307,7 @@ export function StartLiveScreen() {
       );
       setBusy(false);
     }
-  }, [busy, connectHost, selected]);
+  }, [busy, connectHost, selected, user?.id]);
 
   const cancelScheduled = useCallback(async () => {
     if (!selected || busy) return;
@@ -257,6 +316,11 @@ export function StartLiveScreen() {
     setMessage("");
     try {
       await cancelPodcastLive(selected.episode.id);
+      await cancelHostLiveReminder({
+        accountId: user?.id,
+        sessionId: selected.liveDetails?.live_session.id,
+        episodeId: selected.episode.id,
+      });
       setMessage("Scheduled broadcast cancelled.");
       await load();
     } catch (reason) {
@@ -266,14 +330,17 @@ export function StartLiveScreen() {
     } finally {
       setBusy(false);
     }
-  }, [busy, load, selected]);
+  }, [busy, load, selected, user?.id]);
 
   const toggleMute = useCallback(async () => {
     const room = roomRef.current;
     if (!room) return;
     const next = !muted;
-    await room.localParticipant.setMicrophoneEnabled(!next);
+    await room.setMicrophoneEnabled(!next);
     setMuted(next);
+    if (next) {
+      setMicLevel(0);
+    }
   }, [muted]);
 
   const end = useCallback(async () => {
@@ -281,8 +348,13 @@ export function StartLiveScreen() {
     setBusy(true);
     setError("");
     try {
-      disconnect();
+      await disconnect();
       await endPodcastLive(selected.episode.id);
+      await cancelHostLiveReminder({
+        accountId: user?.id,
+        sessionId: selected.liveDetails?.live_session.id,
+        episodeId: selected.episode.id,
+      });
       await load();
     } catch (reason) {
       setError(
@@ -293,7 +365,7 @@ export function StartLiveScreen() {
     } finally {
       setBusy(false);
     }
-  }, [busy, disconnect, load, selected]);
+  }, [busy, disconnect, load, selected, user?.id]);
 
   if (loading) return <LoadingState title="Loading your podcast episodes…" />;
   if (error && choices.length === 0)
@@ -324,6 +396,13 @@ export function StartLiveScreen() {
           />
           <Text style={styles.liveTitle}>{selected.episode.title}</Text>
           <Text style={styles.podcast}>{selected.podcast.title}</Text>
+          <View style={styles.micIndicatorWrap}>
+            <LiveMicrophoneIndicator
+              status="connected"
+              muted={muted}
+              level={micLevel}
+            />
+          </View>
           <View style={styles.controls}>
             <Pressable
               accessibilityRole="button"
@@ -580,6 +659,9 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "900",
     textAlign: "center",
+  },
+  micIndicatorWrap: {
+    marginTop: spacing.lg,
   },
   controls: { width: "100%", marginTop: spacing.xxl, gap: spacing.md },
   muteButton: {
