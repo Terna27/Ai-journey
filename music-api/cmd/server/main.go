@@ -1903,6 +1903,17 @@ func main() {
 	// PUBLIC DISCOVERY
 	// =========================
 
+	audiusDiscovery, err := handler.NewAudiusDiscovery(
+		os.Getenv("AUDIUS_DISCOVERY_TRACKS"),
+		os.Getenv("AUDIUS_API_KEY"),
+	)
+	if err != nil {
+		log.Printf("Audius discovery disabled: %v", err)
+	} else {
+		mux.HandleFunc("GET /api/v1/discovery/audius", audiusDiscovery.List)
+		mux.HandleFunc("GET /api/v1/discovery/audius/{id}/stream", audiusDiscovery.Stream)
+	}
+
 	mux.HandleFunc(
 		"GET /api/v1/discover",
 		discoveryHandler.Discover,
