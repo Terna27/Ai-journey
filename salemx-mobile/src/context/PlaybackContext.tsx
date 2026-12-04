@@ -578,6 +578,9 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
       void finishTrackedSession();
 
+      // Negative music IDs belong to the session-only Audius queue.
+      if (kind === "music" && mediaID <= 0) return;
+
       trackingMediaRef.current = { kind, id: mediaID };
 
       latestPositionMSRef.current = 0;
@@ -702,14 +705,14 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const isAdEligibleNow = useCallback(
     () =>
-      isEligibleForMusicAudioAd({
+      !currentTrack?.audius && isEligibleForMusicAudioAd({
         authStatus,
         premiumActive,
         premiumStatusKnown,
         playableKind,
         partyMode,
       }),
-    [authStatus, partyMode, playableKind, premiumActive, premiumStatusKnown],
+    [authStatus, currentTrack?.audius, partyMode, playableKind, premiumActive, premiumStatusKnown],
   );
 
   const resumeAfterAdBreak = useCallback(() => {
@@ -1129,7 +1132,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       mode: "start" | "continue",
       options?: { shouldPlayAd?: boolean },
     ) => {
-      if (!currentTrack || playableKind !== "music" || radioController.current)
+      if (!currentTrack || currentTrack.audius || playableKind !== "music" || radioController.current)
         return;
       const anchor = currentTrack;
       const excluded = [
@@ -1222,7 +1225,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
     const target = adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode);
     if (target < 0) {
-      if (playableKind === 'music' && autoplayEnabled && repeatMode === 'off') void requestRadio('continue');
+      if (playableKind === 'music' && !currentTrack?.audius && autoplayEnabled && repeatMode === 'off') void requestRadio('continue');
       return;
     }
 
@@ -1233,6 +1236,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
   }, [
     currentIndex,
+    currentTrack,
     playableKind,
     playPodcastQueueIndex,
     playQueueIndex,
@@ -1590,6 +1594,13 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       return;
     }
 
+    if (currentTrack?.audius) {
+      if (nextIndex >= 0 && nextIndex < activeQueueLength) {
+        playQueueIndex(nextIndex);
+      }
+      return;
+    }
+
     const canCount = canCountNaturalTrackCompletion({
       playableKind,
       partyMode: partyModeRef.current,
@@ -1605,7 +1616,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       countedInstanceIDRef.current = playbackInstanceIDRef.current;
     }
 
-    const eligible = isAdEligibleNow();
+    const eligible = !queue[nextIndex]?.audius && isAdEligibleNow();
 
     if (nextIndex >= 0 && nextIndex < activeQueueLength) {
       const transition = evaluateTrackCompletionTransition({
@@ -1663,12 +1674,15 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   useEffect(()=>{
    if(fadeRunning.current)return;
-   if(activeAdBreakRef.current||pendingAdTargetRef.current||sleepRef.current.mode==='end'||crossfadeSeconds===0||partyModeRef.current||playableKind!=='music'||repeatMode==='one'||!currentTrack||!playerStatus.playing||playerStatus.isBuffering||AppState.currentState!=='active'){
+   if(activeAdBreakRef.current||pendingAdTargetRef.current||sleepRef.current.mode==='end'||crossfadeSeconds===0||partyModeRef.current||playableKind!=='music'||repeatMode==='one'||!currentTrack||currentTrack.audius||!playerStatus.playing||playerStatus.isBuffering||AppState.currentState!=='active'){
     if(preparedFade.current)cancelFade.current();return;
    }
    const target=adjacentQueueIndex(queueOrder,currentIndex,1,repeatMode);const track=queue[target];
    const remaining=playerStatus.duration-playerStatus.currentTime;
    const nextSelection=selectMusicStream(track,musicQuality,failedDataSaverByTrackRef.current);
+   if(track?.audius){
+    if(preparedFade.current)cancelFade.current();return;
+   }
    if(target<0||target===currentIndex||!nextSelection.url||playerStatus.duration<=0)return;
    if(shouldYieldCrossfadeForAdBreak({completedTracksSinceAd:completedTracksSinceAdRef.current,eligibleForAd:isAdEligibleNow(),hasNextAutoTrack:true})){
     if(preparedFade.current)cancelFade.current();return;
@@ -1795,7 +1809,11 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const playbackError = activeAd
     ? null
-    : (localPlaybackError ?? playerStatus.error ?? null);
+    : (localPlaybackError ?? (
+      playerStatus.error && currentTrack?.audius
+        ? "This Audius track is unavailable right now."
+        : playerStatus.error ?? null
+    ));
 
   const hasPrevious =
     !activeAd &&
@@ -1805,6 +1823,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     !activeAd &&
     (adjacentQueueIndex(queueOrder, currentIndex, 1, repeatMode) >= 0 ||
       (playableKind === "music" &&
+        !currentTrack?.audius &&
         autoplayEnabled &&
         repeatMode === "off" &&
         !radioBusy));
@@ -1838,6 +1857,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       if (
         !userID ||
         !currentTrack ||
+        currentTrack.audius ||
+        queue.some((track) => Boolean(track.audius)) ||
         playableKind !== "music" ||
         activeAdBreakRef.current ||
         pendingAdTargetRef.current

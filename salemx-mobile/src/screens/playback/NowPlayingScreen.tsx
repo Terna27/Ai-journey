@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Animated, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -41,6 +41,7 @@ export function NowPlayingScreen() {
   const scrollY = useRef(new Animated.Value(0)).current;
   const isAd = Boolean(activeAd);
   const podcast = !isAd && playableKind === "podcast";
+  const audius = !isAd && !podcast ? currentTrack?.audius : undefined;
   const artistID = !isAd && !podcast ? currentTrack?.artist_id : null;
   const artworkSize = Math.max(120, Math.min(width - 40, 430));
   const title = isAd
@@ -64,7 +65,7 @@ export function NowPlayingScreen() {
       : `-${formatRemainingAdTime(activeAd?.remainingSeconds ?? 0)}`
     : formatTime(durationSeconds);
   const createReelWithSong = () => {
-    if (!currentTrack || isAd || podcast) return;
+    if (!currentTrack || isAd || podcast || audius) return;
     if (status !== "authenticated") {
       navigation.navigate("LoginGate", {
         message: "Sign in to create a Reel with this song.",
@@ -75,7 +76,7 @@ export function NowPlayingScreen() {
     navigation.navigate("CreateReel", buildCreateReelTrackParams(currentTrack));
   };
     const saveTrack = async () => {
-    if (!currentTrack || saveBusy) return;
+    if (!currentTrack || saveBusy || audius) return;
     if (status !== "authenticated") { navigation.navigate("LoginGate", { message: "Sign in to save songs." }); return; }
     setSaveBusy(true); setSaveError("");
     try { if (liked.isLiked(currentTrack.id)) await liked.unlike(currentTrack.id); else await liked.like(currentTrack.id); }
@@ -109,12 +110,31 @@ export function NowPlayingScreen() {
         <Text numberOfLines={2} style={styles.title}>{title}</Text>
         <Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>
       </View>
-      {!isAd && !podcast && currentTrack && <Pressable accessibilityRole="button" accessibilityLabel={liked.isLiked(currentTrack.id) ? "Remove from liked songs" : "Save to liked songs"}
+      {!isAd && !podcast && !audius && currentTrack && <Pressable accessibilityRole="button" accessibilityLabel={liked.isLiked(currentTrack.id) ? "Remove from liked songs" : "Save to liked songs"}
         disabled={saveBusy || liked.loading} onPress={() => void saveTrack()} style={styles.control}>
         <Text style={[styles.icon, liked.isLiked(currentTrack.id) && styles.active]}>{liked.isLiked(currentTrack.id) ? "✓" : "+"}</Text>
       </Pressable>}
     </View>
-    {!isAd && !podcast && (saveError || liked.error) ? <Text style={styles.error}>{saveError || liked.error}</Text> : null}
+    {!isAd && !podcast && !audius && (saveError || liked.error) ? <Text style={styles.error}>{saveError || liked.error}</Text> : null}
+    {audius && (
+      <View style={styles.attribution}>
+        <Text style={styles.caption}>{audius.copyrightNotice}</Text>
+        <Pressable
+          accessibilityRole="link"
+          style={styles.attributionLink}
+          onPress={() => void Linking.openURL(audius.trackURL).catch(() => {})}
+        >
+          <Text style={styles.active}>Listen on Audius</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="link"
+          style={styles.attributionLink}
+          onPress={() => void Linking.openURL("https://openaudiofoundation.org/open-music-license.pdf").catch(() => {})}
+        >
+          <Text style={styles.caption}>Audius Open Music License</Text>
+        </Pressable>
+      </View>
+    )}
     {playbackError ? <Pressable accessibilityRole="button" onPress={retry} style={styles.errorBox}>
       <Text style={styles.error}>{playbackError} · Tap to retry</Text>
     </Pressable> : null}
@@ -141,7 +161,7 @@ export function NowPlayingScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel={`Repeat ${repeatMode}. Tap to change.`} accessibilityState={{ selected: repeatMode !== "off" }}
         disabled={isAd} onPress={cycleRepeatMode} style={[styles.control, isAd && styles.disabled]}><Text style={[styles.mode, repeatMode !== "off" && styles.active]}>{repeatMode === "one" ? "↻¹" : "↻"}</Text><Text style={[styles.caption, repeatMode !== "off" && styles.active]}>{repeatMode === "off" ? "Repeat" : repeatMode === "all" ? "All" : "One"}</Text></Pressable>
     </View>
-    {!isAd && !podcast && currentTrack ? (
+    {!isAd && !podcast && !audius && currentTrack ? (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Create Reel with this song"
@@ -159,14 +179,14 @@ export function NowPlayingScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel="Back ten seconds" style={styles.control} onPress={() => void seek(Math.max(0, positionSeconds - 10))}><Text style={styles.subtitle}>−10s</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Forward ten seconds" style={styles.control} onPress={() => void seek(Math.min(durationSeconds, positionSeconds + 10))}><Text style={styles.subtitle}>+10s</Text></Pressable>
     </View>}
-    {!isAd && !podcast && currentTrack ? <>
+    {!isAd && !podcast && !audius && currentTrack ? <>
       <View style={styles.hint}><AnimatedPlayerMessage bounce>⌃  Swipe up for lyrics, the artist and more songs</AnimatedPlayerMessage></View>
       <NowPlayingLyrics key={currentTrack.id} musicID={currentTrack.id} positionSeconds={positionSeconds} onSeek={seek} track={currentTrack} />
     </> : null}
     {artistID ? <>
       <NowPlayingArtist key={`${artistID}:${user?.id ?? "guest"}`} artistID={artistID} />
-    </> : !isAd && !podcast ? <Text style={styles.hint}>Artist details aren't linked to this song yet.</Text> : null}
-    {!isAd && !podcast && currentTrack && <View style={styles.radioBox}>
+    </> : !isAd && !podcast && !audius ? <Text style={styles.hint}>Artist details aren't linked to this song yet.</Text> : null}
+    {!isAd && !podcast && !audius && currentTrack && <View style={styles.radioBox}>
       <View style={styles.times}>
         <Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.startRadio()} style={styles.radioButton}><Text style={styles.active}>{playback.radioBusy ? 'Loading radio…' : 'Start song radio'}</Text></Pressable>
         <Pressable accessibilityRole="switch" accessibilityLabel="Continue with related songs when the queue ends" accessibilityState={{ checked: playback.autoplayEnabled }} onPress={playback.toggleAutoplay} style={styles.radioButton}><Text style={playback.autoplayEnabled ? styles.active : styles.subtitle}>Autoplay {playback.autoplayEnabled ? 'On' : 'Off'}</Text></Pressable>
@@ -181,6 +201,8 @@ export function NowPlayingScreen() {
 }
 
 const styles = StyleSheet.create({
+  attribution: { marginTop: 8 },
+  attributionLink: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
   radioBox: { marginTop: 20, padding: 14, borderRadius: 10, backgroundColor: "transparent", borderWidth: 0, borderColor: "transparent" },
   radioButton: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, margin: 3, minHeight: 44, paddingHorizontal: 10, justifyContent: "center" },
   screen: { flex: 1, backgroundColor: colors.background },

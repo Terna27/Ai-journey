@@ -1,4 +1,9 @@
 export type MusicTrack = {
+  audius?: {
+    trackID: string;
+    trackURL: string;
+    copyrightNotice: string;
+  };
   id: number;
   artist_id: number | null;
   release_id: number | null;

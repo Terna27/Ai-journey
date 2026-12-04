@@ -34,6 +34,7 @@ import { getPodcastByID } from "../api/podcasts";
 
 import { FeaturedArtistHero } from "../components/discovery/FeaturedArtistHero";
 
+import { AudiusDiscoverySection } from "../components/discovery/AudiusDiscoverySection";
 import { GenreVideoSection } from "../components/discovery/GenreVideoSection";
 
 import { HomePromoVideo } from "../components/discovery/HomePromoVideo";
@@ -1045,6 +1046,8 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
         {/* PERSONALIZED USER CARDS */}
         <PersonalHomeCards />
+
+        <AudiusDiscoverySection />
 
         {/* SALEM-X CHARTS */}
         <SalemXChartsHomeSection
